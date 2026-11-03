@@ -36,7 +36,7 @@ jobs:
       - name: Build
         run: npm run build
         env:
-          VITE_FIREBASE_API_KEY: "AIzaSyBz25J-U_OsBNHecxZCqPmu49-Ap6b3KcM"
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
           VITE_FIREBASE_AUTH_DOMAIN: "ulunavir-wiki.firebaseapp.com"
           VITE_FIREBASE_PROJECT_ID: "ulunavir-wiki"
           VITE_FIREBASE_STORAGE_BUCKET: "ulunavir-wiki.firebasestorage.app"
