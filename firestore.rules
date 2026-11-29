@@ -147,6 +147,31 @@ service cloud.firestore {
             == galleryLikesBefore(imageKey) + galleryLikeDelta(galleryReactionBefore(uid, imageKey), request.resource.data));
       allow delete: if false;
     }
+    match /users/{uid}/galleryAlbums/{albumId} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow create: if signedIn() && request.auth.uid == uid
+        && albumId.matches('[a-f0-9-]{36}')
+        && request.resource.data.keys().hasOnly(['name', 'parentId', 'imageKeys', 'createdAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 80
+        && (request.resource.data.parentId == null
+          || (request.resource.data.parentId is string
+            && exists(/databases/$(database)/documents/users/$(uid)/galleryAlbums/$(request.resource.data.parentId))
+            && get(/databases/$(database)/documents/users/$(uid)/galleryAlbums/$(request.resource.data.parentId)).data.get('deleted', false) == false))
+        && request.resource.data.imageKeys is list
+        && request.resource.data.imageKeys.size() == 0
+        && request.resource.data.createdAt is int;
+      allow update: if signedIn() && request.auth.uid == uid
+        && resource.data.get('deleted', false) == false
+        && (
+          (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['imageKeys', 'name'])
+            && request.resource.data.imageKeys is list
+            && request.resource.data.name is string
+            && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 80)
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deleted'])
+            && request.resource.data.deleted == true)
+        );
+    }
     match /galleryLikeCounts/{imageKey} {
       allow read: if true;
       allow create, update: if signedIn()
@@ -159,6 +184,18 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    match /galleryTagSuggestions/{imageId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['imageUrl', 'tags', 'provider', 'analyzedAt'])
+        && request.resource.data.imageUrl is string
+        && request.resource.data.imageUrl.size() <= 4096
+        && request.resource.data.imageUrl == get(/databases/$(database)/documents/galleryImages/$(imageId)).data.url
+        && request.resource.data.tags is list
+        && request.resource.data.tags.size() <= 8
+        && request.resource.data.provider in ['ollama', 'codex']
+        && request.resource.data.analyzedAt is int;
+    }
     match /galleryTags/{tagId} {
       allow read: if true;
       allow create, update: if signedIn()

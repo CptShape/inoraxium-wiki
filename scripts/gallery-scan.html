@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="scan-token" content="__SCAN_TOKEN__">
+  <meta name="scan-mode" content="__SCAN_MODE__">
+  <title>Gallery Tag Scanner</title>
+  <style>
+    body { max-width: 740px; margin: 60px auto; padding: 0 20px; background: #191711; color: #f3eada; font: 16px/1.5 system-ui; }
+    h1 { color: #f2ce92; } button { padding: 9px 14px; margin: 0 8px 8px 0; border-radius: 6px; border: 1px solid #b38748; background: #362c1b; color: #fff2d8; cursor: pointer; }
+    button:disabled { opacity: .45; cursor: wait; } progress { width: 100%; accent-color: #e6ba69; } ul { overflow-wrap: anywhere; }
+  </style>
+</head>
+<body>
+  <h1>Gallery Tag Scanner</h1>
+  <p id="mode"></p>
+  <p>Yeni görsellerin önerileri <strong>Gallery → Tag review</strong> ekranına gelir.</p>
+  <p id="status" role="status">Yönetici oturumu kontrol ediliyor…</p>
+  <button id="login" hidden>Google ile yönetici girişi</button>
+  <button id="logout" hidden>Hesap değiştir</button>
+  <button id="retry" hidden>Eksikleri tekrar tara</button>
+  <button id="close">Tarayıcıyı durdur</button>
+  <progress id="progress" value="0" max="1" hidden></progress>
+  <ul id="errors" aria-label="Atlanan görseller"></ul>
+  <script type="module" src="/scripts/gallery-scan-client.ts"></script>
+</body>
+</html>

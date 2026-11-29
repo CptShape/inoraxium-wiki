@@ -1,12 +1,15 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import type { MouseEvent } from "react";
 import {
   ArrowLeft,
   ArrowRight,
   Check,
   Copy,
+  Folder,
   ImageIcon,
   Plus,
   Search,
+  Settings,
   SlidersHorizontal,
   Tags,
   Trash2,
@@ -39,6 +42,8 @@ import {
 import { GalleryDialog, GallerySearch } from "./GalleryControls";
 import { GalleryUpload } from "./GalleryUpload";
 import { GalleryImageTagEditor } from "./GalleryImageTagEditor";
+import { GalleryAlbums } from "./GalleryAlbums";
+import { GalleryTagReview } from "./GalleryTagReview";
 import { CharacterGalleryTagCategory } from "../types/character";
 import "./gallery.css";
 
@@ -54,6 +59,8 @@ function GalleryLightbox({
   tags,
   onTagsSaved,
   reactions,
+  settings,
+  onSettings,
 }: {
   images: GalleryPost[];
   image: GalleryPost;
@@ -66,6 +73,8 @@ function GalleryLightbox({
   tags: GalleryTag[];
   onTagsSaved: (image: GalleryPost) => void;
   reactions: ReturnType<typeof useGalleryReactions>;
+  settings: boolean;
+  onSettings: () => void;
 }) {
   const [zoom, setZoom] = useState(1);
   const index = images.findIndex((item) => item.id === image.id);
@@ -87,7 +96,7 @@ function GalleryLightbox({
     <GalleryDialog
       title={image.label || "Untitled image"}
       onClose={onClose}
-      className="gallery-lightbox"
+      className={`gallery-lightbox ${settings ? "" : "gallery-image-viewer"}`}
     >
       <div className="gallery-lightbox-toolbar">
         <span>
@@ -133,9 +142,14 @@ function GalleryLightbox({
         <a href={galleryImageUrl(image)} target="_blank" rel="noreferrer">
           Open original ↗
         </a>
+        {!settings && (
+          <button type="button" onClick={onSettings}>
+            <Settings size={15} /> Settings
+          </button>
+        )}
       </div>
       <div
-        className={`gallery-lightbox-content ${isAdmin || canEdit ? "has-tag-editor" : ""}`}
+        className={`gallery-lightbox-content ${settings && (isAdmin || canEdit) ? "has-tag-editor" : ""}`}
       >
         <div
           className={`gallery-lightbox-canvas ${zoom !== 1 ? "is-zoomed" : ""}`}
@@ -155,7 +169,7 @@ function GalleryLightbox({
             }
           />
         </div>
-        {(isAdmin || canEdit) && (
+        {settings && (isAdmin || canEdit) && (
           <GalleryImageTagEditor
             key={image.id}
             image={image}
@@ -167,6 +181,7 @@ function GalleryLightbox({
       </div>
       <footer>
         <GalleryReactions image={image} reactions={reactions} />
+        {settings && <>
         <div className="gallery-tag-chips">
           {imageTags(image).map((tag) => (
             <span key={tag}>{tag}</span>
@@ -194,8 +209,53 @@ function GalleryLightbox({
             </>
           )
         )}
+        </>}
       </footer>
     </GalleryDialog>
+  );
+}
+
+function GalleryImageMenu({
+  x, y, onClose, onSettings,
+}: {
+  x: number;
+  y: number;
+  onClose: () => void;
+  onSettings: () => void;
+}) {
+  const ref = useRef<HTMLButtonElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    ref.current?.focus();
+    const dismiss = (event: PointerEvent) => {
+      if (!ref.current?.contains(event.target as Node)) closeRef.current();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" || event.key === "Tab") closeRef.current();
+    };
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", closeRef.current);
+    const onResize = closeRef.current;
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", onResize);
+      if (document.activeElement === ref.current) previous?.focus();
+    };
+  }, []);
+  return (
+    <button
+      ref={ref}
+      type="button"
+      className="gallery-image-menu"
+      style={{ left: Math.max(8, Math.min(x, window.innerWidth - 150)), top: Math.max(8, Math.min(y, window.innerHeight - 52)) }}
+      onClick={onSettings}
+    >
+      <Settings size={16} /> Settings
+    </button>
   );
 }
 
@@ -322,6 +382,7 @@ export default function GlobalGallery() {
   const cleanupAttempt = useRef("");
   const unusedSignature = JSON.stringify(unusedTagNames);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [reviewTags, setReviewTags] = useState(false);
   useEffect(() => {
     let active = true;
     setIsAdmin(false);
@@ -355,6 +416,7 @@ export default function GlobalGallery() {
   const deferredQuery = useDeferredValue(query);
   const reactions = useGalleryReactions(uid, images);
   const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [albumView, setAlbumView] = useState(false);
   const resultsRef = useRef<HTMLDivElement>(null);
   const [tagSearch, setTagSearch] = useState(""),
     [sort, setSort] = useState("newest");
@@ -365,6 +427,9 @@ export default function GlobalGallery() {
     [manageTags, setManageTags] = useState(false);
   const [selected, setSelected] = useState<GalleryPost | null>(null),
     [editing, setEditing] = useState<GalleryPost | undefined>();
+  const [imageSettings, setImageSettings] = useState(false);
+  const [albumViewerImages, setAlbumViewerImages] = useState<GalleryPost[] | null>(null);
+  const [imageMenu, setImageMenu] = useState<{ image: GalleryPost; x: number; y: number } | null>(null);
   const [error, setError] = useState(""),
     [copied, setCopied] = useState(false);
   const filters = parseGalleryQuery(query);
@@ -479,6 +544,25 @@ export default function GlobalGallery() {
             : "include",
       );
     });
+  const openImage = (image: GalleryPost, albumImages: GalleryPost[] | null = null) => {
+    setImageMenu(null);
+    setImageSettings(false);
+    setAlbumViewerImages(albumImages);
+    setSelected(image);
+  };
+  const openImageMenu = (event: MouseEvent, image: GalleryPost) => {
+    event.preventDefault();
+    const bounds = event.currentTarget.getBoundingClientRect();
+    setImageMenu({
+      image,
+      x: event.clientX || bounds.left,
+      y: event.clientY || bounds.bottom,
+    });
+  };
+  const showAlbums = albumView && !!uid;
+  const previewImages = albumViewerImages || filtered;
+  const settingsImages = showAlbums ? images : filtered;
+  const viewerImages = imageSettings ? settingsImages : previewImages;
   const removeImage = async (image: GalleryPost) => {
     if (
       !window.confirm(
@@ -497,6 +581,9 @@ export default function GlobalGallery() {
       );
     }
   };
+  if (reviewTags && isAdmin && uid) {
+    return <GalleryTagReview key={uid} uid={uid} images={images} tags={tags} onClose={() => setReviewTags(false)} />;
+  }
   return (
     <div className="global-gallery">
       <header className="gallery-hero">
@@ -511,6 +598,20 @@ export default function GlobalGallery() {
             <p>Characters, stories, and everything in between.</p>
           </div>
           <div className="gallery-hero-actions">
+            {isAdmin && (
+              <button type="button" onClick={() => setReviewTags(true)}>
+                <Tags size={16} /> Tag review
+              </button>
+            )}
+            <button
+              type="button"
+              aria-pressed={showAlbums}
+              disabled={!uid}
+              onClick={() => setAlbumView(value => !value)}
+            >
+              {showAlbums ? <ArrowLeft size={16} /> : <Folder size={16} />}
+              {showAlbums ? "Back to gallery" : "Albums"}
+            </button>
             <button type="button" onClick={() => setManageTags(true)}>
               <Tags size={16} /> Tag library
             </button>
@@ -526,6 +627,7 @@ export default function GlobalGallery() {
             </button>
           </div>
         </div>
+        {!showAlbums && <>
         <div className="gallery-search-row">
           <Search size={21} />
           <GallerySearch value={query} onChange={setQuery} tags={tags} />
@@ -583,13 +685,26 @@ export default function GlobalGallery() {
             </button>
           </div>
         )}
+        </>}
       </header>
       {(loadError || error || reactions.error) && (
         <p className="gallery-error" role="alert">
           {error || loadError || reactions.error}
         </p>
       )}
-      <div className="gallery-workspace">
+      {showAlbums && uid ? (
+        <GalleryAlbums
+          key={uid}
+          uid={uid}
+          images={images}
+          favorites={images.filter(image => reactions.reaction(image).favorite)}
+          tags={tags}
+          loading={loading || (!reactions.loaded && !reactions.error)}
+          imageKey={reactions.imageKey}
+          onOpen={openImage}
+          onContextMenu={openImageMenu}
+        />
+      ) : <div className="gallery-workspace">
         <aside className={`gallery-sidebar ${showTags ? "is-open" : ""}`}>
           <div className="gallery-sidebar-heading">
             <Tags size={16} />
@@ -743,7 +858,8 @@ export default function GlobalGallery() {
                       className="gallery-card-image"
                       type="button"
                       aria-label={`Open image ${image.label || image.id}`}
-                      onClick={() => setSelected(image)}
+                      onClick={() => openImage(image)}
+                      onContextMenu={event => openImageMenu(event, image)}
                     >
                       <img
                         loading="lazy"
@@ -791,15 +907,30 @@ export default function GlobalGallery() {
           )}
           {!loading && pagination}
         </main>
-      </div>
+      </div>}
+      {imageMenu && (
+        <GalleryImageMenu
+          x={imageMenu.x}
+          y={imageMenu.y}
+          onClose={() => setImageMenu(null)}
+          onSettings={() => {
+            setSelected(imageMenu.image);
+            setAlbumViewerImages(null);
+            setImageSettings(true);
+            setImageMenu(null);
+          }}
+        />
+      )}
       {selected && (
         <GalleryLightbox
           key={selected.id}
-          images={filtered}
+          images={viewerImages.some(image => image.id === selected.id) ? viewerImages : [selected]}
           image={selected}
           uid={uid}
           isAdmin={isAdmin}
           reactions={reactions}
+          settings={imageSettings}
+          onSettings={() => setImageSettings(true)}
           tags={tags}
           onTagsSaved={setSelected}
           onSelect={setSelected}

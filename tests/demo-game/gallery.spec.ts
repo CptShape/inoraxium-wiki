@@ -1,5 +1,10 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import path from "node:path";
+
+async function openImageSettings(image: Locator) {
+  await image.click({ button: "right" });
+  await image.page().getByRole("button", { name: "Settings", exact: true }).click();
+}
 
 test.beforeEach(async ({ page }) => {
   await page.route("**/src/lib/auth.ts", (route) =>
@@ -118,6 +123,11 @@ test("booru autocomplete, include/exclude filters, share link and lightbox", asy
     .getByRole("button", { name: "Open image Ayrton portrait", exact: true })
     .click();
   await expect(page.getByRole("dialog")).toBeVisible();
+  const dialogBounds = await page.getByRole("dialog").boundingBox();
+  const viewport = page.viewportSize()!;
+  expect(dialogBounds!.width).toBeGreaterThan(viewport.width * 0.95);
+  expect(dialogBounds!.height).toBeGreaterThan(viewport.height * 0.95);
+  await expect(page.getByRole("complementary", { name: "Image tag editor" })).toHaveCount(0);
   await page.getByRole("button", { name: "Zoom in", exact: true }).click();
   await expect(page.getByRole("button", { name: "Fit · 125%" })).toBeVisible();
   await page.keyboard.press("Escape");
@@ -216,9 +226,7 @@ test("bulk link preview keeps individual tags, new categories and edits after re
   });
   await page.reload();
   await expect(page.locator(".gallery-card")).toHaveCount(6);
-  await page
-    .getByRole("button", { name: "Open image New Ayrton scene", exact: true })
-    .click();
+  await openImageSettings(page.getByRole("button", { name: "Open image New Ayrton scene", exact: true }));
   await page.getByRole("button", { name: "Edit tags & label" }).click();
   dialog = page.getByRole("dialog");
   await dialog
@@ -228,9 +236,7 @@ test("bulk link preview keeps individual tags, new categories and edits after re
     .getByRole("button", { name: "Save changes", exact: true })
     .click();
   await expect(dialog).toHaveCount(0);
-  await page
-    .getByRole("button", { name: "Open image New Ayrton scene", exact: true })
-    .click();
+  await openImageSettings(page.getByRole("button", { name: "Open image New Ayrton scene", exact: true }));
   await expect(page.getByRole("dialog")).not.toContainText("new_uniform");
   await page.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(page.locator(".gallery-card")).toHaveCount(5);
@@ -346,9 +352,7 @@ test("administrators edit another uploader’s tags in the image side panel", as
     }),
   );
   await page.goto("#tools/gallery");
-  await page
-    .getByRole("button", { name: "Open image Ayrton portrait", exact: true })
-    .click();
+  await openImageSettings(page.getByRole("button", { name: "Open image Ayrton portrait", exact: true }));
   const panel = page.getByRole("complementary", { name: "Image tag editor" });
   await expect(panel).toBeVisible();
   await panel
@@ -390,9 +394,7 @@ test("administrators edit another uploader’s tags in the image side panel", as
     path: ".artifacts/demo-game/gallery-admin-tags-mobile.png",
   });
   await page.reload();
-  await page
-    .getByRole("button", { name: "Open image Ayrton portrait", exact: true })
-    .click();
+  await openImageSettings(page.getByRole("button", { name: "Open image Ayrton portrait", exact: true }));
   await expect(
     panel.getByRole("button", {
       name: "Remove tag admin_added_tag",
@@ -401,19 +403,119 @@ test("administrators edit another uploader’s tags in the image side panel", as
   ).toBeVisible();
 });
 
+test("administrators can rename a suggestion across images, then add and remove tags individually", async ({ page }) => {
+  await page.route("**/src/lib/auth.ts", route => route.fulfill({
+    contentType: "application/javascript",
+    body: `export const authProvider = { getUid: () => 'qa-admin', onAuthChange: cb => { cb({uid:'qa-admin'}); return () => {}; } };`,
+  }));
+  await page.route("**/src/lib/galleryTagReviewData.json*", route => route.fulfill({
+    contentType: "application/javascript",
+    body: `export default { categories: { 'julius_vane_(silver_voice)': 'character' }, images: [
+      { id:'one', add:['julius_vane_(silver_voice)'], remove:['armor'] },
+      { id:'two', add:['julius_vane_(silver_voice)'] }
+    ] };`,
+  }));
+  await page.route("**/src/lib/firestore.ts", route => route.fulfill({
+    contentType: "application/javascript",
+    body: `
+      export * from './firestore.ts?galleryActual';
+      import { subscribeGlobalGallery as localGallery, subscribeGalleryReactions as localReactions } from './firestore.ts?galleryActual';
+      export const subscribeGlobalGallery = (uid, ...callbacks) => localGallery('guest', ...callbacks);
+      export const subscribeGalleryReactions = (uid, ...callbacks) => localReactions('guest', ...callbacks);
+      export const subscribePublicGalleryCharacters = cb => { cb([]); return () => {}; };
+      export const loadAdminAccess = async () => ({isAdmin:true,source:'qa'});
+      export const pruneUnusedGalleryTags = async () => {};
+      export const subscribeGalleryScanRecords = onData => {
+        onData(new Map([['three', { imageUrl:'https://i.imgur.com/three.png', tags:[{name:'moonlit_street',category:'general'}], provider:'ollama', analyzedAt:4 }]]));
+        return () => {};
+      };
+      export const applyGalleryTagReview = async (uid,image,action,tag) => {
+        if (uid !== 'qa-admin') throw Error('Not authorized');
+        const data = JSON.parse(localStorage.getItem('eldritchGalleryV1'));
+        const item = data.images.find(x => x.id === image.id);
+        item.tags = action === 'add' ? [...item.tags, tag.name] : item.tags.filter(t => t !== tag.name);
+        if(action === 'add') data.tags.push({name:tag.name,category:tag.category});
+        localStorage.setItem('eldritchGalleryV1',JSON.stringify(data));
+        window.dispatchEvent(new Event('gallery-updated'));
+      };
+      export const renameGalleryTagEverywhere = async (uid,tag,name,onProgress) => {
+        if (uid !== 'qa-admin') throw Error('Not authorized');
+        const data = JSON.parse(localStorage.getItem('eldritchGalleryV1'));
+        const affected = data.images.filter(image => image.tags.includes(tag.name));
+        onProgress(0,affected.length);
+        for (const image of affected) image.tags = [...new Set(image.tags.map(t => t === tag.name ? name : t))];
+        data.tags = data.tags.map(t => t.name === tag.name ? {...t,name} : t);
+        localStorage.setItem('eldritchGalleryV1',JSON.stringify(data));
+        window.dispatchEvent(new Event('gallery-updated'));
+        onProgress(affected.length,affected.length);
+        return affected.length;
+      };
+    `,
+  }));
+  await page.goto("#tools/gallery");
+  await page.getByRole("button", { name: "Tag review", exact: true }).click();
+  await expect(page.getByText("3 of 4 reviewed")).toBeVisible();
+  const scanned = page.locator(".gallery-review-row").filter({ hasText: "Daria portrait" });
+  await expect(scanned.getByLabel("Current tags")).not.toContainText("moonlit_street");
+  await scanned.getByRole("button", { name: "Add moonlit_street", exact: true }).click();
+  await expect(scanned.getByLabel("Current tags")).toContainText("moonlit_street");
+  const first = page.locator(".gallery-review-row").filter({ hasText: "Ayrton portrait" });
+  const second = page.locator(".gallery-review-row").filter({ hasText: "Ayrton private scene" });
+  const oldName = "julius_vane_(silver_voice)";
+  const newName = "julius_vane_(silver_regalia)";
+  await first.getByRole("button", { name: `Add ${oldName}` }).click({ button: "right" });
+  await page.getByRole("textbox", { name: "Suggested tag" }).fill(newName);
+  await page.getByRole("button", { name: "Save suggestion name" }).click();
+  await expect(page.getByRole("button", { name: `Add ${newName}` })).toHaveCount(2);
+  await first.getByRole("button", { name: `Add ${newName}` }).click();
+  await first.getByRole("button", { name: "Remove armor", exact: true }).click();
+  await expect(first.getByLabel("Current tags")).toContainText(newName);
+  await expect(first.getByLabel("Current tags")).not.toContainText("armor");
+  await expect(second.getByLabel("Current tags")).not.toContainText(newName);
+  await page.reload();
+  await page.getByRole("button", { name: "Tag review", exact: true }).click();
+  await expect(second.getByRole("button", { name: `Add ${newName}` })).toBeVisible();
+  await expect(first.getByRole("button", { name: `Add ${newName}` })).toHaveCount(0);
+
+  await first.getByRole("button", { name: "Manage current tag splash_art" }).click();
+  await page.getByRole("textbox", { name: "New tag name" }).fill("illustration");
+  await page.getByRole("button", { name: "Rename everywhere" }).click();
+  await expect(first.getByRole("button", { name: "Manage current tag illustration" })).toBeVisible();
+  await expect(second.getByRole("button", { name: "Manage current tag illustration" })).toBeVisible();
+  await second.getByRole("button", { name: "Manage current tag illustration" }).click();
+  await page.getByRole("button", { name: "Remove from this image" }).click();
+  await expect(second.getByRole("button", { name: "Manage current tag illustration" })).toHaveCount(0);
+  await expect(first.getByRole("button", { name: "Manage current tag illustration" })).toBeVisible();
+  await second.getByRole("button", { name: "Add a tag to this image" }).click();
+  await page.getByLabel("Tag name", { exact: true }).fill("moonlight");
+  await page.getByRole("button", { name: "Add tag", exact: true }).click();
+  await expect(second.getByRole("button", { name: "Manage current tag moonlight" })).toBeVisible();
+  await expect(second.getByRole("button", { name: "Mark review complete" })).toHaveCount(0);
+  await second.getByRole("button", { name: `Dismiss add suggestion ${newName}` }).click();
+  await second.getByRole("button", { name: "Mark review complete" }).click();
+  await expect(second).toHaveCount(0);
+  await page.reload();
+  await page.getByRole("button", { name: "Tag review", exact: true }).click();
+  await expect(second).toHaveCount(0);
+  await page.getByRole("checkbox", { name: "Show completed" }).check();
+  await second.getByRole("button", { name: "Reopen review" }).click();
+  await expect(second.getByRole("button", { name: `Add ${newName}` })).toHaveCount(0);
+  await second.getByRole("button", { name: "Restore dismissed suggestions" }).click();
+  await expect(second.getByRole("button", { name: `Add ${newName}` })).toBeVisible();
+});
+
 test("ordinary viewers cannot edit another uploader’s image tags", async ({
   page,
 }) => {
   await page.goto("#tools/gallery");
+  await expect(page.getByRole("button", { name: "Tag review", exact: true })).toHaveCount(0);
   await page.evaluate(() => {
     const data = JSON.parse(localStorage.getItem("eldritchGalleryV1")!);
     data.images[0].userId = "another-user";
     localStorage.setItem("eldritchGalleryV1", JSON.stringify(data));
     window.dispatchEvent(new Event("gallery-updated"));
   });
-  await page
-    .getByRole("button", { name: "Open image Ayrton portrait", exact: true })
-    .click();
+  await openImageSettings(page.getByRole("button", { name: "Open image Ayrton portrait", exact: true }));
   await expect(
     page.getByRole("complementary", { name: "Image tag editor" }),
   ).toHaveCount(0);
@@ -668,9 +770,7 @@ test("unused tags disappear automatically after the last tag or image is removed
       ),
     )
     .toBe(false);
-  await page
-    .getByRole("button", { name: "Open image Ayrton portrait", exact: true })
-    .click();
+  await openImageSettings(page.getByRole("button", { name: "Open image Ayrton portrait", exact: true }));
   const panel = page.getByRole("complementary", { name: "Image tag editor" });
   await panel
     .getByRole("button", { name: "Remove tag armor", exact: true })
@@ -683,9 +783,7 @@ test("unused tags disappear automatically after the last tag or image is removed
   await expect(
     page.getByRole("button", { name: "Filter tag armor", exact: true }),
   ).toHaveCount(0);
-  await page
-    .getByRole("button", { name: "Open image Daria portrait", exact: true })
-    .click();
+  await openImageSettings(page.getByRole("button", { name: "Open image Daria portrait", exact: true }));
   await page.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(
     page.getByRole("button", { name: "Filter tag daria", exact: true }),
@@ -1000,7 +1098,7 @@ test("new global uploads announce the uploader and retry Discord without republi
   );
   await expect(page.locator(".gallery-card")).toHaveCount(6);
   // Editing a label is not a new upload and does not send another announcement.
-  await page.locator(".gallery-card-image").first().click();
+  await openImageSettings(page.locator(".gallery-card-image").first());
   await page
     .getByRole("button", { name: "Edit tags & label", exact: true })
     .click();
@@ -1010,4 +1108,103 @@ test("new global uploads announce the uploader and retry Discord without republi
   await page.getByRole("button", { name: "Save changes", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(announcements).toHaveLength(2);
+});
+
+test("favorite albums support nested folders, multiple memberships, tag search and saved drag order", async ({ page }) => {
+  await page.goto("#tools/gallery");
+  for (const label of ["Ayrton portrait", "Daria portrait", "Ayrton uniform"]) {
+    const card = page.locator(".gallery-card").filter({ has: page.getByRole("heading", { name: label, exact: true }) });
+    await card.getByRole("button", { name: "Favorite image", exact: true }).click();
+  }
+  await page.getByRole("button", { name: "Albums", exact: true }).click();
+  const create = async (name: string) => {
+    await page.getByRole("button", { name: "New album", exact: true }).click();
+    await page.getByRole("textbox", { name: "Album name", exact: true }).fill(name);
+    await page.getByRole("button", { name: "Create", exact: true }).click();
+    await expect(page.getByRole("button", { name: `Open album ${name}`, exact: true })).toBeVisible();
+  };
+  const favorites = page.getByRole("list", { name: "Favorite images" });
+  const albumImages = page.getByRole("list", { name: "Album images" });
+  const albumsPanel = page.getByRole("region", { name: "Albums", exact: true });
+  const favoritesPanel = page.getByRole("region", { name: "Favorites", exact: true });
+  expect((await albumsPanel.boundingBox())!.x).toBeLessThan((await favoritesPanel.boundingBox())!.x);
+  const portrait = favorites.getByRole("button", { name: "Open image Ayrton portrait" });
+  const daria = favorites.getByRole("button", { name: "Open image Daria portrait" });
+  await create("People");
+  await create("Inspiration");
+  const people = page.getByRole("button", { name: "Open album People", exact: true });
+  const inspiration = page.getByRole("button", { name: "Open album Inspiration", exact: true });
+  await portrait.dragTo(people);
+  await expect(people.locator("img")).toBeVisible();
+  await portrait.dragTo(inspiration);
+  await expect(inspiration.locator("img")).toBeVisible();
+  await expect(favorites.getByRole("listitem")).toHaveCount(3);
+  await daria.dragTo(people);
+  await people.click();
+  await expect(albumImages.getByRole("listitem")).toHaveCount(2);
+  await create("Portraits");
+  await page.getByRole("button", { name: "Open album Portraits" }).click();
+  await portrait.dragTo(page.getByText("Drop favorites here to add to Portraits"));
+  await expect(albumImages.getByRole("listitem")).toHaveCount(1);
+  await page.getByRole("navigation", { name: "Album path" }).getByRole("button", { name: "People" }).click();
+
+  const first = albumImages.getByRole("listitem").first();
+  await expect(first).toContainText("Ayrton portrait");
+  await albumImages.getByRole("button", { name: "Open image Daria portrait" }).dragTo(first, {
+    targetPosition: { x: 8, y: 28 },
+  });
+  await expect(first).toContainText("Daria portrait");
+
+  const unalbumed = page.getByRole("checkbox", { name: "Show only un-albumed" });
+  await unalbumed.check();
+  await expect(favorites.getByRole("listitem")).toHaveCount(1);
+  await expect(favorites).toContainText("Ayrton uniform");
+  await unalbumed.uncheck();
+  const search = page.getByRole("combobox", { name: "Search favorites by tags" });
+  await search.fill("splash_art -dar");
+  await page.getByRole("option", { name: /daria/ }).click();
+  await expect(favorites.getByRole("listitem")).toHaveCount(1);
+  await expect(portrait).toBeVisible();
+
+  await page.reload();
+  await page.getByRole("button", { name: "Albums", exact: true }).click();
+  await people.click();
+  await expect(first).toContainText("Daria portrait");
+  await page.getByRole("button", { name: "Open album Portraits" }).click();
+  await expect(albumImages).toContainText("Ayrton portrait");
+  await page.getByRole("navigation", { name: "Album path" }).getByRole("button", { name: "Albums" }).click();
+  await inspiration.click();
+  await expect(albumImages).toContainText("Ayrton portrait");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const inspirationPanel = page.getByRole("region", { name: "Inspiration", exact: true });
+  expect((await inspirationPanel.boundingBox())!.y).toBeLessThan((await favoritesPanel.boundingBox())!.y);
+  await favorites.getByRole("combobox", { name: "Add Daria portrait to album" }).selectOption({ label: "Inspiration" });
+  await expect(albumImages).toContainText("Daria portrait");
+  await albumImages.getByRole("button", { name: "Remove Ayrton portrait from album" }).click();
+  await expect(albumImages.getByRole("listitem")).toHaveCount(1);
+  await expect(portrait).toBeVisible();
+
+  await page.getByRole("navigation", { name: "Album path" }).getByRole("button", { name: "Albums" }).click();
+  await people.click();
+  await page.getByRole("button", { name: "Rename album" }).click();
+  await page.getByRole("textbox", { name: "Album name" }).fill("Characters");
+  await page.getByRole("button", { name: "Save name" }).click();
+  const renamed = page.getByRole("region", { name: "Characters", exact: true });
+  await expect(renamed).toBeVisible();
+  await expect(renamed.getByRole("button", { name: "Open album Portraits" })).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: "Albums", exact: true }).click();
+  await page.getByRole("button", { name: "Open album Characters" }).click();
+  await expect(albumImages).toContainText("Ayrton portrait");
+  await page.getByRole("button", { name: "Delete album" }).click();
+  await expect(albumsPanel).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open album Characters" })).toHaveCount(0);
+  await unalbumed.check();
+  await expect(portrait).toBeVisible();
+  await expect(daria).toHaveCount(0);
+  await page.reload();
+  await page.getByRole("button", { name: "Albums", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Open album Characters" })).toHaveCount(0);
+  await expect(favorites.getByRole("option", { name: /Portraits/ })).toHaveCount(0);
 });

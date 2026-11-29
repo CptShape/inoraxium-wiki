@@ -137,6 +137,8 @@ export interface CharacterGalleryImage {
   globalGalleryImageId?: string;
   /** Tags scoped to this character; never published to the global tag registry. */
   characterSpecificTags?: string[];
+  /** Inherited tags suppressed for this particular image in the public gallery. */
+  galleryExcludedTags?: string[];
 }
 
 export interface CharacterSpell {

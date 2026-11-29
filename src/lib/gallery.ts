@@ -297,8 +297,10 @@ export const publicCharacterGallery = (
             image,
             character.galleryTagCategories,
           );
-          const names = [...new Set([...scoped.shared, ...connectionTags])];
-          const { characterSpecificTags: _specific, ...publicImage } = image;
+          const excluded = new Set((image.galleryExcludedTags || []).map(normalizeTag));
+          const inherited = connectionTags.filter(name => !excluded.has(name));
+          const names = [...new Set([...scoped.shared, ...inherited])];
+          const { characterSpecificTags: _specific, galleryExcludedTags: _excluded, ...publicImage } = image;
           images.push({
             ...publicImage,
             id: `character:${character.id}:${image.id}`,
@@ -307,7 +309,7 @@ export const publicCharacterGallery = (
             sourceCharacterId: character.id,
             sourceCharacterName: character.name,
             sourceImageId: image.id,
-            inheritedTags: connectionTags.filter(
+            inheritedTags: inherited.filter(
               (tag) => !imageTags(image).includes(tag),
             ),
           });

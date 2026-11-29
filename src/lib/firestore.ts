@@ -13,8 +13,160 @@ import {
 } from '../types/character';
 import { changeHomebrewEntry, copyHomebrewObject, HomebrewEntry, HomebrewEntryField } from './homebrewEntries';
 import { GalleryPost, GalleryTag, GALLERY_CATEGORIES, imageTags, normalizeTag, publicCharacterGallery, usedGalleryTagNames, characterImageTagScopes, withCharacterImageTags, galleryImageUrl } from './gallery';
+import { getCharacterGalleryTags } from './gallery';
+import type { GalleryScanRecord } from './galleryScan';
+
+export async function loadGalleryScanQueue() {
+  const fs = await getFirestore();
+  if (!fs) throw new Error('Gallery database unavailable.');
+  const [images, tags, processed]: import('firebase/firestore').QuerySnapshot[] = await Promise.all([
+    fs.getDocs(fs.collection(fs.db, 'galleryImages')),
+    fs.getDocs(fs.collection(fs.db, 'galleryTags')),
+    fs.getDocs(fs.collection(fs.db, 'galleryTagSuggestions')),
+  ]);
+  return {
+    images: images.docs.map(doc => ({ ...doc.data(), id: doc.id }) as GalleryPost),
+    tags: tags.docs.map(doc => doc.data() as GalleryTag),
+    processed: new Set(processed.docs.map(doc => doc.id)),
+  };
+}
+
+export function subscribeGalleryScanRecords(
+  onRecords: (records: Map<string, GalleryScanRecord>) => void,
+  onError: (error: unknown) => void,
+) {
+  let active = true;
+  let close: (() => void) | undefined;
+  getFirestore().then(fs => {
+    if (!active) return;
+    if (!fs) throw new Error('Gallery suggestions are unavailable.');
+    close = fs.onSnapshot(fs.collection(fs.db, 'galleryTagSuggestions'),
+      (snapshot: import('firebase/firestore').QuerySnapshot) => {
+        if (active) onRecords(new Map(snapshot.docs.map(doc => [doc.id, doc.data() as GalleryScanRecord])));
+      },
+      (error: unknown) => { if (active) onError(error); });
+  }).catch(error => { if (active) onError(error); });
+  return () => { active = false; close?.(); };
+}
+
+export async function saveGalleryScanRecord(imageId: string, record: GalleryScanRecord) {
+  const fs = await getFirestore();
+  if (!fs) throw new Error('Gallery database unavailable.');
+  const ref = fs.doc(fs.db, 'galleryTagSuggestions', imageId);
+  return fs.runTransaction(fs.db, async (transaction: import('firebase/firestore').Transaction) => {
+    if ((await transaction.get(ref)).exists()) return false;
+    transaction.set(ref, record);
+    return true;
+  }) as Promise<boolean>;
+}
 
 import { EMPTY_GALLERY_REACTION, GalleryReaction, GalleryLikeCount, GalleryReactionAction, galleryReactionKey, nextGalleryReaction } from './galleryReactions';
+import { visibleGalleryAlbums, type GalleryAlbum } from './galleryAlbums';
+
+const LOCAL_ALBUMS_KEY = 'eldritchGalleryAlbumsV1';
+const LOCAL_ALBUMS_EVENT = 'gallery-albums-updated';
+const readLocalAlbums = (): GalleryAlbum[] =>
+  JSON.parse(localStorage.getItem(LOCAL_ALBUMS_KEY) || '[]');
+
+export function subscribeGalleryAlbums(
+  uid: string,
+  onAlbums: (albums: GalleryAlbum[]) => void,
+  onError: (reason: unknown) => void,
+): () => void {
+  if (uid === 'guest') {
+    const refresh = () => {
+      try { onAlbums(visibleGalleryAlbums(readLocalAlbums())); }
+      catch (reason) { onError(reason); }
+    };
+    refresh();
+    window.addEventListener(LOCAL_ALBUMS_EVENT, refresh);
+    window.addEventListener('storage', refresh);
+    return () => {
+      window.removeEventListener(LOCAL_ALBUMS_EVENT, refresh);
+      window.removeEventListener('storage', refresh);
+    };
+  }
+  let active = true;
+  let unsubscribe: (() => void) | undefined;
+  getFirestore().then(fs => {
+    if (!active) return;
+    if (!fs) throw new Error('Albums are unavailable.');
+    unsubscribe = fs.onSnapshot(
+      fs.collection(fs.db, 'users', uid, 'galleryAlbums'),
+      (snapshot: import('firebase/firestore').QuerySnapshot) => {
+        if (active) onAlbums(visibleGalleryAlbums(snapshot.docs.map(doc => ({
+          ...(doc.data() as Omit<GalleryAlbum, 'id'>),
+          id: doc.id,
+        }))));
+      },
+      (reason: unknown) => { if (active) onError(reason); },
+    );
+  }).catch(reason => { if (active) onError(reason); });
+  return () => { active = false; unsubscribe?.(); };
+}
+
+export async function createGalleryAlbum(uid: string, name: string, parentId: string | null) {
+  const id = crypto.randomUUID();
+  const data = { name: name.trim(), parentId, imageKeys: [], createdAt: Date.now() };
+  if (!data.name || data.name.length > 80) throw new Error('Enter an album name of up to 80 characters.');
+  if (uid === 'guest') {
+    const albums = readLocalAlbums();
+    if (parentId && !visibleGalleryAlbums(albums).some(album => album.id === parentId)) throw new Error('Parent album not found.');
+    localStorage.setItem(LOCAL_ALBUMS_KEY, JSON.stringify([...albums, { ...data, id }]));
+    window.dispatchEvent(new Event(LOCAL_ALBUMS_EVENT));
+    return;
+  }
+  const fs = await getFirestore();
+  if (!fs) throw new Error('Album could not be created.');
+  await fs.setDoc(fs.doc(fs.db, 'users', uid, 'galleryAlbums', id), data);
+}
+
+async function updateGalleryAlbum(
+  uid: string,
+  id: string,
+  update: (album: Omit<GalleryAlbum, 'id'>) => Partial<Pick<GalleryAlbum, 'imageKeys' | 'name' | 'deleted'>> | undefined,
+) {
+  if (uid === 'guest') {
+    const albums = readLocalAlbums();
+    const index = albums.findIndex(album => album.id === id);
+    if (!visibleGalleryAlbums(albums).some(album => album.id === id)) throw new Error('Album not found.');
+    const album = albums[index];
+    const patch = update(album);
+    if (!patch) return;
+    albums[index] = { ...album, ...patch };
+    localStorage.setItem(LOCAL_ALBUMS_KEY, JSON.stringify(albums));
+    window.dispatchEvent(new Event(LOCAL_ALBUMS_EVENT));
+    return;
+  }
+  const fs = await getFirestore();
+  if (!fs) throw new Error('Album could not be saved.');
+  const ref = fs.doc(fs.db, 'users', uid, 'galleryAlbums', id);
+  await fs.runTransaction(fs.db, async (transaction: import('firebase/firestore').Transaction) => {
+    const snapshot = await transaction.get(ref);
+    const album = snapshot.data() as Omit<GalleryAlbum, 'id'> | undefined;
+    if (!album || album.deleted) throw new Error('Album not found.');
+    const patch = update(album);
+    if (patch) transaction.update(ref, patch);
+  });
+}
+
+export function updateGalleryAlbumImages(uid: string, id: string, update: (keys: string[]) => string[]) {
+  return updateGalleryAlbum(uid, id, album => {
+    const imageKeys = update(album.imageKeys);
+    return imageKeys === album.imageKeys ? undefined : { imageKeys };
+  });
+}
+
+export function renameGalleryAlbum(uid: string, id: string, name: string) {
+  const trimmed = name.trim();
+  if (!trimmed || trimmed.length > 80) throw new Error('Enter an album name of up to 80 characters.');
+  return updateGalleryAlbum(uid, id, album => trimmed === album.name ? undefined : { name: trimmed });
+}
+
+export function deleteGalleryAlbum(uid: string, id: string) {
+  // One write hides the whole subtree, including children added from another tab.
+  return updateGalleryAlbum(uid, id, () => ({ deleted: true }));
+}
 
 const LOCAL_REACTIONS_KEY = 'eldritchGalleryReactionsV1';
 const readLocalGalleryReactions = (): { reactions: Record<string, GalleryReaction>; counts: Record<string, GalleryLikeCount> } => {
@@ -245,6 +397,185 @@ export const saveGalleryImageTags = async (uid: string | null, image: GalleryPos
   cleanDefinitions.forEach(tag => batch.set(fs.doc(fs.db, 'galleryTags', encodeURIComponent(tag.name)), tag, { merge: true }));
   await batch.commit();
 };
+
+/** Apply one reviewed tag to the latest record, preserving concurrent edits and existing definitions. */
+export async function applyGalleryTagReview(
+  uid: string,
+  image: GalleryPost,
+  action: 'add' | 'remove',
+  definition: GalleryTag,
+) {
+  if (uid === 'guest' || !(await loadAdminAccess(uid)).isAdmin) {
+    throw new Error('Only administrators can apply gallery tag suggestions.');
+  }
+  const name = normalizeTag(definition.name);
+  if (!name || !GALLERY_CATEGORIES.includes(definition.category)) throw new Error('Invalid tag.');
+  if (image.sourceCharacterId && !image.sourceImageId) throw new Error('Original gallery image could not be identified.');
+  const fs = await getFirestore();
+  if (!fs) throw new Error('Database unavailable. The suggestion was not applied.');
+  const ref = image.sourceCharacterId
+    ? fs.doc(fs.db, 'characters', image.sourceCharacterId)
+    : fs.doc(fs.db, 'galleryImages', image.id);
+  const tagRef = fs.doc(fs.db, 'galleryTags', encodeURIComponent(name));
+  await fs.runTransaction(fs.db, async (transaction: import('firebase/firestore').Transaction) => {
+    const snapshot = await transaction.get(ref);
+    if (!snapshot.exists()) throw new Error('Image no longer exists.');
+    const tagSnapshot = action === 'add' ? await transaction.get(tagRef) : undefined;
+    const category = tagSnapshot?.exists()
+      ? (tagSnapshot.data() as GalleryTag).category
+      : definition.category;
+    const change = (tags: string[]) => action === 'add'
+      ? [...new Set([...tags, name])]
+      : tags.filter(tag => tag !== name);
+    const checkLimit = (tags: string[]) => {
+      if (tags.length > 100) throw new Error('Each image can have up to 100 tags.');
+    };
+    const updatedAt = Date.now();
+    if (image.sourceCharacterId) {
+      const character = snapshot.data() as CharacterData;
+      const current = character.gallery?.find(item => item.id === image.sourceImageId);
+      if (!current || current.globalGalleryImageId || galleryImageUrl(current) !== galleryImageUrl(image)) {
+        throw new Error('The original image changed. Reload the review before applying this suggestion.');
+      }
+      if (character.visibility !== 'public') throw new Error('This character gallery is no longer public.');
+      const linked = getCharacterGalleryTags(character).includes(name);
+      const scopes = characterImageTagScopes(current, character.galleryTagCategories);
+      const tags = change(scopes.shared);
+      checkLimit(tags);
+      if (category === 'character-specific' && action === 'add') {
+        throw new Error('Choose a shared gallery tag for this image.');
+      }
+      const excluded = new Set((current.galleryExcludedTags || []).map(normalizeTag));
+      if (action === 'remove' && linked) excluded.add(name);
+      else if (action === 'add') excluded.delete(name);
+      const gallery = character.gallery!.map(item => item.id === current.id
+        ? {
+            ...withCharacterImageTags(item, tags, scopes.specific, character.galleryTagCategories),
+            galleryExcludedTags: [...excluded],
+          }
+        : item);
+      transaction.update(ref, {
+        gallery,
+        updatedAt,
+        ...(action === 'add' ? {
+          galleryTagCategories: { ...character.galleryTagCategories, [name]: category },
+        } : {}),
+      });
+    } else {
+      const current = snapshot.data() as GalleryPost;
+      if (galleryImageUrl(current) !== galleryImageUrl(image)) {
+        throw new Error('The image changed. Reload the review before applying this suggestion.');
+      }
+      const tags = change(imageTags(current));
+      checkLimit(tags);
+      transaction.update(ref, { tags, updatedAt });
+    }
+    if (tagSnapshot && !tagSnapshot.exists()) transaction.set(tagRef, { name, category });
+  });
+}
+
+/** Rename a shared tag while keeping private character tags and gallery roles intact. */
+export async function renameGalleryTagEverywhere(
+  uid: string,
+  oldTag: GalleryTag,
+  rawName: string,
+  onProgress: (committed: number, total: number) => void,
+) {
+  if (uid === 'guest' || !(await loadAdminAccess(uid)).isAdmin) {
+    throw new Error('Only administrators can rename a tag throughout the gallery.');
+  }
+  const from = normalizeTag(oldTag.name);
+  const to = normalizeTag(rawName);
+  if (!from || !to || !GALLERY_CATEGORIES.includes(oldTag.category)) throw new Error('Invalid tag.');
+  if (from === to) return 0;
+  if (['main', 'splash_art', 'token'].includes(to)) throw new Error('That name is reserved for a character image role.');
+  const fs = await getFirestore();
+  if (!fs) throw new Error('Database unavailable. The tag was not renamed.');
+  const rename = (tags: string[]) => [...new Set(tags.map(tag => normalizeTag(tag) === from ? to : tag))];
+  const [posts, characters]: import('firebase/firestore').QuerySnapshot[] = await Promise.all([
+    fs.getDocs(fs.collection(fs.db, 'galleryImages')),
+    fs.getDocs(fs.query(fs.collection(fs.db, 'characters'), fs.where('visibility', '==', 'public'))),
+  ]);
+  const references = [
+    ...posts.docs
+      .filter(doc => imageTags(doc.data() as GalleryPost).includes(from))
+      .map(doc => ({ ref: doc.ref, legacy: false })),
+    ...characters.docs
+      .filter(doc => {
+        const character = doc.data() as CharacterData;
+        return getCharacterGalleryTags(character).includes(from) ||
+          (character.gallery || []).some(image => !image.globalGalleryImageId &&
+            characterImageTagScopes(image, character.galleryTagCategories).shared.includes(from));
+      })
+      .map(doc => ({ ref: doc.ref, legacy: true })),
+  ];
+  const tagRef = fs.doc(fs.db, 'galleryTags', encodeURIComponent(to));
+  onProgress(0, references.length);
+  let committed = 0;
+  // Read the latest versions in each transaction, so a retry and unrelated edits are safe.
+  for (let index = 0; index < references.length; index += 50) {
+    const group = references.slice(index, index + 50);
+    try {
+      await fs.runTransaction(fs.db, async (transaction: import('firebase/firestore').Transaction) => {
+        const [definition, ...snapshots] = await Promise.all([
+          transaction.get(tagRef),
+          ...group.map(({ ref }) => transaction.get(ref)),
+        ]);
+        const category = definition.exists() ? (definition.data() as GalleryTag).category : oldTag.category;
+        const updatedAt = Date.now();
+        let changed = false;
+        snapshots.forEach((snapshot, i) => {
+          const data = snapshot.data();
+          if (!data) return;
+          if (!group[i].legacy) {
+            const tags = imageTags(data as GalleryPost);
+            if (tags.includes(from)) {
+              transaction.update(snapshot.ref, { tags: rename(tags), updatedAt });
+              changed = true;
+            }
+            return;
+          }
+          const character = data as CharacterData;
+          if (character.visibility !== 'public') return;
+          const connections = getCharacterGalleryTags(character);
+          const hasConnection = connections.includes(from);
+          let hasImages = false;
+          const gallery = (character.gallery || []).map(image => {
+            if (image.globalGalleryImageId) return image;
+            const scopes = characterImageTagScopes(image, character.galleryTagCategories);
+            const excluded = (image.galleryExcludedTags || []).map(normalizeTag);
+            if (!scopes.shared.includes(from) && !(hasConnection && excluded.includes(from))) return image;
+            const nextExcluded = hasConnection && connections.includes(to) && !excluded.includes(to)
+              ? excluded.filter(tag => tag !== from)
+              : rename(excluded);
+            hasImages = true;
+            return {
+              ...withCharacterImageTags(image, rename(scopes.shared), scopes.specific, character.galleryTagCategories),
+              ...(excluded.length ? { galleryExcludedTags: nextExcluded } : {}),
+            };
+          });
+          if (!hasConnection && !hasImages) return;
+          transaction.update(snapshot.ref, {
+            updatedAt,
+            ...(hasConnection ? {
+              galleryCharacterTags: rename(connections),
+              ...(normalizeTag(character.galleryCharacterTag || '') === from ? { galleryCharacterTag: to } : {}),
+            } : {}),
+            ...(hasImages ? { gallery, galleryTagCategories: { ...character.galleryTagCategories, [to]: category } } : {}),
+          });
+          changed = true;
+        });
+        if (changed && !definition.exists()) transaction.set(tagRef, { name: to, category });
+      });
+    } catch (reason) {
+      const detail = reason instanceof Error ? reason.message : 'The server did not accept the change.';
+      throw new Error(`Rename stopped after ${committed} of ${references.length} records. Retry with the same name to finish. ${detail}`);
+    }
+    committed += group.length;
+    onProgress(committed, references.length);
+  }
+  return committed;
+}
 
 /** Save character-local scopes and the shared publication together, without replacing other character edits. */
 export const saveCharacterGalleryImageTags = async (

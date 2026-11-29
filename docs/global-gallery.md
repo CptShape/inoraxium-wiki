@@ -1,5 +1,31 @@
 # Global Gallery
 
+## Manual tag scanner (Windows)
+
+Run `GalleryTagScanner.exe` from the project root. On the first run, sign in
+with a Firebase gallery administrator account. Later runs start automatically
+when the browser has a saved administrator session. Close the scanner from the
+local page when finished. The scanner does not run as part of an upload.
+
+- Local mode uses Ollama and `gemma3:4b`. If needed, run
+  `ollama pull gemma3:4b` once. Images are analyzed on this computer.
+- `GalleryTagScanner-Codex.cmd` or `GalleryTagScanner.exe --codex` uses Codex
+  CLI. First run `codex login` with ChatGPT. This mode submits previews to
+  OpenAI and consumes the account's Codex allowance.
+- Both launchers need Node.js, `npm ci`, and the site's Firebase web
+  configuration in the ignored local `.env`. If Firebase refuses the popup,
+  authorize `localhost` under Firebase Authentication's authorized domains.
+- Publish the updated Firestore rules and site build once to enable
+  **Gallery → Tag review** to receive scan results from the deployed site.
+  Subsequent scans write review suggestions directly to Firestore.
+
+The scanner skips the original review and any image already successfully
+analyzed, even if it produced zero suggestions. A failed preview remains
+eligible for the next run. New uploads during a scan are picked up in a later
+run. Existing image tags change only when an administrator approves a
+suggestion. To rebuild the Windows launcher, run
+`powershell -ExecutionPolicy Bypass -File scripts/build-gallery-scanner.ps1`.
+
 Open **Tools → Gallery** (`#tools/gallery`). The gallery uses the existing
 Imgur album importer and Pixhost upload proxy, with shared image metadata and a
 shared tag library in Firestore.

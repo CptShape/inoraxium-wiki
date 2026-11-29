@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { CharacterGalleryImage } from "../types/character";
 import { galleryImageUrl } from "./gallery";
 import { subscribeGalleryReactions, updateGalleryReaction } from "./firestore";
@@ -92,6 +92,10 @@ export function useGalleryReactions(
     );
   }, [uid]);
   const ready = state.uid === uid && state.countsReady && state.reactionsReady;
+  const imageKey = useCallback(
+    (image: CharacterGalleryImage) => keys[galleryImageUrl(image)],
+    [keys],
+  );
   const reaction = (image: CharacterGalleryImage) =>
     ready
       ? state.reactions[keys[galleryImageUrl(image)]] || EMPTY_GALLERY_REACTION
@@ -124,6 +128,8 @@ export function useGalleryReactions(
   };
   return {
     reaction,
+    imageKey,
+    loaded: ready,
     likes,
     react,
     error: state.uid === uid ? state.error : "",

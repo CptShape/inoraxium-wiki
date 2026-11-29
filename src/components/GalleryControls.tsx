@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import {
   activeQueryToken,
@@ -26,6 +26,7 @@ export function GallerySearch({
   onPick?: (tag: string) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
+  const completedCaret = useRef<number | null>(null);
   const [caret, setCaret] = useState(value.length);
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState(0);
@@ -41,6 +42,12 @@ export function GallerySearch({
     )
     .slice(0, 10);
   const expanded = open && suggestions.length > 0;
+  useLayoutEffect(() => {
+    const position = completedCaret.current;
+    if (position === null) return;
+    completedCaret.current = null;
+    input.current?.setSelectionRange(position, position);
+  });
   const pick = (tag: string) => {
     if (onPick) {
       onPick(tag);
@@ -48,11 +55,9 @@ export function GallerySearch({
       setCaret(0);
     } else {
       const next = completeQueryToken(value, caret, tag);
+      completedCaret.current = next.caret;
       onChange(next.value);
       setCaret(next.caret);
-      requestAnimationFrame(() =>
-        input.current?.setSelectionRange(next.caret, next.caret),
-      );
     }
     setOpen(false);
     input.current?.focus();
