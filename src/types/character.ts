@@ -35,6 +35,7 @@ export interface CharacterDiceMacro {
   id: string;
   name: string;
   formula: string;
+  resultFormat?: 'percent';
   folderId?: string | null;
 }
 
@@ -49,6 +50,13 @@ export interface CharacterEntryFolder {
 }
 
 export interface CharacterAction {
+  category?: 'Attack' | 'Heal' | 'Defense' | 'Control' | 'Utility';
+  replenishOnNatural20?: boolean;
+  rollResolution?: {
+    modifierId: string;
+    outcomes: Array<{ max?: number; label: string; description: string; healBase?: number; curse?: { key: string; name: string; amount: number } }>;
+  };
+  automation?: import('../lib/actionBlueprint').Automation;
   id: string;
   name: string;
   description: string;
@@ -282,6 +290,8 @@ export type CharacterStatusDurationType = 'custom' | 'round' | 'battle' | 'short
 export type CharacterStatusDurationEndBehavior = 'delete' | 'deactivate';
 
 export interface CharacterStatus {
+  rollModifier?: number;
+  rollModifierKey?: string;
   id: string;
   name: string;
   duration: string;
@@ -306,6 +316,9 @@ export interface CharacterStatus {
   linkedStatusSourceEffectId?: string;
 }
 
+export const CHARACTER_CATEGORIES = { player: 'Player Characters', npc: 'NPC', monster: 'Monster' } as const;
+export type CharacterCategory = keyof typeof CHARACTER_CATEGORIES;
+
 export interface CharacterData {
   updatedAt?: number;
   sprites?: import('./sprites').CharacterSprites;
@@ -313,6 +326,8 @@ export interface CharacterData {
   name: string;
   race: string;
   className: string;
+  category?: CharacterCategory;
+  level?: number;
   age?: string;
   bodyAge?: string;
   mentalAge?: string;

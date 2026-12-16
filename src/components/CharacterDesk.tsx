@@ -1,0 +1,276 @@
+import React, { useState } from 'react';
+import {
+  ArrowRight, BookOpen, ChevronRight, CircleCheck, Dices, FlaskConical, HeartPulse, LayoutGrid,
+  List, LockKeyhole, Pencil, Plus, RefreshCw, Search, Sparkles, Star, Swords, Trash2, Users, WandSparkles, X,
+} from 'lucide-react';
+import { CHARACTER_CATEGORIES, type CharacterAction, type CharacterCategory, type CharacterData } from '../types/character';
+import { ALL_FOLDERS, dragCharacter, folderLabel, RosterFolders, type FolderScope } from './RosterFolders';
+import { type RosterChange, type RosterLayout } from '../lib/characterRoster';
+import { isAutomation, previewAction, resolve, type Entry, type Sheet, type Source, type Target } from '../lib/actionBlueprint';
+import './characterDesk.css';
+
+const fold = (s: string) => s.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/ı/g, 'i').trim();
+
+export function Portrait({ url, name }: { url: string; name: string }) {
+  const [failed, setFailed] = useState('');
+  return <div className="desk-portrait">
+    {url && failed !== url ? <img src={url} alt="" loading="lazy" onError={() => setFailed(url)}/>
+      : <span>{(name || '?').split(/\s+/).slice(0,2).map(word => word[0]).join('').toUpperCase()}</span>}
+  </div>;
+}
+
+export type RosterFilter = { name: string; tag: string; tags: string[]; favorites: boolean; mine: boolean; order: string; compact: boolean };
+export const defaultFilter: RosterFilter = { name: '', tag: '', tags: [], favorites: false, mine: false, order: 'default', compact: false };
+
+export function Roster({ characters, favorites, selected, choose, open, portrait, canDelete, isAdmin, owned, favorite, remove, battle, create, sync, filter, setFilter, folder, chooseFolder, roster, accountFolders, importCharacter, children }: {
+  characters: CharacterData[]; favorites: string[]; selected: CharacterData | null;
+  choose: (c: CharacterData) => void; open: (c: CharacterData) => void; portrait: (c: CharacterData) => string;
+  canDelete: (c: CharacterData) => boolean; isAdmin: boolean; owned: (c: CharacterData) => boolean;
+  favorite: (e: React.MouseEvent, id: string) => void; remove: (e: React.MouseEvent, id: string) => void;
+  battle: (name: string) => void; create?: () => void; sync: () => void; children: React.ReactNode;
+  filter: RosterFilter; setFilter: (f: RosterFilter) => void;
+  folder: FolderScope; chooseFolder: (folder: FolderScope) => void;
+  roster: { layout: RosterLayout; ready: boolean; error: string; change: (op: RosterChange) => Promise<void> };
+  accountFolders: boolean; importCharacter?: () => void;
+}) {
+  const [category, setCategory] = useState<CharacterCategory | 'all' | 'unclassified'>('all');
+  const [folderError, setFolderError] = useState('');
+  const [pending, setPending] = useState(false);
+  const { layout } = roster;
+  const scope = folder && folder !== ALL_FOLDERS && !layout.folders.some(f => f.id === folder) ? ALL_FOLDERS : folder;
+  const getFolder = (id: string) => Object.prototype.hasOwnProperty.call(layout.placements,id) ? layout.placements[id] : null;
+  const move = async (op: RosterChange) => {
+    setFolderError('');
+    setPending(true);
+    try { await roster.change(op); return true; }
+    catch (error) { setFolderError(error instanceof Error ? error.message : 'Could not save your folders.'); return false; }
+    finally { setPending(false); }
+  };
+  const change = (patch: Partial<RosterFilter>) => setFilter({ ...filter, ...patch });
+  const criteria = [...filter.tags, filter.tag].map(fold).filter(Boolean);
+  const query = fold(filter.name);
+  const shown = characters.filter(c => {
+    const tags = fold([c.race,c.className,...(c.tags || [])].join(' '));
+    return fold(c.name || '').includes(query) && (!filter.favorites || favorites.includes(c.id))
+      && (!filter.mine || owned(c)) && criteria.every(t => tags.includes(t))
+      && (category === 'all' || (category === 'unclassified' ? !c.category : c.category === category))
+      && (scope === ALL_FOLDERS || getFolder(c.id) === scope);
+  });
+  if (filter.order === 'name') shown.sort((a,b) => a.name.localeCompare(b.name));
+  if (filter.order === 'recent') shown.sort((a,b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const focus = shown.find(c => c.id === selected?.id) || shown[0];
+  const clear = () => change({ ...defaultFilter, compact: filter.compact, order: filter.order });
+  const reset = () => { clear(); setCategory('all'); chooseFolder(ALL_FOLDERS); };
+  return <div className="character-desk">
+    <header className="roster-heading">
+      <h2><Users/> Characters</h2>
+      <div className="desk-tools">
+        {importCharacter && <button onClick={importCharacter}>Import character JSON</button>}
+        <button title="Sync All" aria-label="Sync All" onClick={sync}><RefreshCw size={16}/></button>
+        <button disabled={!create} title={create ? 'Create Character' : 'Sign in to create a character'} className="hero-btn" onClick={() => {
+          clear(); setCategory('all'); void create?.();
+        }}><Plus size={17}/> Create Character</button>
+      </div>
+    </header>
+    <nav className="desk-tools roster-categories" aria-label="Character categories">
+      <button aria-pressed={category === 'all'} onClick={() => setCategory('all')}>All characters</button>
+      {(Object.entries(CHARACTER_CATEGORIES) as [CharacterCategory,string][]).map(([id,label]) =>
+        <button key={id} aria-pressed={category === id} onClick={() => setCategory(id)}>{label}</button>)}
+      {characters.some(c => !c.category) && <button aria-pressed={category === 'unclassified'} onClick={() => setCategory('unclassified')}>Unclassified</button>}
+    </nav>
+    <RosterFolders layout={layout} scope={scope} choose={chooseFolder} ready={roster.ready && !pending}
+      error={folderError || roster.error} change={move} characterIds={new Set(characters.map(c => c.id))} accountFolders={accountFolders}/>
+    <div className="roster-filters">
+      <label className="desk-search"><Search size={18}/><input aria-label="Search by Name" placeholder="Search by name…" value={filter.name} onChange={e => change({ name: e.target.value })}/>
+        {filter.name && <button aria-label="Clear name" onClick={() => change({ name: '' })}><X size={15}/></button>}</label>
+      <input aria-label="Filter by Tag" title="Press Enter to keep multiple filters" placeholder="Race, class or tag…" value={filter.tag} onChange={e => change({ tag: e.target.value })}
+        onKeyDown={e => {
+          if (e.key === 'Enter' && filter.tag.trim()) change({ tag: '', tags: Array.from(new Set([...filter.tags,filter.tag.trim()])) });
+        }}/>
+      <button aria-pressed={filter.mine} onClick={() => change({ mine: !filter.mine })}>Mine</button>
+      <button aria-pressed={filter.favorites} onClick={() => change({ favorites: !filter.favorites })}><Star size={15}/> Favorites</button>
+    </div>
+    <div className="desk-tools roster-meta">
+      <span aria-live="polite">{shown.length} of {characters.length} characters</span>
+      {filter.tags.map(t => <button key={t} onClick={() => change({ tags: filter.tags.filter(other => other !== t) })}>{t}<X size={13}/></button>)}
+      {(query || criteria.length || filter.mine || filter.favorites) ? <button onClick={clear}>Clear filters</button> : null}
+      <select aria-label="Sort roster" value={filter.order} onChange={e => change({ order: e.target.value })}>
+        <option value="default">Default order</option><option value="name">Name A–Z</option><option value="recent">Newest first</option>
+      </select>
+      <button aria-label="Portrait grid" aria-pressed={!filter.compact} onClick={() => change({ compact: false })}><LayoutGrid size={15}/></button>
+      <button aria-label="Compact list" aria-pressed={filter.compact} onClick={() => change({ compact: true })}><List size={16}/></button>
+    </div>
+    {!focus ? <div className="desk-empty"><Search/><h3>{characters.length ? 'No matching characters' : 'Your roster is empty'}</h3>
+      {characters.length > 0 && <button onClick={reset}>Show all characters</button>}</div>
+      : <div className="roster-split">
+        <div className={'roster-tiles' + (filter.compact ? ' compact' : '')}>
+          {shown.map(c => {
+            const fav = favorites.includes(c.id);
+            return <article key={c.id} className={focus.id === c.id ? 'chosen' : ''}
+              draggable={roster.ready && !pending} onDragStart={e => dragCharacter(e, c.id)}>
+              <button className="roster-select" aria-pressed={focus.id === c.id} onClick={() => choose(c)} onDoubleClick={() => open(c)}>
+                <Portrait url={portrait(c)} name={c.name}/>
+                <div><strong title={c.name}>{c.name}</strong><span>{[c.race,c.className].filter(Boolean).join(' · ')}</span>
+                  {scope === ALL_FOLDERS && getFolder(c.id) && <small title={folderLabel(layout, getFolder(c.id)!)}>{folderLabel(layout, getFolder(c.id)!)}</small>}</div>
+              </button>
+              <button className="roster-star" title={fav ? 'Remove from favorites' : 'Add to favorites'} aria-pressed={fav} onClick={e => favorite(e,c.id)}><Star size={16} fill={fav ? 'currentColor' : 'none'}/></button>
+              <button className="roster-open" aria-label={'Open ' + c.name} onClick={() => open(c)}><ChevronRight size={18}/></button>
+            </article>;
+          })}
+        </div>
+        <aside className="roster-profile" key={focus.id}>
+          <div className="profile-cover"><Portrait url={portrait(focus)} name={focus.name}/>
+            <div><h3>{focus.name}</h3><p>{[focus.race,focus.className].filter(Boolean).join(' · ')}</p></div>
+          </div>
+          <div className="profile-info">
+            <div className="desk-tools profile-stats">
+              <span><BookOpen size={15}/>{focus.spells?.length || 0} {focus.spells?.length === 1 ? 'spell' : 'spells'}</span>
+              <span><HeartPulse size={15}/>{focus.statuses?.filter(s => s.active !== false).length || 0} active</span>
+              <span>{focus.visibility === 'public' ? 'Public' : 'Private'}</span>
+            </div>
+            {(focus.category || focus.level) && <p className="roster-classification">{[
+              focus.category && CHARACTER_CATEGORIES[focus.category], focus.level && 'Level ' + focus.level,
+            ].filter(Boolean).join(' · ')}</p>}
+            {roster.ready && <label className="roster-move">Move character to folder
+              <select aria-label={'Move ' + focus.name + ' to folder'} disabled={pending} value={getFolder(focus.id) || ''}
+                onChange={e => void move({ type:'place', characterId:focus.id, folderId:e.target.value || null })}>
+                <option value="">Unfiled</option>
+                {layout.folders.map(f => <option key={f.id} value={f.id}>{folderLabel(layout,f.id)}</option>)}
+              </select>
+            </label>}
+            <button className="hero-btn" onClick={() => open(focus)}>Load Character Sheet <ArrowRight size={17}/></button>
+            <div className="desk-tools">
+              <button onClick={() => battle(focus.name)}><Swords size={15}/> Battle Tracker</button>
+              {canDelete(focus) && <button title="Delete" aria-label={'Delete ' + focus.name} onClick={e => remove(e,focus.id)}><Trash2 size={15}/></button>}
+            </div>
+            {isAdmin && <small>Owner · {focus.ownerEmail || focus.userId || 'unclaimed'}</small>}
+            <details onToggle={e => { if (e.currentTarget.open && selected?.id !== focus.id) choose(focus); }}>
+              <summary>Quick editor & access</summary>
+              {selected?.id === focus.id && children}
+            </details>
+          </div>
+        </aside>
+      </div>}
+  </div>;
+}
+
+export type ActionRef = { source: Source; entryId: string; actionId: string };
+const sources: Source[] = ['spells', 'inventory', 'generalItems', 'statuses'];
+const sourceLabels = { spells: 'Spell', inventory: 'Equipment', generalItems: 'Item', statuses: 'Status' };
+const actionKinds = ['Attack', 'Heal', 'Defense', 'Control', 'Utility'] as const;
+
+export function actionTitle(entry: Entry, action: CharacterAction) {
+  const name = action.name?.trim();
+  return !name || /^(cast|use)$/i.test(name) || fold(entry.name) === fold(name) ? entry.name : entry.name + ' · ' + name;
+}
+
+function actionKind(entry: Entry, action: CharacterAction) {
+  if (action.category) return action.category;
+  const text = fold([actionTitle(entry, action), ...(action.macros || []).map(m => m.name)].join(' '));
+  if (/\b(heals?|healing|reprise)\b/.test(text)) return 'Heal';
+  if (/\b(attack|damage|tritone)\b/.test(text)) return 'Attack';
+  if (/\b(evasion|countermelody|reflectivity|armor)\b/.test(text)) return 'Defense';
+  if (/\b(melody|unfortissimo|hayranan|taunt|stun)\b/.test(text)) return 'Control';
+  return 'Utility';
+}
+export interface CastReport {
+  id: string;
+  key: string;
+  title: string;
+  instructions: string;
+  details: string[];
+  discord: string;
+}
+
+export const actionKey = ({ source, entryId, actionId }: ActionRef) => JSON.stringify([source, entryId, actionId]);
+
+export function ActionButtons({ action, entry, source, choices, editable, edit, cast, report, resend, busy }: {
+  action: CharacterAction; entry: Entry; source: Source; choices: Target[]; editable: boolean;
+  edit: (ref: ActionRef) => void; cast: (ref: ActionRef) => void;
+  report?: CastReport | null; resend: () => void; busy: boolean;
+}) {
+  const ref = { source, entryId: entry.id, actionId: action.id };
+  const plan = isAutomation(action.automation) ? action.automation : undefined;
+  const { reason } = previewAction(entry, action, choices);
+  return <div className="action-controls">
+    <div className="action-summary">
+      {plan ? <>
+        {plan.conditions.map((r,i) => <span key={'c'+i}>{resolve(r,choices)?.name || r.name} {r.operator} {r.amount}</span>)}
+        {[...plan.costs,...plan.gains].map((r,i) => <span key={'r'+i} className={i < plan.costs.length ? 'spend' : 'gain'}>{i < plan.costs.length ? '−' : '+'}{r.amount} {resolve(r,choices)?.name || r.name}</span>)}
+        {plan.statuses.map((s,i) => <span key={i} className="gain">{s.name} · {s.duration} {s.unit}{s.duration > 1 && ['minute','round','battle'].includes(s.unit) ? 's' : ''}</span>)}
+      </> : action.cost && <span>{action.cost}</span>}
+      {(action.maxUsage || action.usageRemaining) && <span>{action.usageRemaining || '0'}{action.maxUsage && ' / ' + action.maxUsage} uses</span>}
+      {action.automation && reason && <small><LockKeyhole size={13}/> {reason}</small>}
+    </div>
+    {editable && <div className="desk-tools">
+      <button title="Edit automation" aria-label={'Edit automation for ' + action.name} onClick={() => edit(ref)}><Pencil size={14}/>{!plan && 'Automate'}</button>
+      {plan && <button className="hero-btn" disabled={!!reason || busy} onClick={() => cast(ref)}><Sparkles size={14}/>{source === 'spells' ? 'Cast' : 'Use'}</button>}
+    </div>}
+    {report?.key === actionKey(ref) && <div className="cast-result" role="status">
+      <strong>{report.title}</strong>
+      {report.details.length > 0 && <ul>{report.details.map((line,index) => <li key={index}>{line}</li>)}</ul>}
+      {report.instructions && <p>{report.instructions}</p>}
+      <small>{report.discord}</small>
+      {!report.discord && <button onClick={resend}>Send to Discord</button>}
+      {report.discord.startsWith('Discord:') && <button onClick={resend}>Retry Discord</button>}
+    </div>}
+  </div>;
+}
+
+export function PlayDesk({ sheet, choices, renderAction, openImport, openTab, roll, visible, latest }: {
+  latest: string;
+  sheet: Sheet; choices: Target[]; renderAction: (entry: Entry, action: CharacterAction, source: Source) => React.ReactNode;
+  openImport?: () => void; openTab: (source: Source | 'attributes') => void;
+  roll: (entry: Entry, action: CharacterAction, source: Source, macroIndex: number) => void;
+  visible: (entry: Entry, source: Source) => boolean;
+}) {
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState('All');
+  const [kind, setKind] = useState('All');
+  const entries = sources.flatMap(source => sheet[source].filter(e => visible(e, source)).flatMap(entry =>
+    (entry.actions || []).map(action => ({ source, entry, action }))));
+  if (latest) entries.sort((a,b) => Number(b.entry.id === latest) - Number(a.entry.id === latest));
+  const shown = entries.filter(({ source, entry, action }) =>
+    (filter === 'All' || (filter === 'Ready' ? !previewAction(entry,action,choices).reason : sourceLabels[source] === filter))
+    && (kind === 'All' || actionKind(entry,action) === kind)
+    && fold([entry.name,action.name,action.description,entry.description].join(' ')).includes(fold(search)));
+  return <div className="play-desk">
+    <aside>
+      <header><h3><HeartPulse/> Resources</h3><button aria-label="Edit resources" onClick={() => openTab('attributes')}><Pencil size={15}/></button></header>
+      {choices.filter(t => t.kind === 'bar').map((t,i) => <div className="desk-meter" key={i}>
+        <div><span>{t.name}</span><b>{t.value}{t.max !== undefined && ' / ' + t.max}</b></div>
+        {t.max !== undefined && t.max > 0 && <meter min={0} max={t.max} value={t.value}/>}
+      </div>)}
+      {!sheet.bars.length && <button onClick={() => openTab('attributes')}>Set up bars</button>}
+      <div className="desk-attributes">{sheet.attributes.filter(a => a.favorite).map((a,i) => <div key={i}>{a.name}<b>{sheet.values[a.id]}</b></div>)}</div>
+      <header><h3><FlaskConical/> Active statuses</h3><button aria-label="Open statuses" onClick={() => openTab('statuses')}><ChevronRight size={16}/></button></header>
+      {sheet.statuses.filter(s => s.active !== false && visible(s,'statuses')).map(s => <div className="desk-condition" key={s.id}><b>{s.name}</b><span>{s.rollModifier ? (s.rollModifier > 0 ? '+' : '') + s.rollModifier + ' to dice rolls' : s.duration} {s.rollModifier ? '' : s.durationType}{Number(s.duration) > 1 && ['minute','round','battle'].includes(s.durationType || '') ? 's' : ''}</span></div>)}
+      {!sheet.statuses.some(s => s.active !== false && visible(s,'statuses')) && <p>No active statuses</p>}
+    </aside>
+    <section>
+      <header><h3><WandSparkles/> Actions</h3>{openImport && <button className="hero-btn" onClick={openImport}><Plus size={16}/> Import JSON</button>}</header>
+      <label className="desk-search"><Search size={16}/><input placeholder="Find a spell, item or action…" aria-label="Search actions" value={search} onChange={e => setSearch(e.target.value)}/></label>
+      <select className="sheet-section-picker" aria-label="Filter actions" value={filter} onChange={e => setFilter(e.target.value)}>
+        {['All','Ready',...Object.values(sourceLabels)].map(label => <option key={label} value={label}>{label === 'All' ? 'All actions' : label}</option>)}
+      </select>
+      <div className="desk-tools desk-tabs">{['All','Ready',...Object.values(sourceLabels)].map(label => <button key={label} aria-pressed={filter === label} onClick={() => setFilter(label)}>{label === 'Ready' && <CircleCheck size={14}/>}{label}</button>)}</div>
+      <label className="action-kind-picker">Action type
+        <select aria-label="Action type" value={kind} onChange={e => setKind(e.target.value)}>
+          <option value="All">All types</option>
+          {actionKinds.map(type => <option key={type}>{type}</option>)}
+        </select>
+      </label>
+      {shown.map(({ entry,action,source }) => <article className="play-action" key={source + entry.id + action.id}>
+        <div className="play-title"><div><small>{sourceLabels[source]} · {actionKind(entry,action)}{!action.automation && ' · Manual'}</small><h4>{actionTitle(entry,action)}</h4></div>
+          {!action.automation && (action.macros || []).map((macro,i) => <button key={macro.id} onClick={() => roll(entry,action,source,i)}><Dices size={15}/>{macro.name || macro.formula}</button>)}
+        </div>
+        {(action.description || entry.description) && <p>{action.description || entry.description}</p>}
+        {renderAction(entry,action,source)}
+      </article>)}
+      {!shown.length && <div className="desk-empty"><BookOpen/><h3>{entries.length ? 'No matching actions' : 'No actions yet'}</h3>
+        {entries.length ? <button onClick={() => { setFilter('All'); setKind('All'); setSearch(''); }}>Show all actions</button> :
+          <button onClick={() => openTab('spells')}>Open spell editor <ArrowRight size={15}/></button>}
+      </div>}
+    </section>
+  </div>;
+}

@@ -365,13 +365,17 @@ export const ContentView: React.FC<ContentViewProps> = ({
     return <div className="min-w-0 flex-1 overflow-auto"><React.Suspense fallback={<p className="p-6 text-amber-200">Opening gallery…</p>}><GlobalGallery /></React.Suspense></div>;
   }
 
+  if (activeChapter.content === 'battle-tracker') {
+    return <div className="battle-page min-w-0 flex-1 overflow-auto"><BattleTracker /></div>;
+  }
+
   if (activeChapter.content === 'demo-game') {
     return <div className="min-w-0 flex-1 overflow-auto p-2 sm:p-4">
       <React.Suspense fallback={<p>Opening Demo Game...</p>}><DemoGamePage /></React.Suspense>
     </div>;
   }
 
-  const wideModuleContents = new Set(['battle-tracker', 'world-map', 'characters', 'session', 'campaigns', 'asset-creator']);
+  const wideModuleContents = new Set(['world-map', 'characters', 'session', 'campaigns', 'asset-creator']);
   const isWideModule = wideModuleContents.has(activeChapter.content || '');
 
   const hasParts = parts.length > 0;
@@ -496,7 +500,7 @@ export const ContentView: React.FC<ContentViewProps> = ({
       )}
 
       {/* ── Scrollable content ────────────────────────────────────────────── */}
-      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto">
+      <div ref={scrollContainerRef} className={`flex-1 overflow-y-auto ${activeChapter.content === 'characters' ? 'characters-page' : ''}`}>
         <div 
           className={`mx-auto py-10 transition-all duration-300 ${isWideModule ? 'px-4 sm:px-6 2xl:px-10' : 'px-12'}`}
           style={isWideModule
@@ -538,7 +542,7 @@ export const ContentView: React.FC<ContentViewProps> = ({
           )}
 
           {/* ── Chapter header ─────────────────────────────────────────────── */}
-          <div className="mb-8 pb-6 border-b-2 border-amber-800/60">
+          {activeChapter.content !== 'characters' && <div className="mb-8 pb-6 border-b-2 border-amber-800/60">
             <div className="flex items-center gap-3 mb-2">
               {activeChapter.icon && (
                 <span className="text-4xl">{activeChapter.icon}</span>
@@ -558,7 +562,7 @@ export const ContentView: React.FC<ContentViewProps> = ({
                 {activeChapter.subtitle}
               </p>
             )}
-          </div>
+          </div>}
 
           {isWorkspaceMain && (
             <div className="mb-8 rounded-2xl border border-amber-800/30 bg-stone-900/45 p-4">
@@ -651,13 +655,6 @@ export const ContentView: React.FC<ContentViewProps> = ({
             </div>
           ) : null}
 
-          {/* ── Battle Tracker (special chapter) ────────────────────────────── */}
-          {activeChapter.content === 'battle-tracker' ? (
-            <div className="-mx-4 -mb-6">
-              <BattleTracker />
-            </div>
-          ) : null}
-
           {/* ── World Map (special chapter) ───────────────────────────────── */}
           {activeChapter.content === 'world-map' ? (
             <div className="-mx-4 -mb-6">
@@ -667,7 +664,7 @@ export const ContentView: React.FC<ContentViewProps> = ({
 
           {/* ── Characters Module (special chapter) ───────────────────────── */}
           {activeChapter.content === 'characters' ? (
-            <div className="-mx-4 -mb-6">
+            <div className="character-content">
               <Characters />
             </div>
           ) : null}

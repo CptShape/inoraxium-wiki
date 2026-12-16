@@ -1,9 +1,17 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { Roster, defaultFilter, PlayDesk, Portrait, ActionButtons, actionTitle, actionKey, type CastReport, type ActionRef } from './CharacterDesk';
+import { ActionStudio } from './ActionStudio';
+import { CharacterImport } from './CharacterImport';
+import { ALL_FOLDERS, type FolderScope } from './RosterFolders';
+import { ALIGNMENTS, type CharacterBlueprint } from '../lib/characterBlueprint';
+import { useCharacterRoster } from '../lib/useCharacterRoster';
+import { CHARACTER_CATEGORIES, type CharacterCategory } from '../types/character';
+import { targets, executeAction, replenishNatural20, rules, isAutomation, type Automation, type Blueprint, type Sheet, type Entry, type Source } from '../lib/actionBlueprint';
 import BattleSettingsEditor from './BattleSettingsEditor';
 import { remapBattleSettings } from '../lib/battleSettings';
 import CharacterSpritesEditor from './CharacterSpritesEditor';
 import CharacterModelEditor from './CharacterModelEditor';
-import { Plus, Star, Trash2, Save, ArrowLeft, Shield, Wand2, RefreshCw, Search, X, Filter, Settings, Dices, Zap, Edit3, Check, AlertTriangle, ArrowUp, ArrowDown, Share2, Crown, Upload, Copy } from 'lucide-react';
+import { Plus, Star, Trash2, Save, ArrowLeft, Shield, RefreshCw, Search, X, Settings, Dices, Zap, Edit3, Check, AlertTriangle, ArrowUp, ArrowDown, Share2, Crown, Upload, Copy } from 'lucide-react';
 import { CharacterAction, CharacterAttributeSectionColumns, CharacterAttributeSectionModes, CharacterBar, CharacterData, CharacterDiceMacro, CharacterDisplayStat, CharacterEntryFolder, CharacterGalleryImage, CharacterGalleryImageTag, CharacterGalleryTagCategory, CharacterGeneralItem, CharacterInventoryItem, CharacterLocalVariable, CharacterOverviewSettings, CharacterReplenishTrigger, CharacterScript, CharacterScriptBarUpdateEntry, CharacterScriptCondition, CharacterScriptConditionOperator, CharacterScriptPlaceholder, CharacterScriptStatusEntry, CharacterScriptTrigger, CharacterSpell, CharacterStatusDurationEndBehavior, CharacterStatusDurationType, CustomAttribute, CharacterStatus, PartyData, SkillAttribute, StatusEffect } from '../types/character';
 import { DEFAULT_CHARACTER_SYNC_SHEET_ID, DEFAULT_CHARACTER_SYNC_TAB_NAME, syncCharacterSheet } from '../lib/characterSheetSync';
 import { exportJsonWithChoice, importJsonTextWithChoice, showTwoOptionModal } from '../lib/jsonTransfer';
@@ -114,7 +122,6 @@ function evalCharFormula(formula: string, context: Record<string, number>, local
 }
 import { addEntryToPartyInventory, loadAdminAccess, loadCharacters, loadPartiesForCharacterTransfer, saveCharacter, saveCharacterInventory, deleteCharacterFromDB, loadFavorites, loadUserDiceSettings, saveUserDiceSettings, toggleFavorite as toggleFavoriteDB, UserDiceSettings, reloadCharacterFromFirestore, loadUserProfiles, transferCharacterOwner, UserProfile } from '../lib/firestore';
 import { authProvider } from '../lib/auth';
-import { addCombatantToBattleTracker } from '../lib/battleTracker';
 import { getPixhostDirectImageUrl, isDirectImageUrl, uploadImageToPixhost } from '../lib/pixhost';
 import { loadImgurAlbumImages } from '../lib/imgur';
 import { CharacterGalleryTagEditor } from './CharacterGalleryTagEditor';
@@ -137,6 +144,7 @@ interface RollResult {
   outcome?: 'success' | 'failure';
   dc?: number;
   rollTotal?: number;
+  natural20?: boolean;
 }
 
 interface CharacterDiceState {
@@ -184,7 +192,7 @@ interface CharacterEntryExportPayload {
 
 type AttributeCalculationType = NonNullable<CustomAttribute['calculationType']>;
 type CharacterSheetTab = 'bio' | 'attributes' | 'macros' | 'scripts' | 'inventory' | 'spells' | 'statuses';
-type BioSheetSubTab = 'main' | 'overview' | 'gallery' | 'sprites' | 'model3d';
+type BioSheetSubTab = 'play' | 'main' | 'overview' | 'gallery' | 'sprites' | 'model3d';
 type AttributeSheetSubTab = 'bars' | 'main' | 'secondary' | 'skills' | 'other' | 'resistances' | 'unassigned';
 type MacroSheetSubTab = 'main' | 'rolls' | string;
 type ScriptSheetSubTab = 'main' | string;
@@ -419,17 +427,7 @@ const normalizeAttributeOptions = (options?: CustomAttribute['valueOptions']): A
     .filter((option) => Number.isFinite(option.value))
 );
 
-const ALIGNMENT_OPTIONS = [
-  'Lawful Good',
-  'Neutral Good',
-  'Chaotic Good',
-  'Lawful Neutral',
-  'True Neutral',
-  'Chaotic Neutral',
-  'Lawful Evil',
-  'Neutral Evil',
-  'Chaotic Evil',
-] as const;
+const ALIGNMENT_OPTIONS = [...ALIGNMENTS, 'Unaligned'] as const;
 
 const INVENTORY_RARITIES = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythical', 'unique'] as const;
 
@@ -614,13 +612,15 @@ function rollDice(notation: string): DiceRoll {
   return { notation, rolls, kept, dropped, sum: kept.reduce((a, b) => a + b, 0) };
 }
 
-function executeCharacterMacro(
+function evaluateCharacterMacro(
   macro: CharacterDiceMacro,
   context: Record<string, number>,
   existingIds: Set<string>,
-  localContext: Record<string, number> = {}
+  localContext: Record<string, number> = {},
+  diceModifier = 0,
 ): RollResult {
   const steps: RollStep[] = [];
+  let natural20 = false;
   const formula = macro.formula.trim();
   const parts = formula.split(/(\d*d\d+(?:kh|kl)?\d*|@@[a-zA-Z0-9_-]+|@[a-zA-Z0-9_-]+)/gi);
   const resolvedParts: string[] = [];
@@ -631,6 +631,7 @@ function executeCharacterMacro(
 
     if (/^(\d*)d(\d+)(?:(kh|kl)(\d+))?$/i.test(trimmed)) {
       const dice = rollDice(trimmed);
+      if (/^\d*d20(?:k[hl]\d+)?$/i.test(trimmed) && dice.rolls.includes(20)) natural20 = true;
       const detail = dice.rolls.length > 1
         ? `[${dice.rolls.join(', ')}]${dice.dropped.length > 0 ? ` dropped [${dice.dropped.join(', ')}]` : ''}`
         : `${dice.sum}`;
@@ -686,7 +687,14 @@ function executeCharacterMacro(
     evaluated = { total: steps.reduce((sum, step) => sum + step.value, 0) };
   }
 
-  return { macroName: macro.name, formula: macro.formula, steps, ...evaluated, timestamp: Date.now() };
+  if (diceModifier && steps.some(step => step.label.startsWith('🎲 '))) {
+    steps.push({ label: 'Active status roll modifier', value: diceModifier });
+    const total = evaluated.total + diceModifier;
+    evaluated = evaluated.dc === undefined
+      ? { total }
+      : { ...evaluated, total, rollTotal: total, outcome: total >= evaluated.dc ? 'success' : 'failure' };
+  }
+  return { macroName: macro.name, formula: macro.formula, steps, ...evaluated, natural20, timestamp: Date.now() };
 }
 
 async function sendToDiscord(webhookUrl: string, characterName: string, result: RollResult): Promise<string | null> {
@@ -767,14 +775,17 @@ async function announceGalleryImages(
 interface CharactersProps {
   embeddedCharacterId?: string | null;
   embeddedMode?: boolean;
+  embeddedSheet?: CharacterData;
+  saveEmbeddedTemporary?: (character: CharacterData) => Promise<void>;
 }
 
-export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = null, embeddedMode = false }) => {
+export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = null, embeddedMode = false, embeddedSheet, saveEmbeddedTemporary }) => {
+  const temporary = !!saveEmbeddedTemporary;
+  const providedSheet = !!embeddedSheet;
   const [userId, setUserId] = useState<string | null>(null);
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [userDisplayName, setUserDisplayName] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
-  const [adminSource, setAdminSource] = useState<string | null>(null);
   const [userProfiles, setUserProfiles] = useState<UserProfile[]>([]);
   const [ownerTransferUid, setOwnerTransferUid] = useState('');
   const [ownerTransferStatus, setOwnerTransferStatus] = useState<string | null>(null);
@@ -783,24 +794,36 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
   const [accessStatus, setAccessStatus] = useState<string | null>(null);
   const [characters, setCharacters] = useState<CharacterData[]>([]);
   const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
-  const [filteredCharacters, setFilteredCharacters] = useState<CharacterData[]>([]);
+  const [rosterFilter, setRosterFilter] = useState(defaultFilter);
+  const [folder, setFolder] = useState<FolderScope>(ALL_FOLDERS);
+  const [characterImport, setCharacterImport] = useState(false);
+  const roster = useCharacterRoster(embeddedMode ? null : userId);
+  useEffect(() => { setFolder(ALL_FOLDERS); setCharacterImport(false); }, [userId]);
   const [selectedCharacter, setSelectedCharacter] = useState<CharacterData | null>(null);
   const previousSelectedCharacterIdRef = useRef<string | null>(null);
   const [isViewingSheet, setIsViewingSheet] = useState(false);
   const [activeSheetTab, setActiveSheetTab] = useState<CharacterSheetTab>('bio');
-  const [activeBioSubTab, setActiveBioSubTab] = useState<BioSheetSubTab>('main');
+  const [activeBioSubTab, setActiveBioSubTab] = useState<BioSheetSubTab>('play');
   const [activeAttributeSubTab, setActiveAttributeSubTab] = useState<AttributeSheetSubTab>('bars');
 
-  // Filtering
-  const [searchName, setSearchName] = useState('');
-  const [tagInput, setTagInput] = useState('');
-  const [filterTags, setFilterTags] = useState<string[]>([]);
-  const [showOnlyFavs, setShowOnlyFavs] = useState(false);
-
+  const [studio, setStudio] = useState<ActionRef | 'import' | null>(null);
+  const [actionNotice, setActionNotice] = useState('');
+  const [castReport, setCastReport] = useState<CastReport | null>(null);
+  const [castBusy, setCastBusy] = useState(false);
+  const [combatRolls, setCombatRolls] = useState(false);
+  const pendingCast = useRef(false);
+  const [lastImport, setLastImport] = useState('');
+  const sheetRoot = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!isViewingSheet || embeddedMode) return;
+    const page = sheetRoot.current?.closest('.characters-page');
+    if (page) page.scrollTop = 0;
+  }, [isViewingSheet, selectedCharacter?.id, embeddedMode, lastImport]);
   // Edit states
   const [editName, setEditName] = useState('');
   const [editRace, setEditRace] = useState('');
   const [editClass, setEditClass] = useState('');
+  const [editCategory, setEditCategory] = useState<CharacterCategory | ''>('');
   const [editAge, setEditAge] = useState('');
   const [editBodyAge, setEditBodyAge] = useState('');
   const [editMentalAge, setEditMentalAge] = useState('');
@@ -986,10 +1009,11 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
   const addRollResults = useCallback((results: RollResult | RollResult[]) => {
     const nextResults = Array.isArray(results) ? results : [results];
     if (nextResults.length === 0) return;
+    if (combatRolls && nextResults.some(result => result.natural20)) setCharStatuses(replenishNatural20);
     setRollResults(prev => [...nextResults, ...prev]);
     showRollPopup(nextResults[0]);
     window.setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
-  }, [showRollPopup]);
+  }, [combatRolls, showRollPopup]);
 
   useEffect(() => () => {
     if (rollPopupTimeoutRef.current) {
@@ -1012,7 +1036,6 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
     loadAdminAccess(userId, userEmail).then((access) => {
       if (cancelled) return;
       setIsAdmin(access.isAdmin);
-      setAdminSource(access.source);
     });
     return () => {
       cancelled = true;
@@ -1034,23 +1057,27 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
     };
   }, [userId]);
 
+  const rosterRequest = useRef(0);
   const fetchAll = async () => {
-    const chars = await loadCharacters(userId, isAdmin);
+    const request = ++rosterRequest.current;
+    const [chars, favs] = await Promise.all([loadCharacters(userId, isAdmin), loadFavorites(userId)]);
+    if (request !== rosterRequest.current) return;
+    const priority = (c: CharacterData) => c.userId === userId ? 0 : userId && c.controlUserIds?.includes(userId) ? 1 : 2;
+    chars.sort((a,b) => priority(a) - priority(b));
     setCharacters(chars);
-    const favs = await loadFavorites(userId);
     setFavoriteIds(favs);
     if (embeddedMode && embeddedCharacterId) {
       setSelectedCharacter(chars.find(character => character.id === embeddedCharacterId) || null);
       setIsViewingSheet(true);
-    } else if (chars.length > 0 && !selectedCharacter) {
-      setSelectedCharacter(chars[0]);
+    } else {
+      setSelectedCharacter(current => chars.find(c => c.id === current?.id) ?? chars[0] ?? null);
     }
   };
 
-  useEffect(() => { fetchAll(); }, [userId, isAdmin]);
+  useEffect(() => { if (!providedSheet) void fetchAll(); }, [userId, isAdmin, providedSheet]);
 
   useEffect(() => {
-    if (!embeddedMode) return;
+    if (!embeddedMode || providedSheet) return;
     setIsViewingSheet(true);
     if (!embeddedCharacterId) {
       setSelectedCharacter(null);
@@ -1058,26 +1085,33 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
     }
     const nextCharacter = characters.find(character => character.id === embeddedCharacterId) || null;
     setSelectedCharacter(nextCharacter);
-  }, [embeddedMode, embeddedCharacterId, characters]);
+  }, [embeddedMode, embeddedCharacterId, characters, providedSheet]);
 
+  const previousEmbeddedSheet = useRef<CharacterData | undefined>(undefined);
   useEffect(() => {
-    let next = [...characters];
-    if (searchName.trim()) next = next.filter(c => c.name.toLowerCase().includes(searchName.toLowerCase()));
-    if (showOnlyFavs) next = next.filter(c => favoriteIds.includes(c.id));
-    if (filterTags.length > 0) {
-      next = next.filter(c => {
-        const t = `${c.race} ${c.className} ${(c.tags || []).join(' ')}`.toLowerCase();
-        return filterTags.every(tag => t.includes(tag.toLowerCase()));
-      });
+    if (!embeddedSheet) return;
+    const previous = previousEmbeddedSheet.current;
+    previousEmbeddedSheet.current = embeddedSheet;
+    setIsViewingSheet(true);
+    if (previous?.id !== embeddedSheet.id) {
+      setSelectedCharacter(embeddedSheet);
+      return;
     }
-    setFilteredCharacters(next);
-  }, [characters, showOnlyFavs, favoriteIds]);
+    const changed = (key: keyof CharacterData) => JSON.stringify(previous[key]) !== JSON.stringify(embeddedSheet[key]);
+    if (changed('bars')) setBars(embeddedSheet.bars || []);
+    if (changed('statuses')) setCharStatuses(embeddedSheet.statuses || []);
+    if (changed('spells')) setCharSpells(embeddedSheet.spells || []);
+    if (changed('inventory')) setCharInventory(embeddedSheet.inventory || []);
+    if (changed('generalItems')) setCharGeneralItems((embeddedSheet.generalItems || []).map(normalizeGeneralItem));
+    if (changed('scripts')) setCharScripts(embeddedSheet.scripts || []);
+  }, [embeddedSheet]);
 
   useEffect(() => {
     if (selectedCharacter) {
       setEditName(selectedCharacter.name);
       setEditRace(selectedCharacter.race);
       setEditClass(selectedCharacter.className);
+      setEditCategory(selectedCharacter.category || '');
       setEditAge(selectedCharacter.age || '');
       setEditBodyAge(selectedCharacter.bodyAge || '');
       setEditMentalAge(selectedCharacter.mentalAge || '');
@@ -1183,7 +1217,12 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
     previousSelectedCharacterIdRef.current = currentCharacterId;
 
     if (!selectedCharacter || previousCharacterId === currentCharacterId) return;
-    setActiveBioSubTab('main');
+    setActiveBioSubTab('play');
+    setStudio(null);
+    setActionNotice('');
+    setCastReport(null);
+    setCombatRolls(false);
+    setLastImport('');
     setRollResults([]);
     setEditingMacroId(null);
     setMacroEditBuffer({});
@@ -1730,6 +1769,11 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
     return context;
   };
 
+  const executeCharacterMacro = (
+    macro: CharacterDiceMacro, context: Record<string, number>, ids: Set<string>, local?: Record<string, number>,
+  ) => evaluateCharacterMacro(macro, context, ids, local, charStatuses.reduce((sum, status) =>
+    sum + (status.active !== false && Number.isFinite(status.rollModifier) ? status.rollModifier! : 0), 0));
+
   const getCharacterReferenceIds = () => {
     const ids = new Set<string>();
     [...mainAttrs, ...secondaryAttrs, ...skills, ...otherAttrs, ...resistances].forEach((attr) => {
@@ -1774,9 +1818,9 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
   const canTransferCharacterOwner = !!selectedCharacter && (isAdmin || isSelectedCharacterOwnedByUser);
   const canManageControlAccess = canTransferCharacterOwner;
   const canManageViewAccess = !!selectedCharacter && (isAdmin || isSelectedCharacterOwnedByUser || isSelectedCharacterControlledByUser);
-  const isCharacterOwner = !!selectedCharacter && (isAdmin || isSelectedCharacterOwnedByUser || isSelectedCharacterControlledByUser);
+  const isCharacterOwner = !!selectedCharacter && (temporary || isAdmin || isSelectedCharacterOwnedByUser || isSelectedCharacterControlledByUser);
   const canEditInventory = isCharacterOwner;
-  const selectedAccessRole = isAdmin
+  const selectedAccessRole = temporary ? 'Battle only' : isAdmin
     ? 'Admin'
     : isSelectedCharacterOwnedByUser
       ? 'Owner'
@@ -2418,6 +2462,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
   };
 
   const handleEndBattle = () => {
+    setCombatRolls(false);
     applyStatusTimePassage({
       battle: 1,
     });
@@ -2888,7 +2933,6 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
     const normalized = normalizeGeneralItem(sourceItem);
     const movedItem: CharacterInventoryItem = {
       ...normalized,
-      id: `inv_${uid()}`,
       folderId,
     };
     setCharInventory(prev => [...prev, movedItem]);
@@ -2902,7 +2946,6 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
     if (!sourceItem) return;
     const movedItem: CharacterGeneralItem = normalizeGeneralItem({
       ...sourceItem,
-      id: `gen_${uid()}`,
     });
     setCharGeneralItems(prev => [...prev, movedItem]);
     setCharInventory(prev => prev.filter(item => item.id !== itemId));
@@ -3317,28 +3360,6 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
     });
   }, [mainAttrs, secondaryAttrs, skills, otherAttrs, bars, displaySlotStates, attributeSectionColumns.display]);
 
-  const moveDisplayStatReference = (statId: string, direction: 'up' | 'down' | 'left' | 'right') => {
-    setDisplayStats(prev => {
-      const cols = Math.max(1, attributeSectionColumns.display);
-      const current = prev.find(stat => stat.id === statId);
-      if (!current) return prev;
-
-      const currentRow = current.row ?? 0;
-      const currentColumn = current.column ?? 0;
-      const nextRow = direction === 'up' ? Math.max(0, currentRow - 1) : direction === 'down' ? currentRow + 1 : currentRow;
-      const nextColumn = direction === 'left' ? Math.max(0, currentColumn - 1) : direction === 'right' ? Math.min(cols - 1, currentColumn + 1) : currentColumn;
-
-      if (nextRow === currentRow && nextColumn === currentColumn) return prev;
-
-      const occupant = prev.find(stat => stat.id !== statId && (stat.row ?? 0) === nextRow && (stat.column ?? 0) === nextColumn);
-      return prev.map(stat => {
-        if (stat.id === statId) return { ...stat, row: nextRow, column: nextColumn };
-        if (occupant && stat.id === occupant.id) return { ...stat, row: currentRow, column: currentColumn };
-        return stat;
-      });
-    });
-  };
-
   const updateAttributeSectionColumns = (section: keyof CharacterAttributeSectionColumns, value: number) => {
     const clamped = Math.min(6, Math.max(1, value || 1));
     setAttributeSectionColumns(prev => ({ ...prev, [section]: clamped }));
@@ -3521,6 +3542,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
     id: `macro_${uid()}`,
     name: typeof macro.name === 'string' ? macro.name : 'New Macro',
     formula: typeof macro.formula === 'string' ? macro.formula : '1d20',
+    ...(macro.resultFormat === 'percent' ? { resultFormat: 'percent' as const } : {}),
   });
 
   const cloneEffectForImport = (effect: Partial<StatusEffect> = {}): StatusEffect => ({
@@ -3554,6 +3576,10 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
   const cloneActionForImport = (action: Partial<CharacterAction> = {}): CharacterAction => {
     const effects = Array.isArray(action.effects) ? action.effects.map(cloneEffectForImport) : [];
     return {
+      ...(action.automation ? { automation: structuredClone(action.automation) } : {}),
+      ...(action.rollResolution ? { rollResolution: structuredClone(action.rollResolution) } : {}),
+      ...(action.category ? { category: action.category } : {}),
+      ...(action.replenishOnNatural20 ? { replenishOnNatural20: true } : {}),
       id: `act_${uid()}`,
       name: typeof action.name === 'string' ? action.name : 'New Action',
       description: typeof action.description === 'string' ? action.description : '',
@@ -3584,10 +3610,6 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
       ...localOptions,
     ];
   };
-
-  const getScriptValueLabelByIdWithLocal = (valueId: string, localVariables?: CharacterLocalVariable[]): string => (
-    getScriptValueOptions(localVariables).find(option => option.id === valueId)?.label || valueId
-  );
 
   const getScriptValue = (
     valueId: string,
@@ -3639,8 +3661,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
       return replacements[placeholderId] || value;
     }
     return Object.entries(replacements).reduce((nextValue, [placeholderId, replacement]) => (
-      nextValue.replaceAll(
-        getScriptPlaceholderValue(placeholderId),
+      nextValue.split(getScriptPlaceholderValue(placeholderId)).join(
         mode === 'formula' && !replacement.startsWith('@@') ? `@${replacement}` : replacement,
       )
     ), value);
@@ -3820,6 +3841,8 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
     source?: Pick<CharacterStatus, 'linkedStatusSourceType' | 'linkedStatusSourceId' | 'linkedStatusSourceEffectId'>,
   ): CharacterStatus => ({
     id: `st_${uid()}`,
+    ...(typeof entry.rollModifier === 'number' && Number.isFinite(entry.rollModifier) ? { rollModifier: entry.rollModifier } : {}),
+    ...(typeof entry.rollModifierKey === 'string' ? { rollModifierKey: entry.rollModifierKey } : {}),
     name: typeof entry.name === 'string' ? entry.name : 'Imported Status',
     duration: typeof entry.duration === 'string' ? entry.duration : '',
     durationType: entry.durationType || 'custom',
@@ -4359,7 +4382,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
     if (!Number.isFinite(delta)) return;
 
     const ids = Array.from(new Set((effect.itemUpdateArrayMode ? effect.itemUpdateIds || [] : [effect.targetId || '']).map(id => id.trim()).filter(Boolean)));
-    const choices = ids.flatMap((id) => {
+    const choices = ids.flatMap<{id: string; name: string; quantity: number; kind: 'inventory' | 'general'}>((id) => {
       const generalItem = charGeneralItems.find(item => item.id === id);
       if (generalItem) return [{ id, name: generalItem.name || id, quantity: Number(generalItem.quantity || 0), kind: 'general' as const }];
       const inventoryItem = charInventory.find(item => item.id === id);
@@ -4513,11 +4536,16 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
 
     if (payload.kind === 'item') {
       const folderId = getMatchingFolderIdByName(inventoryFolders, payload.folderName);
-      if (folderId) {
-        setCharInventory(prev => [...prev, buildImportedInventoryItem(resolvedEntry as Partial<CharacterGeneralItem | CharacterInventoryItem>, folderId)]);
-      } else {
-        setCharGeneralItems(prev => [...prev, buildImportedGeneralItem(resolvedEntry as Partial<CharacterGeneralItem | CharacterInventoryItem>)]);
+      const original = resolvedEntry as Partial<CharacterGeneralItem | CharacterInventoryItem>;
+      const item = folderId ? buildImportedInventoryItem(original, folderId) : buildImportedGeneralItem(original);
+      for (const action of item.actions || []) {
+        if (!isAutomation(action.automation)) continue;
+        for (const rule of rules(action.automation)) {
+          if (rule.kind === 'item' && original.id && rule.targetId === original.id) rule.targetId = item.id;
+        }
       }
+      if (folderId) setCharInventory(prev => [...prev, item]);
+      else setCharGeneralItems(prev => [...prev, item]);
       return;
     }
 
@@ -4987,7 +5015,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
 
         const isMatched = evaluateScriptCondition(condition, context, localContext);
         const legacyStatusEntries: CharacterScriptStatusEntry[] = (condition.statusIds || [])
-          .map((statusId) => {
+          .map((statusId): CharacterScriptStatusEntry | null => {
             const template = nextStatuses.find(status => status.id === statusId && !status.scriptSourceConditionId);
             if (!template) return null;
             return {
@@ -6028,6 +6056,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
                       outcome: finalResultObj.outcome,
                       dc: finalResultObj.dc,
                       rollTotal: finalResultObj.rollTotal,
+                      natural20: results.some(result => result.natural20),
                       timestamp: Date.now(),
                       description: quickDescription.trim() || undefined,
                     };
@@ -6214,39 +6243,6 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
     );
   };
 
-  // ── Filtering ────────────────────────────────────────────────────────────────
-
-  const applyFilters = () => {
-    let next = [...characters];
-    if (searchName.trim()) next = next.filter(c => c.name.toLowerCase().includes(searchName.toLowerCase()));
-    if (showOnlyFavs) next = next.filter(c => favoriteIds.includes(c.id));
-    if (filterTags.length > 0) {
-      next = next.filter(c => {
-        const t = `${c.race} ${c.className} ${(c.tags || []).join(' ')}`.toLowerCase();
-        return filterTags.every(tag => t.includes(tag.toLowerCase()));
-      });
-    }
-    setFilteredCharacters(next);
-  };
-
-  const clearFilters = () => {
-    setSearchName('');
-    setTagInput('');
-    setFilterTags([]);
-    setShowOnlyFavs(false);
-    setFilteredCharacters(characters);
-  };
-
-  const handleAddTag = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter' && tagInput.trim()) {
-      e.preventDefault();
-      if (!filterTags.includes(tagInput.trim())) setFilterTags([...filterTags, tagInput.trim()]);
-      setTagInput('');
-    }
-  };
-
-  const removeTag = (tag: string) => setFilterTags(filterTags.filter(t => t !== tag));
-
   const toggleOverviewMainAttribute = (attributeId: string) => {
     setOverviewSettings((current) => {
       const currentIds = current.mainAttributeIds || [];
@@ -6322,6 +6318,15 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
 
   // ── CRUD ─────────────────────────────────────────────────────────────────────
 
+  const fileInOpenFolder = async (characterId: string) => {
+    if (!folder || folder === ALL_FOLDERS || !roster.layout.folders.some(f => f.id === folder)) return;
+    try { await roster.change({ type: 'place', characterId, folderId: folder }); }
+    catch {
+      setFolder(ALL_FOLDERS);
+      window.alert('Character created. The folder move failed, so it appears under All folders.');
+    }
+  };
+
   const handleCreate = async () => {
     if (!userId || userId === 'guest') {
       window.alert('Please sign in before creating a character so it can be saved to Firestore.');
@@ -6394,7 +6399,8 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
     } else {
       setSheetSyncStatus({ tone: 'success', message: 'Character created and saved to Firestore.' });
     }
-    setCharacters([...characters, newChar]);
+    await fileInOpenFolder(newChar.id);
+    setCharacters(current => [...current, newChar]);
     setSelectedCharacter(newChar);
   };
 
@@ -6446,68 +6452,74 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
 
   const cloneEmbeddedScript = (script: CharacterScript): CharacterScript => buildImportedScript(script, null);
 
-  const handleCreateFromSelected = async () => {
-    if (!selectedCharacter) return;
+  const createFromTemplate = async (
+    template: CharacterData,
+    blueprint?: CharacterBlueprint,
+    mainStats?: CustomAttribute[],
+  ) => {
     if (!userId || userId === 'guest') {
       window.alert('Please sign in before creating a character so it can be saved to Firestore.');
       return;
     }
 
-    const inventoryFolderClone = cloneEntryFolders(selectedCharacter.inventoryFolders || []);
-    const spellFolderClone = cloneEntryFolders(selectedCharacter.spellFolders || []);
-    const statusFolderClone = cloneEntryFolders(selectedCharacter.statusFolders || []);
-    const diceMacroFolderClone = cloneEntryFolders(selectedCharacter.diceMacroFolders || []);
-    const scriptFolderClone = cloneEntryFolders(selectedCharacter.scriptFolders || []);
+    const inventoryFolderClone = cloneEntryFolders(template.inventoryFolders || []);
+    const spellFolderClone = cloneEntryFolders(template.spellFolders || []);
+    const statusFolderClone = cloneEntryFolders(template.statusFolders || []);
+    const diceMacroFolderClone = cloneEntryFolders(template.diceMacroFolders || []);
+    const scriptFolderClone = cloneEntryFolders(template.scriptFolders || []);
     const id = `char-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
     const newChar: CharacterData = {
       id,
-      name: `${selectedCharacter.name || 'Character'} Copy`,
-      race: '',
-      className: '',
-      age: '',
+      name: blueprint?.name ?? `${template.name || 'Character'} Copy`,
+      race: blueprint?.race ?? '',
+      className: blueprint?.className ?? '',
+      ...(blueprint ? { category: blueprint.category, level: blueprint.level } : {}),
+      age: blueprint?.age ?? '',
       bodyAge: '',
       mentalAge: '',
       spiritualAge: '',
-      alignment: '',
+      alignment: blueprint?.alignment ?? '',
       visibility: 'private',
-      sendToSpreadsheet: selectedCharacter.sendToSpreadsheet ?? true,
+      sendToSpreadsheet: blueprint ? false : template.sendToSpreadsheet ?? true,
       userId,
       ownerEmail: userEmail || undefined,
       controlUserIds: [],
       viewUserIds: [],
-      bio: '',
-      backstory: '',
+      bio: blueprint?.backstory ?? '',
+      backstory: blueprint?.backstory ?? '',
       notes: '',
       portraitUrl: '',
       gallery: [],
       tags: [],
-      displayStats: (selectedCharacter.displayStats || []).map((stat) => ({ ...stat })),
-      displaySlotStates: { ...(selectedCharacter.displaySlotStates || {}) },
+      displayStats: (template.displayStats || []).map((stat) => ({ ...stat })),
+      displaySlotStates: { ...(template.displaySlotStates || {}) },
       overviewSettings: {
-        mainAttributeIds: [...(selectedCharacter.overviewSettings?.mainAttributeIds || [])],
-        valueBoxes: (selectedCharacter.overviewSettings?.valueBoxes || []).map((box) => ({ ...box })),
+        mainAttributeIds: [...(template.overviewSettings?.mainAttributeIds || [])],
+        valueBoxes: (template.overviewSettings?.valueBoxes || []).map((box) => ({ ...box })),
       },
       attributeSectionModes: {
         ...DEFAULT_ATTRIBUTE_SECTION_MODES,
-        ...(selectedCharacter.attributeSectionModes || {}),
+        ...(template.attributeSectionModes || {}),
       },
       attributeSectionColumns: {
         ...DEFAULT_ATTRIBUTE_SECTION_COLUMNS,
-        ...(selectedCharacter.attributeSectionColumns || {}),
+        ...(template.attributeSectionColumns || {}),
       },
-      mainAttributes: (selectedCharacter.mainAttributes || []).map((attr) => ({ ...attr, valueOptions: attr.valueOptions ? attr.valueOptions.map((option) => ({ ...option })) : undefined })),
-      secondaryAttributes: (selectedCharacter.secondaryAttributes || []).map((attr) => ({ ...attr, valueOptions: attr.valueOptions ? attr.valueOptions.map((option) => ({ ...option })) : undefined })),
-      skills: (selectedCharacter.skills || []).map((skill) => ({ ...skill, valueOptions: skill.valueOptions ? skill.valueOptions.map((option) => ({ ...option })) : undefined })),
-      otherAttributes: (selectedCharacter.otherAttributes || []).map((attr) => ({ ...attr, valueOptions: attr.valueOptions ? attr.valueOptions.map((option) => ({ ...option })) : undefined })),
-      resistances: normalizeResistanceDefaults(selectedCharacter.resistances).map((attr) => ({ ...attr, valueOptions: attr.valueOptions ? attr.valueOptions.map((option) => ({ ...option })) : undefined })),
-      bars: (selectedCharacter.bars || []).map((bar) => ({ ...bar })),
-      diceMacros: (selectedCharacter.diceMacros || []).map((macro) => cloneDiceMacro(macro, diceMacroFolderClone.idMap)),
+      mainAttributes: (mainStats ?? template.mainAttributes ?? []).map(attr => ({
+        ...attr, valueOptions: attr.valueOptions?.map(option => ({ ...option })),
+      })),
+      secondaryAttributes: (template.secondaryAttributes || []).map((attr) => ({ ...attr, valueOptions: attr.valueOptions ? attr.valueOptions.map((option) => ({ ...option })) : undefined })),
+      skills: (template.skills || []).map((skill) => ({ ...skill, valueOptions: skill.valueOptions ? skill.valueOptions.map((option) => ({ ...option })) : undefined })),
+      otherAttributes: (template.otherAttributes || []).map((attr) => ({ ...attr, valueOptions: attr.valueOptions ? attr.valueOptions.map((option) => ({ ...option })) : undefined })),
+      resistances: normalizeResistanceDefaults(template.resistances).map((attr) => ({ ...attr, valueOptions: attr.valueOptions ? attr.valueOptions.map((option) => ({ ...option })) : undefined })),
+      bars: (template.bars || []).map((bar) => ({ ...bar })),
+      diceMacros: (template.diceMacros || []).map((macro) => cloneDiceMacro(macro, diceMacroFolderClone.idMap)),
       diceMacroFolders: diceMacroFolderClone.folders,
-      collapsedDiceMacroFolderIds: (selectedCharacter.collapsedDiceMacroFolderIds || [])
+      collapsedDiceMacroFolderIds: (template.collapsedDiceMacroFolderIds || [])
         .map((folderId) => diceMacroFolderClone.idMap.get(folderId))
         .filter((folderId): folderId is string => !!folderId),
-      scripts: (selectedCharacter.scripts || []).map((script) => ({
+      scripts: (template.scripts || []).map((script) => ({
         ...script,
         id: `script_${uid()}`,
         folderId: script.folderId ? scriptFolderClone.idMap.get(script.folderId) || null : null,
@@ -6524,10 +6536,10 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
         })),
       })),
       scriptFolders: scriptFolderClone.folders,
-      collapsedScriptFolderIds: (selectedCharacter.collapsedScriptFolderIds || [])
+      collapsedScriptFolderIds: (template.collapsedScriptFolderIds || [])
         .map((folderId) => scriptFolderClone.idMap.get(folderId))
         .filter((folderId): folderId is string => !!folderId),
-      statuses: (selectedCharacter.statuses || []).map((status) => ({
+      statuses: (template.statuses || []).map((status) => ({
         ...status,
         id: `st_${uid()}`,
         folderId: status.folderId ? statusFolderClone.idMap.get(status.folderId) || null : null,
@@ -6537,10 +6549,10 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
         scripts: (status.scripts || []).map(cloneEmbeddedScript),
       })),
       statusFolders: statusFolderClone.folders,
-      collapsedStatusFolderIds: (selectedCharacter.collapsedStatusFolderIds || [])
+      collapsedStatusFolderIds: (template.collapsedStatusFolderIds || [])
         .map((folderId) => statusFolderClone.idMap.get(folderId))
         .filter((folderId): folderId is string => !!folderId),
-      generalItems: (selectedCharacter.generalItems || []).map((item) => normalizeGeneralItem({
+      generalItems: (template.generalItems || []).map((item) => normalizeGeneralItem({
         ...item,
         id: `gen_${uid()}`,
         macros: (item.macros || []).map((macro) => cloneDiceMacro(macro)),
@@ -6549,7 +6561,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
         localVariables: (item.localVariables || []).map(cloneLocalVariable),
         scripts: (item.scripts || []).map(cloneEmbeddedScript),
       })),
-      inventory: (selectedCharacter.inventory || []).map((item) => ({
+      inventory: (template.inventory || []).map((item) => ({
         ...item,
         id: `inv_${uid()}`,
         folderId: item.folderId ? inventoryFolderClone.idMap.get(item.folderId) || null : null,
@@ -6560,11 +6572,11 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
         scripts: (item.scripts || []).map(cloneEmbeddedScript),
       })),
       inventoryFolders: inventoryFolderClone.folders,
-      collapsedInventoryFolderIds: (selectedCharacter.collapsedInventoryFolderIds || [])
+      collapsedInventoryFolderIds: (template.collapsedInventoryFolderIds || [])
         .map((folderId) => inventoryFolderClone.idMap.get(folderId))
         .filter((folderId): folderId is string => !!folderId),
-      collapsedSheetQuickRoll: selectedCharacter.collapsedSheetQuickRoll ?? false,
-      spells: (selectedCharacter.spells || []).map((spell) => ({
+      collapsedSheetQuickRoll: template.collapsedSheetQuickRoll ?? false,
+      spells: (template.spells || []).map((spell) => ({
         ...spell,
         id: `sp_${uid()}`,
         folderId: spell.folderId ? spellFolderClone.idMap.get(spell.folderId) || null : null,
@@ -6573,12 +6585,26 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
         localVariables: (spell.localVariables || []).map(cloneLocalVariable),
       })),
       spellFolders: spellFolderClone.folders,
-      collapsedSpellFolderIds: (selectedCharacter.collapsedSpellFolderIds || [])
+      collapsedSpellFolderIds: (template.collapsedSpellFolderIds || [])
         .map((folderId) => spellFolderClone.idMap.get(folderId))
         .filter((folderId): folderId is string => !!folderId),
-      modifierFormula: selectedCharacter.modifierFormula || modFormula,
+      modifierFormula: template.modifierFormula || modFormula,
       createdAt: Date.now(),
     };
+    // Item IDs change on character duplication. Rebind costs and requirements together.
+    const itemIds = new Map<string,string>();
+    for (const group of ['inventory','generalItems'] as const) {
+      template[group]?.forEach((item,index) => itemIds.set(item.id, newChar[group]![index].id));
+    }
+    for (const entry of [...newChar.spells!, ...newChar.inventory!, ...newChar.generalItems!, ...newChar.statuses!]) {
+      for (const action of entry.actions || []) {
+        if (!isAutomation(action.automation)) continue;
+        action.automation = structuredClone(action.automation);
+        for (const rule of rules(action.automation)) {
+          if (rule.kind === 'item' && rule.targetId) rule.targetId = itemIds.get(rule.targetId) || rule.targetId;
+        }
+      }
+    }
 
     const saveResult = await saveCharacter(newChar);
     if (!saveResult.remoteSaved) {
@@ -6590,8 +6616,18 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
     } else {
       setSheetSyncStatus({ tone: 'success', message: 'Character copy created and saved to Firestore.' });
     }
+    await fileInOpenFolder(newChar.id);
     setCharacters(prev => [...prev, newChar]);
     setSelectedCharacter(newChar);
+    if (blueprint) {
+      setFolder(ALL_FOLDERS);
+      setRosterFilter(defaultFilter);
+      setIsViewingSheet(true);
+    }
+  };
+
+  const handleCreateFromSelected = () => {
+    if (selectedCharacter) void createFromTemplate(selectedCharacter);
   };
 
   const handleSaveAll = async () => {
@@ -6637,6 +6673,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
       name: editName.trim() || selectedCharacter.name,
       race: editRace.trim() || selectedCharacter.race,
       className: editClass.trim() || selectedCharacter.className,
+      category: editCategory || undefined,
       age: editAge,
       bodyAge: editBodyAge,
       mentalAge: editMentalAge,
@@ -6685,7 +6722,22 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
       collapsedSpellFolderIds: collapsedSpellFolders,
       modifierFormula: modFormula,
     };
+    if (saveEmbeddedTemporary) {
+      setIsSheetSyncing(true);
+      try {
+        await saveEmbeddedTemporary(updated);
+        setSelectedCharacter(updated);
+        setActionNotice('');
+        setSheetSyncStatus({tone:'success',message:'Saved to this battle.'});
+      } catch (error) {
+        setSheetSyncStatus({tone:'error',message:error instanceof Error ? error.message : 'Battle sheet save failed.'});
+      } finally {
+        setIsSheetSyncing(false);
+      }
+      return;
+    }
     const saveResult = await saveCharacter(updated);
+    if (saveResult.remoteSaved || saveResult.remoteSkipped) setActionNotice('');
     setCharacters(characters.map(c => (c.id === updated.id ? updated : c)));
     setSelectedCharacter(updated);
     setActiveSheetTab(sheetTabBeforeSave);
@@ -6742,7 +6794,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
   const handleReloadFromFirestore = async () => {
     if (!selectedCharacter) return;
 
-    const reloadedCharacter = await reloadCharacterFromFirestore(selectedCharacter.id, userId);
+    const reloadedCharacter = temporary ? embeddedSheet : await reloadCharacterFromFirestore(selectedCharacter.id, userId);
     if (!reloadedCharacter) {
       window.alert('Could not reload this character from Firestore.');
       return;
@@ -6855,7 +6907,8 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
   };
 
   const handleAddToBattleTracker = (characterName: string) => {
-    addCombatantToBattleTracker(characterName);
+    sessionStorage.setItem('battleTracker:addCharacter', characterName);
+    window.location.hash = 'tools/battle-tracker';
   };
 
   const renderFolderTree = (
@@ -7393,6 +7446,162 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
 
     if (isViewingSheet && selectedCharacter) {
       const finalContext = getCharacterContext();
+      const sheet: Sheet = {
+        bars, values: finalContext, attributes: [...mainAttrs,...secondaryAttrs,...skills,...otherAttrs,...resistances],
+        spells: charSpells, inventory: charInventory, generalItems: charGeneralItems, statuses: charStatuses,
+      };
+      const choices = targets(sheet);
+      const editingAction = studio && studio !== 'import'
+        ? sheet[studio.source].find(entry => entry.id === studio.entryId)?.actions?.find(a => a.id === studio.actionId)
+        : undefined;
+      const saveAutomation = (automation?: Automation) => {
+        if (!isCharacterOwner || !studio || studio === 'import') return;
+        const update = { spells: updateSpellAction, generalItems: updateGeneralAction, inventory: updateInventoryAction, statuses: updateStatusAction };
+        update[studio.source](studio.entryId, studio.actionId, current => ({ ...current, automation }));
+        setStudio(null);
+        setActionNotice('Action updated. Save to keep changes.');
+      };
+      const importBlueprint = (blueprint: Blueprint) => {
+        if (!isCharacterOwner) return;
+        const common = { id: blueprint.id, name: blueprint.name, description: blueprint.description, actions: blueprint.actions, macros: [] };
+        if (blueprint.type === 'spell') {
+          setCharSpells(prev => [...prev, { ...common, level: blueprint.level, magicSchool: blueprint.school,
+            resourceCost: '', usageRemaining: '', totalUsage: '', color: '#b58bee', folderId: null }]);
+          setActiveSpellCategoryId(null);
+        } else {
+          setCharGeneralItems(prev => [...prev, normalizeGeneralItem({ ...common, quantity: blueprint.quantity, status: 'unequipped' })]);
+          setActiveInventoryCategoryId(null);
+        }
+        setActiveSheetTab('bio');
+        setActiveBioSubTab('play');
+        setStudio(null);
+        setLastImport(blueprint.id);
+        setActionNotice(blueprint.name + ' imported. Save to keep changes.');
+      };
+      const publishCast = async (report: CastReport) => {
+        const { webhookUrl } = getDiceStateForMode('sheet');
+        setCastReport(current => current?.id === report.id ? { ...current, discord: 'Sending to Discord…' } : current);
+        const message = [report.title, report.details.join('\n'), report.instructions].filter(Boolean).join('\n\n');
+        const error = await sendMessageToDiscord(webhookUrl || '', selectedCharacter.name, message);
+        setCastReport(current => current?.id === report.id ? {
+          ...current, discord: error ? 'Discord: ' + error : 'Sent to Discord',
+        } : current);
+      };
+      const cast = async (ref: ActionRef) => {
+        const { source, entryId, actionId } = ref;
+        if (!isCharacterOwner || isSheetSyncing || pendingCast.current) return;
+        pendingCast.current = true;
+        setCastBusy(true);
+        try {
+          const next = executeAction(sheet, source, entryId, actionId);
+          const entry = sheet[source].find(e => e.id === entryId)!;
+          const used = entry.actions!.find(a => a.id === actionId)!;
+          const resolution = used.rollResolution;
+          const rolls: RollResult[] = [];
+          const rolledFormulas = used.macros || [];
+          const calculationContext = resolution || !rolledFormulas.length ? {} : await getLocalVariableContextWithInputs(
+            entry.localVariables, finalContext, rolledFormulas.map(macro => macro.formula).join(' '), actionTitle(entry, used),
+          );
+          if (!calculationContext) return;
+          const actionText = used.description?.trim() || '';
+          const entryText = entry.description?.trim() || '';
+          let instructions = [entryText && !actionText.includes(entryText) ? entryText : '', actionText]
+            .filter(Boolean).join('\n\n');
+          const details: string[] = [];
+          for (const cost of used.automation?.costs || []) {
+            const target = choices.find(choice => choice.kind === cost.kind && choice.id === cost.targetId);
+            details.push('Spent ' + cost.amount + ' ' + (target?.name || cost.name));
+          }
+          for (const gain of used.automation?.gains || []) {
+            const target = choices.find(choice => choice.kind === gain.kind && choice.id === gain.targetId);
+            details.push('Restored ' + gain.amount + ' ' + (target?.name || gain.name));
+          }
+          let rolled: RollResult | undefined;
+          if (resolution) {
+            const ids = getCharacterReferenceIds();
+            if (!ids.has(resolution.modifierId)) throw Error('The roll modifier is missing from this character.');
+            rolled = executeCharacterMacro({
+              id: used.id, name: entry.name + ' · ' + used.name, formula: '1d20 + @' + resolution.modifierId,
+            }, finalContext, ids);
+            const outcome = resolution.outcomes.find(branch => branch.max === undefined || rolled!.total <= branch.max);
+            if (!outcome) throw Error('This roll has no matching outcome.');
+            const description = outcome.healBase === undefined ? outcome.description
+              : outcome.description.replace(/%\d+\+CHA MOD/g, '%' + (outcome.healBase + finalContext[resolution.modifierId]));
+            instructions = outcome.label + ' · ' + description;
+            rolled.description = instructions;
+            rolls.push(rolled);
+            if (outcome.curse) {
+              const { key, name, amount } = outcome.curse;
+              const active = next.statuses.find(status => status.rollModifierKey === key);
+              details.push(name + ' · ' + ((active?.rollModifier || 0) + amount) + ' to dice rolls');
+              if (active) {
+                active.rollModifier = (active.rollModifier || 0) + amount;
+                active.active = true;
+              } else next.statuses.push({
+                id: `st_${uid()}`, name, description: outcome.description, active: true,
+                duration: '-', durationType: 'custom', effects: [],
+                rollModifierKey: key, rollModifier: amount,
+              });
+            }
+          }
+          if (!resolution) {
+            const ids = getCharacterReferenceIds();
+            for (const macro of rolledFormulas) {
+              const result = executeCharacterMacro(macro, finalContext, ids, calculationContext);
+              const value = macro.resultFormat === 'percent' ? '%' + result.total : String(result.total);
+              const condition = /^Damage\+/i.test(macro.name) ? ' (combo only)' : '';
+              details.push(macro.name + condition + ': ' + value + ' (' + result.formula + ')');
+              result.macroName = actionTitle(entry, used) + ' · ' + macro.name;
+              rolls.push(result);
+            }
+          }
+          if (rolled) details.push('Roll: ' + rolled.total + ' (' + rolled.formula + ')');
+          for (const status of next.statuses.slice(sheet.statuses.length)) details.push('Applied ' + status.name);
+          for (const effect of used.effects || []) {
+            if (effect.effectType !== 'status' || effect.active === false || !effect.statusEntry) continue;
+            const existing = source === 'spells' ? next.statuses.find(status =>
+              status.linkedStatusSourceType === 'spell' && status.linkedStatusSourceId === entryId && status.name === effect.statusEntry?.name)
+              : undefined;
+            if (existing) existing.active = true;
+            else next.statuses.push(buildImportedStatus(effect.statusEntry, effect.statusFolderId || null));
+            details.push('Applied ' + effect.statusEntry.name);
+          }
+          const apply = <T extends CustomAttribute,>(attr: T) => {
+            const value = next.attributeChanges.get('attribute:' + attr.id);
+            return value === undefined ? attr : { ...attr, value: String(value) };
+          };
+          setBars(next.bars);
+          setMainAttrs(mainAttrs.map(apply));
+          setSecondaryAttrs(secondaryAttrs.map(apply));
+          setSkills(skills.map(apply));
+          setOtherAttrs(otherAttrs.map(apply));
+          setResistances(resistances.map(apply));
+          setCharInventory(next.inventory);
+          setCharGeneralItems(next.generalItems);
+          setCharSpells(next.spells);
+          const statusesAfterRoll = combatRolls && rolls.some(result => result.natural20)
+            ? replenishNatural20(next.statuses) : next.statuses;
+          if (statusesAfterRoll !== next.statuses) details.push('Natural 20 · eligible uses restored');
+          setCharStatuses(statusesAfterRoll);
+          if (rolls.length) {
+            setRollResults(prev => [...rolls, ...prev]);
+            showRollPopup(rolls[0]);
+          }
+          const report: CastReport = {
+            id: crypto.randomUUID(), key: actionKey(ref), title: actionTitle(entry, used), instructions, details, discord: '',
+          };
+          setCastReport(report);
+          setActionNotice(rolled ? report.title + ' · ' + rolled.total + ' · ' + instructions : report.title + ' used. Save to keep changes.');
+          const dice = getDiceStateForMode('sheet');
+          if (dice.webhookUrl || dice.autoSend) void publishCast(report);
+        } catch (error) { setActionNotice(error instanceof Error ? error.message : 'Action failed.'); }
+        finally { pendingCast.current = false; setCastBusy(false); }
+      };
+      const actionButtons = (entry: Entry, action: CharacterAction, source: Source) => (
+        <ActionButtons entry={entry} action={action} source={source} choices={choices} editable={isCharacterOwner && !isSheetSyncing}
+          edit={setStudio} cast={ref => void cast(ref)} report={castReport} busy={castBusy}
+          resend={() => { if (castReport) void publishCast(castReport); }}/>
+      );
       const inventoryRootCategories = inventoryFolders.filter(folder => (folder.parentId ?? null) === null);
       const activeInventoryCategory = activeInventoryCategoryId
         ? inventoryFolders.find(folder => folder.id === activeInventoryCategoryId) || null
@@ -8316,6 +8525,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
                 const isExpanded = expandedStatusActionDescriptions.includes(actionKey);
                 return (
                   <div key={action.id} className="rounded-lg border border-amber-800/15 bg-amber-950/10 p-3">
+                    {actionButtons(status, action, 'statuses')}
                     <div className="flex flex-wrap gap-2 items-start mb-2">
                       {renderActionField('Name', (
                         <input
@@ -8837,7 +9047,9 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
     );
 
     return (
-      <div className={`w-full bg-stone-900/50 p-3 sm:p-6 rounded-2xl border border-amber-800/40 shadow-xl animate-fade-in text-[15px] ${activeSheetTab === 'bio' && activeBioSubTab === 'sprites' ? 'character-sheet--sprites' : ''}`} style={{ fontFamily: "'IM Fell English', serif" }}>
+      <div ref={sheetRoot} className={`sheet-workspace w-full text-[15px] ${activeSheetTab === 'bio' && activeBioSubTab === 'sprites' ? 'character-sheet--sprites' : ''}`}>
+        {isCharacterOwner && (studio === 'import' || editingAction) && <ActionStudio choices={choices} action={editingAction}
+          close={() => setStudio(null)} onEdit={saveAutomation} onImport={importBlueprint}/>}
         {renderBarTargetResolverModal()}
         {renderEffectTargetResolverModal()}
         {renderLocalInputModal()}
@@ -9172,18 +9384,14 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
             </div>
           </div>
         )}
-        <div className="sticky top-3 z-30 mb-6 border border-amber-700/40 bg-stone-950/88 backdrop-blur-md rounded-2xl px-4 py-3 shadow-[0_12px_30px_rgba(0,0,0,0.32)]">
-          <div className="flex flex-wrap justify-between items-center gap-3">
-          {embeddedMode ? (
-            <span className="text-amber-500 font-bold tracking-wider" style={{ fontFamily: "'Cinzel', serif" }}>
-              {selectedCharacter.name}
-            </span>
-          ) : (
-            <button onClick={() => setIsViewingSheet(false)} className="flex items-center gap-2 text-amber-500 hover:text-amber-300 font-bold tracking-wider cursor-pointer" style={{ fontFamily: "'Cinzel', serif" }}>
-              <ArrowLeft size={20} /> Back to List
-            </button>
-          )}
-          <div className="sheet-utility-actions flex flex-wrap min-w-0 gap-3">
+        <div className="sheet-mast">
+          {!embeddedMode && <button title="Back to List" aria-label="Back to List" onClick={() => setIsViewingSheet(false)}><ArrowLeft size={19}/></button>}
+          {!(activeSheetTab === 'bio' && activeBioSubTab === 'gallery') && <Portrait url={portraitUrl} name={editName}/>}
+          <div className="sheet-identity"><h2>{editName || selectedCharacter.name}</h2><span>{[
+            editRace, editClass, selectedCharacter.level && 'Level ' + selectedCharacter.level,
+            editCategory && CHARACTER_CATEGORIES[editCategory], selectedAccessRole,
+          ].filter(Boolean).join(' · ')}</span></div>
+          <div className="sheet-utility-actions">
             {sheetSyncStatus && (
               <div
                 className={`flex items-center px-3 py-2 text-xs rounded border ${
@@ -9192,11 +9400,11 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
                     : 'border-emerald-800/40 bg-emerald-950/20 text-emerald-200'
                 }`}
               >
-                {isSheetSyncing ? 'Syncing spreadsheet...' : sheetSyncStatus.message}
+                {isSheetSyncing ? (temporary ? 'Saving battle sheet…' : 'Syncing spreadsheet...') : sheetSyncStatus.message}
               </div>
             )}
             {/* Visibility dropdown — only owner can change */}
-            {isCharacterOwner ? (
+            {temporary ? null : isCharacterOwner ? (
               <>
                 <select
                   value={editVisibility}
@@ -9207,12 +9415,13 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
                   <option value="public">🌐 Public</option>
                 </select>
                 <select
+                  aria-label="Sync character to spreadsheet"
                   value={sendToSpreadsheet ? 'send' : 'skip'}
                   onChange={(e) => setSendToSpreadsheet(e.target.value === 'send')}
                   className="bg-stone-900 border border-stone-700 rounded px-3 py-2 text-sm text-amber-200 focus:outline-none focus:border-amber-500/50 cursor-pointer"
                 >
-                  <option value="send">Send to Spreadsheet</option>
-                  <option value="skip">Do Not Send to Spreadsheet</option>
+                  <option value="send">Sheet sync on</option>
+                  <option value="skip">Sheet sync off</option>
                 </select>
               </>
             ) : (
@@ -9231,14 +9440,29 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
               <Save size={16} /> Save
             </button>
           </div>
-          </div>
         </div>
-
-        <div className="sticky top-[5.75rem] z-20 mb-4 rounded-2xl border border-amber-800/30 bg-stone-950/86 px-3 py-3 shadow-[0_12px_28px_rgba(0,0,0,0.24)] backdrop-blur-md overflow-visible">
-          <div className="flex flex-wrap items-center justify-between gap-3 overflow-visible">
-            <div className="flex min-w-0 gap-2 overflow-x-auto overflow-y-visible py-0.5">
+        {actionNotice && <div className="action-notice" role="status">{actionNotice}<button aria-label="Dismiss message" onClick={() => setActionNotice('')}><X size={15}/></button></div>}
+        <div className="sheet-navigation">
+          <div className="sheet-nav-row">
+            <select aria-label="Sheet section" className="sheet-section-picker" value={activeSheetTab === 'bio' ? activeBioSubTab : activeSheetTab}
+              onChange={e => {
+                const value = e.target.value;
+                if (['play','main','overview','gallery','model3d','sprites'].includes(value)) {
+                  setActiveSheetTab('bio');
+                  setActiveBioSubTab(value as BioSheetSubTab);
+                } else setActiveSheetTab(value as CharacterSheetTab);
+              }}>
+              <option value="play">Play</option><option value="attributes">Attributes</option>
+              <option value="spells">Spells</option><option value="inventory">Inventory</option>
+              <option value="statuses">Statuses</option><option value="macros">Macros</option><option value="scripts">Scripts</option>
+              <option value="main">Main</option><option value="overview">Character Overview</option>
+              {!temporary && <option value="gallery">Gallery</option>}<option value="model3d">3D Model</option><option value="sprites">Sprites</option>
+            </select>
+            {!temporary && <button className="mobile-gallery-link" onClick={() => { setActiveSheetTab('bio'); setActiveBioSubTab('gallery'); }}
+              aria-pressed={activeSheetTab === 'bio' && activeBioSubTab === 'gallery'}>Gallery</button>}
+            <div className="sheet-tabs">
               {[
-                { key: 'bio', label: 'Bio', hint: 'Story and profile' },
+                { key: 'bio', label: 'Character', hint: 'Play, profile and gallery' },
                 { key: 'attributes', label: 'Attributes', hint: 'Stats and bars' },
                 { key: 'macros', label: 'Macros', hint: 'Quick rolls and dice macros' },
                 { key: 'scripts', label: 'Scripts', hint: 'Automatic status logic' },
@@ -9250,7 +9474,8 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
                 return (
                   <button
                     key={tab.key}
-                    onClick={() => setActiveSheetTab(tab.key as CharacterSheetTab)}
+                    aria-pressed={isActive}
+                    onClick={() => { setActiveSheetTab(tab.key as CharacterSheetTab); if (tab.key === 'bio') setActiveBioSubTab('play'); }}
                     title={tab.hint}
                     className={`shrink-0 rounded-xl border px-4 py-2 text-sm font-bold leading-none tracking-wide transition-all cursor-pointer ${
                       isActive
@@ -9264,7 +9489,11 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
                 );
               })}
             </div>
-            <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">
+            <details className="turn-menu"><summary>Time & rests</summary><div>
+              {isCharacterOwner && charStatuses.some(status => status.active !== false && status.actions?.some(action => action.replenishOnNatural20)) &&
+                <button aria-pressed={combatRolls} onClick={() => setCombatRolls(current => !current)}>
+                  {combatRolls ? 'Combat rolls on' : 'Enable combat rolls'}
+                </button>}
               <button
                 onClick={handleShortRest}
                 disabled={!isCharacterOwner}
@@ -9305,20 +9534,21 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
               >
                 Skip Minute
               </button>
-            </div>
+            </div></details>
           </div>
         </div>
 
         {activeSheetTab === 'bio' && (
-          <div className="sticky top-[9.6rem] z-20 mb-4 rounded-2xl border border-amber-800/30 bg-stone-950/86 px-3 py-3 shadow-[0_12px_28px_rgba(0,0,0,0.24)] backdrop-blur-md overflow-visible">
+          <div className="sticky bio-navigation top-[9.6rem] z-20 mb-4 rounded-2xl border border-amber-800/30 bg-stone-950/86 px-3 py-3 shadow-[0_12px_28px_rgba(0,0,0,0.24)] backdrop-blur-md overflow-visible">
             <div className="flex gap-2 overflow-x-auto overflow-y-visible py-0.5">
               {[
+                { key: 'play', label: 'Play' },
                 { key: 'main', label: 'Main' },
                 { key: 'overview', label: 'Character Overview' },
                 { key: 'gallery', label: 'Gallery' },
                 { key: 'model3d', label: '3D Model' },
                 { key: 'sprites', label: 'Sprites' },
-              ].map((tab) => {
+              ].filter(tab => !temporary || tab.key !== 'gallery').map((tab) => {
                 const isActive = activeBioSubTab === tab.key;
                 return (
                   <button
@@ -9637,6 +9867,23 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
         )}
 
         <div className="space-y-8">
+          {activeSheetTab === 'bio' && activeBioSubTab === 'play' && (
+            <PlayDesk key={selectedCharacter.id + lastImport} latest={lastImport} sheet={sheet} choices={choices} renderAction={actionButtons}
+              openImport={isCharacterOwner ? () => setStudio('import') : undefined}
+              openTab={source => setActiveSheetTab(source === 'generalItems' ? 'inventory' : source)}
+              visible={(entry,source) => !entry.hidden && isFolderVisible(
+                source === 'spells' ? spellFolders : source === 'statuses' ? statusFolders : inventoryFolders,
+                'folderId' in entry ? entry.folderId : null)}
+              roll={(entry, action, source, index) => {
+                const macro = action.macros![index];
+                if (source === 'spells') void rollSpellActionMacro(entry as CharacterSpell, action, macro);
+                if (source === 'statuses') void rollStatusActionMacro(entry as CharacterStatus, action, macro);
+                if (source === 'inventory') void rollInventoryActionMacro(entry as CharacterInventoryItem, action, macro);
+                if (source === 'generalItems') void rollGeneralActionMacro(entry as CharacterGeneralItem, action, macro);
+              }}/>
+          )}
+          {isCharacterOwner && (activeSheetTab === 'spells' || activeSheetTab === 'inventory') &&
+            <div className="desk-tools sheet-import"><button onClick={() => setStudio('import')}><Upload size={15}/> Import JSON</button></div>}
           {activeSheetTab === 'bio' && activeBioSubTab === 'main' && (
           <div className="border border-amber-800/30 bg-black/20 p-6 rounded-xl relative overflow-hidden">
             <div className="absolute inset-0 opacity-10 bg-[url('https://www.transparenttextures.com/patterns/dark-leather.png')] pointer-events-none"></div>
@@ -10088,7 +10335,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
 
           {activeSheetTab === 'bio' && activeBioSubTab === 'sprites' && <CharacterSpritesEditor key={selectedCharacter.id} value={characterSprites} disabled={!isCharacterOwner} onChange={setCharacterSprites} />}
           {activeSheetTab === 'bio' && activeBioSubTab === 'model3d' && <CharacterModelEditor key={selectedCharacter.id} value={model3dPath} name={editName || selectedCharacter.name} disabled={!isCharacterOwner} onChange={setModel3dPath} />}
-          {activeSheetTab === 'bio' && activeBioSubTab === 'gallery' && (
+          {!temporary && activeSheetTab === 'bio' && activeBioSubTab === 'gallery' && (
           <div className="border border-cyan-800/30 bg-black/20 p-6 rounded-xl relative overflow-hidden">
             <div className="absolute inset-0 opacity-10 bg-[url('https://www.transparenttextures.com/patterns/dark-leather.png')] pointer-events-none"></div>
             <div className="relative z-10 space-y-5">
@@ -11665,6 +11912,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
                               <label className="block text-[11px] font-bold uppercase tracking-wider text-amber-500 mb-1">Current Value</label>
                               <input
                                 type="text"
+                                aria-label={'Current ' + bar.name}
                                 value={bar.currentValue}
                                 onChange={(e) => {
                                   const next = [...bars];
@@ -12639,6 +12887,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
                                         const isActionExpanded = expandedInventoryActionDescriptions.includes(action.id);
                                         return (
                                           <div key={action.id} className="rounded-lg border border-amber-800/15 bg-amber-950/10 p-3">
+                                            {actionButtons(itemState, action, 'generalItems')}
                                             <div className="flex flex-wrap gap-2 items-start mb-2">
                                               {renderActionField('Name', (
                                                 <input value={action.name} onChange={(e) => updateGeneralAction(item.id, action.id, current => ({ ...current, name: e.target.value }))} disabled={!canEditInventory} className="bg-stone-900 border border-stone-800 rounded px-3 py-2 text-sm text-amber-100 focus:outline-none disabled:opacity-60" placeholder="Action name" />
@@ -13160,6 +13409,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
                                   const isExpanded = expandedInventoryActionDescriptions.includes(action.id);
                                   return (
                                     <div key={action.id} className="rounded-lg border border-amber-800/15 bg-amber-950/10 p-3">
+                                      {actionButtons(item, action, 'inventory')}
                                       <div className="flex flex-wrap gap-2 items-start mb-2">
                                         {renderActionField('Name', (
                                           <input
@@ -13842,6 +14092,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
                                   const isExpanded = expandedSpellActionDescriptions.includes(action.id);
                                   return (
                                     <div key={action.id} className="rounded-lg border border-amber-800/15 bg-amber-950/10 p-3">
+                                      {actionButtons(spell, action, 'spells')}
                                       <div className="flex flex-wrap gap-2 items-start mb-2">
                                         {renderActionField('Name', (
                                           <input
@@ -14078,196 +14329,18 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
           </div>
         </button>
       )}
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-amber-900/30 pb-4">
-        <div>
-          <h2 className="text-3xl font-bold text-amber-400" style={{ fontFamily: "'Cinzel', serif" }}>🛡️ Characters</h2>
-          <p className="text-stone-400 text-sm mt-1">Build your roster of heroes. All data is saved securely.</p>
-        </div>
-        <div className="flex gap-2">
-          <button
-            onClick={handleCreate}
-            disabled={!userId || userId === 'guest'}
-            title={!userId || userId === 'guest' ? 'Sign in to create a Firestore character.' : 'Create a new character'}
-            className="flex items-center gap-1.5 px-4 py-2 bg-emerald-900/40 text-emerald-300 rounded border border-emerald-800/40 hover:bg-emerald-900/60 text-sm cursor-pointer shadow-md disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            <Plus size={16} /> Create Character
-          </button>
-          <button onClick={fetchAll} className="flex items-center gap-1.5 px-3 py-2 bg-stone-700/40 text-stone-300 rounded border border-stone-600/40 hover:bg-stone-700/60 text-sm cursor-pointer shadow-md">
-            <RefreshCw size={14} /> Sync All
-          </button>
-        </div>
-      </div>
-
-      {/* Filters */}
-      <div className="p-4 bg-amber-900/10 border border-amber-800/30 rounded-xl flex flex-col gap-4 shadow-lg select-none">
-        <h3 className="text-sm font-bold text-amber-300 uppercase tracking-widest flex items-center gap-2" style={{ fontFamily: "'Cinzel', serif" }}>
-          <Filter size={16} /> Advanced Filters & Searching
-        </h3>
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
-          <div className="flex flex-col gap-1">
-            <label className="text-xs text-stone-400">Search by Name</label>
-            <div className="relative flex items-center bg-stone-900/80 border border-stone-700 rounded p-1">
-              <Search size={16} className="text-stone-500 ml-2" />
-              <input type="text" value={searchName} onChange={(e) => setSearchName(e.target.value)} placeholder="Type a name..." className="w-full bg-transparent px-2 py-1 text-sm text-amber-100 focus:outline-none placeholder-stone-700 font-serif" />
-              {searchName && <button onClick={() => setSearchName('')} className="text-stone-600 hover:text-stone-300 p-1 cursor-pointer"><X size={14} /></button>}
-            </div>
-          </div>
-          <div className="flex flex-col gap-1">
-            <label className="text-xs text-stone-400">Filter by Tag (Class or Race)</label>
-            <input type="text" value={tagInput} onChange={(e) => setTagInput(e.target.value)} onKeyDown={handleAddTag} placeholder="Type tag + Enter..." className="w-full bg-stone-900/80 border border-stone-700 rounded px-3 py-1.5 text-sm text-amber-100 focus:outline-none focus:border-amber-500/40 placeholder-stone-700" />
-          </div>
-          <div className="flex flex-col justify-end">
-            <button onClick={() => setShowOnlyFavs(!showOnlyFavs)} className={`flex items-center justify-center gap-2 h-[38px] px-4 border rounded text-xs font-bold tracking-wider cursor-pointer transition-all ${showOnlyFavs ? 'bg-amber-900/50 border-amber-500 text-amber-200' : 'bg-stone-900/50 border-stone-700 text-stone-400 hover:border-stone-500 hover:text-stone-300'}`} style={{ fontFamily: "'Cinzel', serif" }}>
-              <Star size={14} fill={showOnlyFavs ? 'currentColor' : 'none'} />
-              <span>Only Favorites</span>
-            </button>
-          </div>
-          <div className="flex gap-2 justify-end">
-            <button onClick={applyFilters} className="flex-1 flex items-center justify-center h-[38px] px-3 bg-amber-900/40 hover:bg-amber-900/60 border border-amber-800/40 rounded text-xs text-amber-200 font-bold cursor-pointer" style={{ fontFamily: "'Cinzel', serif" }}>Filter</button>
-            <button onClick={clearFilters} className="flex-1 flex items-center justify-center h-[38px] px-3 bg-stone-800 hover:bg-stone-700 border border-stone-700 rounded text-xs text-stone-300 font-bold cursor-pointer" style={{ fontFamily: "'Cinzel', serif" }}>Clear</button>
-          </div>
-        </div>
-        {filterTags.length > 0 && (
-          <div className="flex flex-wrap gap-1.5 border-t border-amber-800/20 pt-3">
-            <span className="text-xs text-stone-500 self-center mr-1">Active Tags:</span>
-            {filterTags.map(tag => (
-              <button key={tag} onClick={() => removeTag(tag)} className="flex items-center gap-1 px-2 py-1 bg-amber-900/30 border border-amber-800/30 hover:border-red-500/50 rounded-md text-xs text-amber-300 hover:text-red-400 transition-all cursor-pointer font-mono">
-                {tag} <X size={12} />
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Character List + Quick Editor */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 flex-1 min-h-[500px]">
-        {/* Character List */}
-        <div className="flex flex-col gap-6">
-          <div className="rounded-xl border border-amber-800/40 bg-stone-950/40 p-5 h-[720px] flex flex-col overflow-hidden">
-            <h3 className="text-lg text-amber-300 font-bold mb-4 flex flex-wrap items-center justify-between gap-2" style={{ fontFamily: "'Cinzel', serif" }}>
-              <span className="min-w-0">📜 Character List</span>
-              <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
-                {isAdmin && (
-                  <span
-                    className="text-[10px] bg-emerald-950/40 border border-emerald-700/50 text-emerald-200 px-2 py-0.5 rounded font-mono"
-                    title={adminSource || 'Admin access'}
-                  >
-                    Admin
-                  </span>
-                )}
-                <button
-                  onClick={() => selectedCharacter && handleAddToBattleTracker(selectedCharacter.name)}
-                  disabled={!selectedCharacter}
-                  className="max-w-full px-2.5 py-1 text-[10px] rounded border border-blue-800/40 bg-blue-950/30 text-blue-200 hover:bg-blue-900/40 hover:border-blue-500/60 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed truncate"
-                  title={selectedCharacter ? `Add ${selectedCharacter.name} to Battle Tracker` : 'Select a character first'}
-                >
-                  Add Selected to Battle Tracker
-                </button>
-                <span className="text-xs bg-amber-900/30 border border-amber-800/30 text-amber-400 px-2 py-0.5 rounded font-mono">
-                  {filteredCharacters.length} / {characters.length}
-                </span>
-              </div>
-            </h3>
-            {filteredCharacters.length === 0 ? (
-              <div className="text-stone-500 text-center py-16 border border-dashed border-stone-700 rounded-lg flex-1 flex items-center justify-center">
-                No adventurers match your filters.
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 flex-1 overflow-y-auto overflow-x-hidden pr-1 auto-rows-min">
-                {filteredCharacters.map((char) => {
-                  const isSelected = selectedCharacter?.id === char.id;
-                  const isFav = favoriteIds.includes(char.id);
-                  const listPortraitUrl = getCharacterPortraitDisplayUrl(char);
-                  return (
-                    <div
-                      key={char.id}
-                      onClick={() => setSelectedCharacter(char)}
-                      className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 p-3 rounded-lg border cursor-pointer transition-all select-none group min-h-[88px] overflow-hidden ${isSelected ? 'bg-amber-900/30 border-amber-500/50 shadow-md ring-1 ring-inset ring-amber-500/30' : 'bg-black/20 border-stone-800/50 hover:bg-amber-950/10 hover:border-stone-700/60'}`}
-                    >
-                      <div className="flex min-w-0 items-center gap-4">
-                        <div className={`w-11 h-11 rounded-lg border-2 flex items-center justify-center font-bold text-sm shrink-0 font-mono transition-all overflow-hidden ${isSelected ? 'border-amber-400 bg-amber-900/50 text-amber-200' : 'border-amber-700/30 bg-stone-900/60 text-amber-300/80'}`}>
-                          {listPortraitUrl ? (
-                            <img
-                              src={listPortraitUrl}
-                              alt={char.name}
-                              className="w-full h-full object-cover"
-                              onError={(e) => {
-                                const target = e.currentTarget;
-                                target.style.display = 'none';
-                                const fallback = target.nextElementSibling as HTMLElement | null;
-                                if (fallback) fallback.style.display = 'flex';
-                              }}
-                            />
-                          ) : null}
-                          <span
-                            style={{ display: listPortraitUrl ? 'none' : 'flex' }}
-                            className="w-full h-full items-center justify-center"
-                          >
-                            {(char.name || '?').slice(0, 2).toUpperCase()}
-                          </span>
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <h4 className={`text-base font-bold truncate ${isSelected ? 'text-amber-100' : 'text-amber-200/80 group-hover:text-amber-200'}`} style={{ fontFamily: "'Cinzel', serif" }}>
-                            {char.name}
-                            {char.visibility === 'public' && char.userId !== userId && (
-                              <span className="ml-1.5 text-xs text-sky-400/70">🌐</span>
-                            )}
-                          </h4>
-                          <p className="text-xs text-amber-600/70 italic truncate">
-                            {char.race} • {char.className}
-                          </p>
-                          {isAdmin && (
-                            <p className="text-[10px] text-stone-500 truncate">
-                              Owner: {char.ownerEmail || char.userId || 'unclaimed'}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                      <div className="flex items-center justify-end gap-1 shrink-0 self-start">
-                        <button
-                          onClick={(e) => handleToggleFav(e, char.id)}
-                          className={`grid h-8 w-8 place-items-center rounded-full hover:bg-amber-800/20 transition-colors cursor-pointer ${isFav ? 'text-amber-400' : 'text-stone-600 hover:text-stone-400'}`}
-                          title={isFav ? 'Remove from favorites' : 'Add to favorites'}
-                        >
-                          <Star size={16} fill={isFav ? 'currentColor' : 'none'} />
-                        </button>
-                        {(isAdmin || canOwnCharacter(char) || canControlCharacter(char)) && (
-                          <button
-                            onClick={(e) => handleDelete(e, char.id)}
-                            className="grid h-8 w-8 place-items-center text-stone-700 hover:text-red-400 opacity-0 group-hover:opacity-100 rounded-full hover:bg-red-950/20 transition-all cursor-pointer"
-                            title="Delete"
-                          >
-                            <Trash2 size={16} />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-        </div>
-
-        {/* Quick Editor */}
-        <div className="rounded-xl border border-amber-800/40 bg-stone-950/40 p-5 h-[720px] overflow-y-auto">
-          <div>
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg text-amber-300 font-bold" style={{ fontFamily: "'Cinzel', serif" }}>⚔️ Quick Editor</h3>
-              {selectedCharacter && (
-                <span className="text-xs font-mono text-amber-500/70">
-                  ID: {selectedCharacter.id.slice(0, 8)} • {selectedAccessRole}
-                </span>
-              )}
-            </div>
-
-            {!selectedCharacter ? (
-              <div className="text-stone-500 text-center py-16 flex items-center justify-center h-full italic">
-                Select a character to edit.
-              </div>
-            ) : (
+      {characterImport && userId && userId !== 'guest' &&
+        <CharacterImport characters={characters} close={() => setCharacterImport(false)} create={createFromTemplate}/>}
+      <Roster key={userId || 'guest'} characters={characters} favorites={favoriteIds} selected={selectedCharacter} choose={setSelectedCharacter}
+        open={character => { setSelectedCharacter(character); setIsViewingSheet(true); }}
+        portrait={getCharacterPortraitDisplayUrl} canDelete={c => isAdmin || canOwnCharacter(c) || canControlCharacter(c)}
+        owned={canOwnCharacter} isAdmin={isAdmin} favorite={handleToggleFav} remove={handleDelete} battle={handleAddToBattleTracker}
+        create={userId && userId !== 'guest' ? handleCreate : undefined}
+        importCharacter={userId && userId !== 'guest' ? () => setCharacterImport(true) : undefined}
+        roster={roster} accountFolders={!!userId && userId !== 'guest'} folder={folder} chooseFolder={setFolder}
+        sync={fetchAll} filter={rosterFilter} setFilter={setRosterFilter}>
+          <small>{selectedAccessRole} · {selectedCharacter?.id.slice(0,8)}</small>
+          {selectedCharacter && (
               <div className="space-y-4">
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-amber-600 mb-1">Name</label>
@@ -14281,6 +14354,13 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
                   <label className="block text-xs font-bold uppercase tracking-wider text-amber-600 mb-1">Vocation / Class</label>
                   <input value={editClass} onChange={(e) => setEditClass(e.target.value)} disabled={!isCharacterOwner} className="w-full bg-stone-900 border border-stone-700 rounded-lg px-3 py-2 text-sm text-amber-100 focus:outline-none focus:border-amber-500/50 disabled:opacity-60" placeholder="Vanguard, Arcanist..." />
                 </div>
+                <label className="quick-category">Global category
+                  <select value={editCategory} disabled={!isCharacterOwner}
+                    onChange={e => setEditCategory(e.target.value as CharacterCategory | '')}>
+                    <option value="">Unclassified</option>
+                    {Object.entries(CHARACTER_CATEGORIES).map(([id,label]) => <option key={id} value={id}>{label}</option>)}
+                  </select>
+                </label>
                 {/* Visibility Dropdown */}
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-amber-600 mb-1">Visibility</label>
@@ -14432,22 +14512,8 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
                 </div>
               </div>
             )}
-          </div>
-          {selectedCharacter && (
-            <div className="mt-6 border-t border-amber-800/20 pt-4">
-              <button
-                onClick={() => setIsViewingSheet(true)}
-                className="w-full px-6 py-3 bg-amber-800/30 border-2 border-amber-700 rounded-md hover:bg-amber-800/50 text-amber-100 transition-all font-bold text-center text-base tracking-wider cursor-pointer shadow-lg hover:shadow-amber-900/30"
-                style={{ fontFamily: "'Cinzel', serif" }}
-              >
-                📜 Load Character Sheet
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {renderDicePanel('main')}
+      </Roster>
+      <details className="desk-dice"><summary>Dice & macros · {selectedCharacter?.name}</summary>{renderDicePanel('main')}</details>
     </div>
   );
 };

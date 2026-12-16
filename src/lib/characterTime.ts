@@ -26,6 +26,7 @@ export type CharacterTimeAction = 'short-rest' | 'long-rest' | 'skip-minute' | '
 
 export interface CharacterTimeProgressionOptions {
   minutes?: number;
+  legacyTurnBarIds?: readonly string[];
 }
 
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -156,13 +157,16 @@ const applyReplenish = (character: CharacterData, triggers: CharacterReplenishTr
   })),
 });
 
-const resetResourceBars = (character: CharacterData, trigger: NonNullable<CharacterBar['resetTrigger']>): CharacterData => {
+const resetResourceBars = (character: CharacterData, trigger: NonNullable<CharacterBar['resetTrigger']>, legacyTurnBarIds: readonly string[]): CharacterData => {
   const context = buildCharacterFormulaContext(character);
   return {
     ...character,
     bars: (character.bars || []).map((bar) => {
-      if (getCharacterBarMode(bar) !== 'resource' || bar.resetTrigger !== trigger) return bar;
-      const resetValue = evalCharacterFormula(bar.resetValue || '0', context);
+      const resource = getCharacterBarMode(bar) === 'resource';
+      const legacyTurnReset = !resource && trigger === 'turn-end' && legacyTurnBarIds.includes(bar.id);
+      if (!legacyTurnReset && (!resource || bar.resetTrigger !== trigger)) return bar;
+      const formula = legacyTurnReset ? bar.maxValue : bar.resetValue;
+      const resetValue = evalCharacterFormula(formula || '0', context);
       return {
         ...bar,
         currentValue: `${Math.round(resetValue * 100) / 100}`,
@@ -515,7 +519,7 @@ export const applyCharacterTimeProgression = (
     nextCharacter = applyReplenish(nextCharacter, replenishTriggers);
   }
   if (resetTrigger) {
-    nextCharacter = resetResourceBars(nextCharacter, resetTrigger);
+    nextCharacter = resetResourceBars(nextCharacter, resetTrigger, options.legacyTurnBarIds || []);
   }
   if (scriptTrigger) {
     nextCharacter = applyScriptTrigger(nextCharacter, scriptTrigger);

@@ -1,0 +1,274 @@
+import { test, expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+
+const example = JSON.parse(readFileSync('docs/blueprints/action-blueprints.md', 'utf8').split('```json')[1].split('```')[0]);
+
+test.beforeEach(async ({page}) => {
+  await page.route('**/src/lib/auth.ts', route => route.fulfill({ contentType: 'application/javascript',
+    body: "export const authProvider = { getUid: () => 'guest', getDisplayName: () => 'QA', onAuthChange: cb => { cb({uid:'guest',displayName:'QA',email:null}); return () => {}; } };" }));
+  await page.route('**/src/lib/firestore.ts', route => route.fulfill({ contentType: 'application/javascript', body: `
+    export * from './firestore.ts?actualDesk';
+    export const loadCharacters = async () => JSON.parse(localStorage.getItem('battleTrackerLocalCharacters'));
+    export const loadFavorites = async () => ['1'];
+    export const loadAdminAccess = async () => ({isAdmin: false, source: 'none'});
+    export const loadUserDiceSettings = async () => ({macros: [], webhookUrl: '', autoSend: false});
+  ` }));
+  await page.addInitScript(() => {
+    if (localStorage.getItem('battleTrackerLocalCharacters')) return;
+    const people = ['Elara Vane','Thorin Flint','İris Ashen','Ayrton Octappen','Kraig','Daria Moon','Nerith','Julius Vane'];
+    const races = ['wood-elf.png','dark-dwarf.png','high-elf.png','goliath.jpg','kobold.jpg','dark-elf.png','gnome.jpg','iron-dwarf.png'];
+    localStorage.setItem('battleTrackerLocalCharacters', JSON.stringify(people.map((name,i) => ({
+      id:String(i), name, race: races[i].split('.')[0].replace('-', ' '), className:i%2 ? 'Vanguard' : 'Arcanist',
+      userId:'guest', sendToSpreadsheet:false, portraitUrl:'/inoraxium-wiki/resources/character-portraits/' + races[i],
+      bars:[{id:'ap',name:'AP',currentValue:'3',maxValue:'4'}, {id:'tox',name:'Toxicity',currentValue:'0',maxValue:'4'}],
+      mainAttributes:[{id:'per',name:'Perception',value:'10',favorite:true}],
+      generalItems:[{id:'vial',name:'Vial',quantity:2,macros:[]}],
+      spells:[{id:'s',name:'Mist walk',folderId:null,macros:[],actions:[{id:'a',name:'Step into shadow',description:'Move through the mist to a nearby ally.',cost:'1 AP',usageRemaining:''}]}],
+    }))));
+  });
+  await page.goto('#tools/characters');
+  await expect(page.locator('.roster-select')).toHaveCount(8);
+});
+
+test('live roster, binding, atomic cast, persistence and status expiry', async ({ page }, info) => {
+  const capture = async (name: string) => {
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await Promise.all([...document.querySelectorAll<HTMLImageElement>('.desk-portrait img')].map(img => {
+        img.loading = 'eager';
+        return img.decode().catch(() => {});
+      }));
+    });
+    await page.screenshot({ path: info.outputPath(name + '.png') });
+    const scope = page.locator('.character-desk:visible,.sheet-workspace:visible').first();
+    expect(await scope.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(2);
+  };
+  await page.setViewportSize({width:1440,height:960});
+  await capture('roster');
+  await page.setViewportSize({width:390,height:844});
+  await capture('mobile');
+  const search = page.getByLabel('Search by Name');
+  await search.fill('vane');
+  await expect(page.locator('.roster-select')).toHaveCount(2);
+  await page.getByLabel('Filter by Tag').fill('arca');
+  await expect(page.locator('.roster-select')).toHaveCount(1);
+  await page.getByLabel('Filter by Tag').press('Enter');
+  await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  await capture('mobile-play');
+  const back = page.getByRole('button',{name:'Back to List'});
+  await expect(back).toBeInViewport();
+  await back.click({trial:true});
+  await expect(page.getByLabel('Edit automation for Step into shadow')).toBeInViewport();
+  await page.getByLabel('Search actions').fill('hidden-by-search');
+  await page.getByLabel('Filter actions').selectOption('Item');
+  await page.getByRole('button',{name:'Import JSON',exact:true}).click();
+  await page.getByLabel('Blueprint JSON').fill(JSON.stringify(example));
+  await page.getByText('Review bindings').click();
+  await expect(page.getByText('Import spell',{exact:true})).toBeDisabled();
+  await capture('binding');
+  await page.getByLabel('Bind Mutagen').selectOption('tox');
+  await expect(page.getByLabel('Restore 1 target')).toHaveValue('tox');
+  await expect(page.getByLabel('Spend 1 target').last()).toHaveValue('tox');
+  await page.getByText('Import spell',{exact:true}).click();
+  await expect(page.getByLabel('Search actions')).toHaveValue('');
+  await expect(page.locator('.play-action').first()).toContainText('Mutagen Surge');
+  const prime = page.locator('.play-action').filter({hasText:'Prime'}).first();
+  const use = page.locator('.play-action').filter({hasText:'Metabolize'}).last();
+  await expect(use.getByText('Cast')).toBeDisabled();
+  await prime.getByText('Cast').click();
+  await expect(prime.getByText('Cast')).toBeDisabled();
+  await expect(page.locator('.desk-meter').first()).toContainText('1 / 4');
+  await use.getByText('Cast').click();
+  await expect(page.locator('.desk-attributes')).toContainText('12');
+  await page.setViewportSize({width:1440,height:960});
+  await page.locator('.characters-page').evaluate(el => { el.scrollTop = 0; });
+  await capture('play');
+  await page.getByRole('button',{name:'Save',exact:true}).click();
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('battleTrackerLocalCharacters')!)[0].generalItems[0].quantity)).toBe(1);
+  await page.reload();
+  await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  await expect(use.getByText('Cast')).toBeDisabled();
+  await page.getByLabel('Edit automation for Metabolize').click();
+  await expect(page.getByLabel('Spend 1 target')).toHaveValue('tox');
+  await page.getByLabel('Spend 1 target').selectOption('ap');
+  await page.getByText('Apply automation').click();
+  await expect(use.getByText('Cast')).toBeEnabled();
+  await page.getByText('Time & rests').click();
+  for (let i=0;i<3;i++) await page.getByRole('button',{name:'End Turn',exact:true}).click();
+  await expect(page.locator('.desk-attributes')).toContainText('10');
+});
+
+test('self-consuming item survives reload, combined costs and bad input never partially apply', async ({ page }) => {
+  await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  const item = JSON.parse(readFileSync('docs/blueprints/action-blueprints.md','utf8').split('```json')[2].split('```')[0]);
+  const open = async (payload: unknown) => {
+    await page.getByRole('button',{name:'Import JSON',exact:true}).click();
+    await page.getByLabel('Blueprint JSON').fill(JSON.stringify(payload));
+    await page.getByText('Review bindings').click();
+  };
+  await open({...item, surprise:true});
+  await expect(page.getByRole('alert')).toContainText('surprise');
+  await page.getByLabel('Close studio').click();
+  await open(item);
+  await page.getByText('Import item',{exact:true}).click();
+  await page.locator('.play-action').filter({hasText:'Drink'}).getByText('Use',{exact:true}).click();
+  await expect(page.locator('.desk-meter').first()).toContainText('4 / 4');
+  await page.getByRole('button',{name:'Save',exact:true}).click();
+  await page.reload();
+  await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  await expect(page.locator('.play-action').filter({hasText:'Drink'})).toContainText('would exceed');
+  const stock = () => page.evaluate(() => JSON.parse(localStorage.getItem('battleTrackerLocalCharacters')!)[0].generalItems[1].quantity);
+  expect(await stock()).toBe(1);
+  const spend = {kind:'bar',name:'AP',amount:3};
+  await open({version:1,type:'spell',name:'Double charge',actions:[{name:'Double',costs:[spend,spend],gains:[spend]}]});
+  await page.getByText('Import spell',{exact:true}).click();
+  const double = page.locator('.play-action').filter({hasText:'Double charge'});
+  await expect(double).toContainText('Needs 6 AP');
+  await expect(double.getByText('Cast',{exact:true})).toBeDisabled();
+  await expect(page.locator('.desk-meter').first()).toContainText('4 / 4');
+  expect(await stock()).toBe(1);
+});
+
+test('native transfer remaps self to the new stack and never charges the original', async ({page}) => {
+  await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  const item = JSON.parse(readFileSync('docs/blueprints/action-blueprints.md','utf8').split('```json')[2].split('```')[0]);
+  await page.getByRole('button',{name:'Import JSON',exact:true}).click();
+  await page.locator('.studio-dialog input[type=file]').setInputFiles({
+    name:'tonic.json', mimeType:'application/json', buffer:Buffer.from(JSON.stringify(item)),
+  });
+  await page.getByText('Import item',{exact:true}).click();
+  await page.getByRole('button',{name:'Inventory',exact:true}).click();
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('button',{name:'Export',exact:true}).last().click();
+  await page.getByRole('button',{name:'Create JSON',exact:true}).click();
+  const file = await (await downloading).path();
+  await page.getByRole('button',{name:'Import',exact:true}).click();
+  const choosing = page.waitForEvent('filechooser');
+  await page.getByRole('button',{name:'Import JSON',exact:true}).last().click();
+  await (await choosing).setFiles(file);
+  await expect(page.getByLabel('Edit automation for Drink')).toHaveCount(2);
+  await page.getByRole('button',{name:'Character',exact:true}).click();
+  const tonics = page.locator('.play-action').filter({hasText:'Drink'});
+  await tonics.last().getByText('Use',{exact:true}).click();
+  await page.getByRole('button',{name:'Save',exact:true}).click();
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('battleTrackerLocalCharacters')!)[0]
+    .generalItems.slice(1).map((item: {quantity:number}) => item.quantity))).toEqual([2,1]);
+});
+
+test('ambiguous resources, broken legacy data and empty plans require repair', async ({page}) => {
+  await page.evaluate(() => {
+    const data = JSON.parse(localStorage.getItem('battleTrackerLocalCharacters')!);
+    data[0].bars.push({id:'ap2',name:'AP',currentValue:'5',maxValue:'6'});
+    data[0].spells[0].actions[0].automation = {costs:42};
+    localStorage.setItem('battleTrackerLocalCharacters',JSON.stringify(data));
+  });
+  await page.reload();
+  await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  await expect(page.getByText(/Invalid automation/)).toBeVisible();
+  await page.getByLabel('Edit automation for Step into shadow').click();
+  await expect(page.getByText('Apply automation')).toBeDisabled();
+  await page.getByLabel('Close studio').click();
+  await page.getByRole('button',{name:'Import JSON',exact:true}).click();
+  await page.getByLabel('Blueprint JSON').fill(JSON.stringify(example));
+  await page.getByText('Review bindings').click();
+  await expect(page.getByLabel('Bind AP')).toBeVisible();
+  await page.getByLabel('Bind AP').selectOption('ap2');
+  await expect(page.getByLabel('Spend 1 target').first()).toHaveValue('ap2');
+  await expect(page.getByLabel('Requirements 1 target')).toHaveValue('ap2');
+  await expect(page.getByText('Import spell',{exact:true})).toBeDisabled();
+});
+
+test('a roll resolves one branch and repeated curses accumulate on one persistent status', async ({page}) => {
+  await page.evaluate(() => {
+    const data = JSON.parse(localStorage.getItem('battleTrackerLocalCharacters')!);
+    const c = data[0];
+    c.bars[0].currentValue = '4';
+    c.mainAttributes.push({id:'cha',name:'CHA',value:'0'});
+    const action = c.spells[0].actions[0];
+    action.name = 'Branching cast';
+    action.automation = { conditions:[], costs:[{ kind:'bar', name:'AP', targetId:'ap', amount:1 }], gains:[], statuses:[] };
+    action.rollResolution = { modifierId:'cha_mod',outcomes:[
+      {max:5,label:'Failure branch',description:'Permanent curse',curse:{key:'qa-curse',name:'QA curse',amount:-1}},
+      {label:'Success branch',description:'Success only'},
+    ]};
+    localStorage.setItem('battleTrackerLocalCharacters',JSON.stringify(data));
+  });
+  await page.addInitScript(() => { Math.random = () => 0; });
+  await page.reload();
+  await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  const cast = page.locator('.play-action').getByRole('button',{name:'Cast',exact:true});
+  await cast.click();
+  await expect(page.locator('.action-notice')).toContainText('Failure branch');
+  await expect(page.locator('.desk-condition')).toContainText('-1 to dice rolls');
+  await cast.click();
+  await expect(page.locator('.desk-condition')).toHaveCount(1);
+  await expect(page.locator('.desk-condition')).toContainText('-2 to dice rolls');
+  await expect(page.locator('.desk-meter').first()).toContainText('2 / 4');
+  await page.getByRole('button',{name:'Save',exact:true}).click();
+  await page.reload();
+  await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  await expect(page.locator('.desk-condition')).toContainText('-2 to dice rolls');
+});
+
+test('cast results name the spell and send the same calculations and DM instruction to Discord', async ({page}) => {
+  const messages: Array<{message:string}> = [];
+  await page.route('**/api/send-message', async route => {
+    messages.push(route.request().postDataJSON());
+    await route.fulfill({ json: { success:true } });
+  });
+  await page.evaluate(() => {
+    const data = JSON.parse(localStorage.getItem('battleTrackerLocalCharacters')!);
+    const spell = data[0].spells[0];
+    spell.name = 'Frost Mend';
+    const action = spell.actions[0];
+    action.name = 'Cast';
+    action.category = 'Heal';
+    action.description = 'DM: Target makes a CON save, DC 15.';
+    action.automation = { conditions:[], costs:[{ kind:'bar', name:'AP', targetId:'ap', amount:1 }], gains:[], statuses:[] };
+    action.macros = [{ id:'heal', name:'Healing', formula:'30 + 5 * 2', resultFormat:'percent' }];
+    localStorage.setItem('battleTrackerLocalCharacters',JSON.stringify(data));
+  });
+  await page.reload();
+  await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  await page.getByLabel('Action type',{exact:true}).selectOption('Attack');
+  await expect(page.locator('.play-action')).toHaveCount(0);
+  await page.getByLabel('Action type',{exact:true}).selectOption('Heal');
+  const action = page.locator('.play-action');
+  await expect(action.getByRole('heading',{name:'Frost Mend'})).toBeVisible();
+  await action.getByRole('button',{name:'Cast',exact:true}).click();
+  const report = action.locator('.cast-result');
+  await expect(report).toContainText('Healing: %40');
+  await expect(report).toContainText('CON save, DC 15');
+  await report.getByRole('button',{name:'Send to Discord'}).click();
+  await expect(report).toContainText('Sent to Discord');
+  expect(messages).toHaveLength(1);
+  expect(messages[0].message).toContain('Healing: %40');
+  expect(messages[0].message).toContain('CON save, DC 15');
+  await expect(page.locator('.desk-meter').first()).toContainText('2 / 4');
+});
+
+test('a combat natural 20 restores a depleted Countermelody without counting a noncombat roll', async ({page}) => {
+  await page.evaluate(() => {
+    const data = JSON.parse(localStorage.getItem('battleTrackerLocalCharacters')!);
+    const character = data[0], action = character.spells[0].actions[0];
+    action.automation = { conditions:[], costs:[{kind:'bar',name:'AP',targetId:'ap',amount:1}], gains:[], statuses:[] };
+    action.macros = [{id:'test-roll',name:'Attack',formula:'1d20'}];
+    character.statuses = [{ id:'violin-status', name:'Violin', active:true, effects:[], duration:'-', description:'',
+      actions:[{ id:'counter', name:'Countermelody', description:'', cost:'', usageRemaining:'0', maxUsage:'1',
+        replenishOnNatural20:true, automation:{conditions:[],costs:[],gains:[],statuses:[]} }] }];
+    localStorage.setItem('battleTrackerLocalCharacters',JSON.stringify(data));
+  });
+  await page.addInitScript(() => { Math.random = () => 0.999; });
+  await page.reload();
+  await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  const cast = page.getByRole('button',{name:'Cast',exact:true});
+  const counter = page.locator('.play-action').filter({hasText:'Countermelody'});
+  await cast.click();
+  await expect(counter).toContainText('0 / 1 uses');
+  await page.getByText('Time & rests', {exact:true}).click();
+  await page.getByRole('button',{name:'Enable combat rolls'}).click();
+  await page.getByText('Time & rests', {exact:true}).click();
+  await cast.click();
+  await expect(counter).toContainText('1 / 1 uses');
+  await expect(page.locator('.cast-result')).toContainText('Natural 20');
+});

@@ -15,6 +15,28 @@ import { changeHomebrewEntry, copyHomebrewObject, HomebrewEntry, HomebrewEntryFi
 import { GalleryPost, GalleryTag, GALLERY_CATEGORIES, imageTags, normalizeTag, publicCharacterGallery, usedGalleryTagNames, characterImageTagScopes, withCharacterImageTags, galleryImageUrl } from './gallery';
 import { getCharacterGalleryTags } from './gallery';
 import type { GalleryScanRecord } from './galleryScan';
+import { changeRoster, decodeRoster, type RosterChange, type RosterLayout } from './characterRoster';
+
+export function subscribeCharacterRoster(uid: string, onData: (layout: RosterLayout) => void, onError: (error: unknown) => void) {
+  let active = true;
+  let unsubscribe: (() => void) | undefined;
+  void getFirestore().then(fs => {
+    if (!active) return;
+    if (!fs) throw Error('Firestore is unavailable.');
+    unsubscribe = fs.onSnapshot(fs.doc(fs.db, 'users', uid, 'characterRoster', 'layout'),
+      (snapshot: import('firebase/firestore').DocumentSnapshot) => onData(decodeRoster(snapshot.data())), onError);
+  }).catch(error => { if (active) onError(error); });
+  return () => { active = false; unsubscribe?.(); };
+}
+
+export async function updateCharacterRoster(uid: string, change: RosterChange) {
+  const fs = await getFirestore();
+  if (!fs) throw Error('Firestore is unavailable.');
+  const ref = fs.doc(fs.db, 'users', uid, 'characterRoster', 'layout');
+  await fs.runTransaction(fs.db, async (tx: import('firebase/firestore').Transaction) => {
+    tx.set(ref, changeRoster(decodeRoster((await tx.get(ref)).data()), change));
+  });
+}
 
 export async function loadGalleryScanQueue() {
   const fs = await getFirestore();
@@ -717,7 +739,7 @@ export interface CharacterSaveResult {
 
 let firestoreInstance: any = null;
 
-async function getFirestore() {
+export async function getFirestore() {
   if (firestoreInstance) return firestoreInstance;
 
   try {
@@ -875,7 +897,7 @@ export const subscribeCharacterById = (
   };
 };
 
-const stripUndefinedDeep = (value: unknown): unknown => {
+export const stripUndefinedDeep = (value: unknown): unknown => {
   if (Array.isArray(value)) {
     return value.map((item) => (item === undefined ? null : stripUndefinedDeep(item)));
   }

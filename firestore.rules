@@ -208,6 +208,16 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    match /users/{uid}/characterRoster/layout {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['folders', 'placements'])
+        && request.resource.data.folders is list
+        && request.resource.data.folders.size() <= 250
+        && request.resource.data.placements is map
+        && request.resource.data.placements.size() <= 5000;
+    }
+
     match /users/{userId} {
       allow read: if signedIn();
 
@@ -323,6 +333,128 @@ service cloud.firestore {
 
       allow delete: if isAdmin()
         || (signedIn() && resource.data.createdBy == request.auth.uid);
+    }
+
+    function battleDm(battleId) {
+      return signedIn()
+        && get(/databases/$(database)/documents/trackedBattles/$(battleId)).data.dmId == request.auth.uid;
+    }
+
+    match /trackedBattles/{battleId} {
+      function battleIsOpen() {
+        return !getAfter(/databases/$(database)/documents/trackedBattles/$(battleId)).data.get('closing', false);
+      }
+      function beginClosing() {
+        return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['closing','turnId'])
+          && request.resource.data.closing == true && request.resource.data.turnId == null;
+      }
+      function validDmTransfer() {
+        let next = request.resource.data;
+        let viewer = get(/databases/$(database)/documents/trackedBattles/$(battleId)/viewers/$(next.dmPresenceId)).data;
+        return next.diff(resource.data).affectedKeys().hasOnly(['dmId', 'dmName', 'dmPresenceId'])
+          && next.dmId == viewer.uid && next.dmName == viewer.name
+          && viewer.seenAt > request.time - duration.value(55, 's');
+      }
+      function validTurnUpdate() {
+        let next = request.resource.data;
+        return next.diff(resource.data).affectedKeys().hasOnly(['turnId', 'round'])
+          && next.round is int && next.round >= resource.data.round && next.round <= resource.data.round + 1
+          && (next.turnId == null || (next.turnId is string
+            && getAfter(/databases/$(database)/documents/trackedBattles/$(battleId)/combatants/$(next.turnId)).data.status == 'fighting'));
+      }
+      allow read: if true;
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['name','dmId','dmName','dmPresenceId','turnId','round','createdAt'])
+        && request.resource.data.dmId == request.auth.uid
+        && request.resource.data.dmName is string && request.resource.data.dmName.size() <= 80
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 100
+        && request.resource.data.dmPresenceId == ''
+        && request.resource.data.turnId == null && request.resource.data.round == 0
+        && request.resource.data.createdAt is int;
+      allow update: if signedIn() && resource.data.dmId == request.auth.uid && !resource.data.get('closing', false)
+        && (beginClosing() || validTurnUpdate() || validDmTransfer());
+      allow delete: if signedIn() && resource.data.dmId == request.auth.uid && resource.data.get('closing', false);
+
+      match /combatants/{rowId} {
+        function validRow() {
+          let next = request.resource.data;
+          return next.keys().hasOnly(['schemaVersion','publicRow','apVisibility','vitals','name','characterId',
+              'instance','status','initiative','createdAt','wis','initiativeBonus'])
+            && next.schemaVersion == 2
+            && next.status in ['unknown','fighting','stunned','defeated']
+            && next.publicRow == (next.status != 'unknown')
+            && next.apVisibility in ['default','hidden','revealed']
+            && next.name is string && next.name.size() > 0 && next.name.size() <= 160
+            && next.characterId is string
+            && next.vitals is map
+            && next.wis is number && next.initiativeBonus is number
+            && next.createdAt is int;
+        }
+        function validUpdate() {
+          let changed = request.resource.data.diff(resource.data).affectedKeys();
+          return changed.hasOnly(['status','publicRow','apVisibility','vitals','initiative','wis','initiativeBonus','name'])
+            || (resource.data.get('schemaVersion', 0) != 2
+              && changed.hasOnly(['schemaVersion','publicRow','apVisibility','vitals','ap'])
+              && request.resource.data.apVisibility == 'default');
+        }
+        allow read: if battleDm(battleId) || (resource.data.publicRow == true
+          && exists(/databases/$(database)/documents/trackedBattles/$(battleId)));
+        allow create: if battleDm(battleId) && battleIsOpen() && validRow()
+          && request.resource.data.status == 'unknown' && request.resource.data.apVisibility == 'default';
+        allow update: if battleDm(battleId) && validRow() && validUpdate()
+          && (request.resource.data.status == 'fighting'
+            || getAfter(/databases/$(database)/documents/trackedBattles/$(battleId)).data.turnId != rowId);
+        allow delete: if battleDm(battleId)
+          && getAfter(/databases/$(database)/documents/trackedBattles/$(battleId)).data.turnId != rowId;
+
+        match /details/ap {
+          function canViewSource(characterId) {
+            let source = get(/databases/$(database)/documents/characters/$(characterId)).data;
+            return isAdmin() || source.get('visibility', '') == 'public' || (signedIn()
+              && (source.get('userId', '') == request.auth.uid
+                || request.auth.uid in source.get('controlUserIds', [])
+                || request.auth.uid in source.get('viewUserIds', [])));
+          }
+          function canViewAp() {
+            let row = get(/databases/$(database)/documents/trackedBattles/$(battleId)/combatants/$(rowId)).data;
+            return row.schemaVersion == 2
+              && (battleDm(battleId) || (row.publicRow
+                && exists(/databases/$(database)/documents/trackedBattles/$(battleId))))
+              && (row.apVisibility == 'revealed'
+                || (row.apVisibility == 'default'
+                  && (row.instance != null || row.characterId == ''
+                    ? battleDm(battleId)
+                    : canViewSource(row.characterId))));
+          }
+          allow get: if canViewAp();
+          allow create, update: if battleDm(battleId)
+            && request.resource.data.keys().hasOnly(['ap'])
+            && request.resource.data.ap.keys().hasOnly(['combat','movement','reaction']);
+          allow delete: if battleDm(battleId);
+        }
+        match /details/sheet {
+          allow get: if battleDm(battleId);
+          allow create, update: if battleDm(battleId)
+            && request.resource.data.keys().hasOnly(['character'])
+            && request.resource.data.character.id == rowId;
+          allow delete: if battleDm(battleId);
+        }
+      }
+      match /internal/sequence {
+        allow read, write: if battleDm(battleId);
+      }
+      match /viewers/{viewId} {
+        allow read: if true;
+        allow create, update: if signedIn()
+          && exists(/databases/$(database)/documents/trackedBattles/$(battleId)) && battleIsOpen()
+          && request.resource.data.keys().hasOnly(['uid','name','seenAt'])
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 80
+          && request.resource.data.seenAt == request.time
+          && (!exists(/databases/$(database)/documents/trackedBattles/$(battleId)/viewers/$(viewId)) || resource.data.uid == request.auth.uid);
+        allow delete: if (signedIn() && resource.data.uid == request.auth.uid)
+          || (battleDm(battleId) && !battleIsOpen());
+      }
     }
 
     match /{document=**} {

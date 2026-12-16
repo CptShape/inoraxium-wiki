@@ -1,0 +1,297 @@
+import type {
+  CharacterAction, CharacterBar, CharacterGeneralItem, CharacterInventoryItem, CharacterSpell,
+  CharacterStatus, CustomAttribute, CharacterReplenishTrigger, CharacterStatusDurationType,
+} from '../types/character';
+
+export const kinds = ['bar', 'item', 'attribute'] as const;
+export const operators = ['>=', '>', '=', '!=', '<', '<='] as const;
+export const durations = ['round', 'minute', 'battle', 'short-rest', 'long-rest', 'custom'] as const;
+export const replenishments = ['custom', 'short-rest', 'long-rest', 'battle', 'round'] as const;
+type Kind = typeof kinds[number];
+export interface Rule {
+  kind: Kind;
+  name: string;
+  targetId?: string;
+  amount: number;
+  operator?: typeof operators[number];
+}
+export interface AppliedStatus {
+  name: string;
+  description: string;
+  duration: number;
+  unit: CharacterStatusDurationType;
+  modifiers: Rule[];
+}
+export interface Automation {
+  conditions: Rule[];
+  costs: Rule[];
+  gains: Rule[];
+  statuses: AppliedStatus[];
+}
+export type Book = {
+  spells: CharacterSpell[];
+  inventory: CharacterInventoryItem[];
+  generalItems: CharacterGeneralItem[];
+  statuses: CharacterStatus[];
+};
+export type Source = keyof Book;
+export type Entry = Book[Source][number];
+export interface Sheet extends Book {
+  bars: CharacterBar[];
+  attributes: CustomAttribute[];
+  values: Record<string, number>;
+}
+export type Target = {
+  kind: Kind;
+  id: string;
+  name: string;
+  value: number;
+  base: number;
+  max?: number;
+};
+export const freshId = () => crypto.randomUUID();
+export const emptyAutomation = (): Automation => ({ conditions: [], costs: [], gains: [], statuses: [] });
+export function replenishNatural20(statuses: CharacterStatus[]) {
+  let changed = false;
+  const next = statuses.map(status => {
+    if (status.active === false) return status;
+    let refreshed = false;
+    const actions = status.actions?.map(action => {
+      const max = Number(action.maxUsage);
+      if (!action.replenishOnNatural20 || !Number.isSafeInteger(max) || max <= 0 || Number(action.usageRemaining) >= max) return action;
+      refreshed = true;
+      return { ...action, usageRemaining: String(max) };
+    });
+    if (!refreshed) return status;
+    changed = true;
+    return { ...status, actions };
+  });
+  return changed ? next : statuses;
+}
+const numberValue = (v: string) => String(v ?? '').trim() ? Number(v) : NaN;
+
+export function targets(sheet: Sheet): Target[] {
+  return [
+    ...sheet.bars.map(bar => ({
+      kind: 'bar' as const, id: bar.id, name: bar.name, base: numberValue(bar.currentValue),
+      value: sheet.values[bar.id + '_current'] ?? numberValue(bar.currentValue),
+      max: bar.mode === 'resource' || !bar.maxValue ? undefined : sheet.values[bar.id + '_max'] ?? numberValue(bar.maxValue),
+    })),
+    ...sheet.attributes.map(attr => ({
+      kind: 'attribute' as const, id: attr.id, name: attr.name, base: numberValue(attr.value),
+      value: sheet.values[attr.id] ?? numberValue(attr.value),
+    })),
+    ...[...sheet.inventory, ...sheet.generalItems].map(item => ({
+      kind: 'item' as const, id: item.id, name: item.name, base: item.quantity, value: item.quantity,
+    })),
+  ].filter(target => target.id);
+}
+
+const fold = (s: string) => s.trim().toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/ı/g, 'i');
+export function resolve(rule: Rule, choices: Target[]) {
+  const matches = choices.filter(t => t.kind === rule.kind && (rule.targetId
+    ? t.id === rule.targetId
+    : fold(t.name) === fold(rule.name)));
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+// Old sheet exports are untrusted. A broken action must not prevent opening the sheet.
+export function isAutomation(value: unknown): value is Automation {
+  if (!value || typeof value !== 'object') return false;
+  const plan = value as Automation;
+  const validRules = (group: Rule[]) => Array.isArray(group) && group.every(r => r &&
+    kinds.includes(r.kind) && typeof r.name === 'string' && typeof r.amount === 'number'
+    && (r.operator === undefined || operators.includes(r.operator))
+    && (r.targetId === undefined || typeof r.targetId === 'string'));
+  return validRules(plan.conditions) && validRules(plan.costs) && validRules(plan.gains)
+    && Array.isArray(plan.statuses) && plan.statuses.every(s => s && typeof s.name === 'string'
+      && typeof s.description === 'string' && typeof s.duration === 'number' && durations.includes(s.unit)
+      && validRules(s.modifiers));
+}
+
+export function rules(plan: Automation) {
+  return [...plan.conditions, ...plan.costs, ...plan.gains, ...plan.statuses.flatMap(s => s.modifiers)];
+}
+
+// Only consume documented fields. Never copy arbitrary JSON into the sheet.
+function object(input: unknown, allowed: string[], path: string) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw Error(path + ' must be an object.');
+  for (const key of Object.keys(input)) {
+    if (!allowed.includes(key)) throw Error(path + ' has an unsupported field “' + key + '”.');
+  }
+  return input as Record<string, unknown>;
+}
+function list(input: unknown, field: string) {
+  if (input === undefined) return [];
+  if (!Array.isArray(input) || input.length > 32) throw Error(field + ' must be an array of up to 32 entries.');
+  return input as unknown[];
+}
+function label(input: unknown, field: string, optional = false) {
+  if (optional && input === undefined) return '';
+  if (typeof input !== 'string' || (!optional && !input.trim()) || input.length > (optional ? 4000 : 120))
+    throw Error('Check ' + field + '. Expected text.');
+  return input.trim();
+}
+function integer(input: unknown, field: string, signed = false) {
+  if (typeof input !== 'number' || !Number.isSafeInteger(input) || Math.abs(input) > 1000000 || (!signed && input < 1))
+    throw Error(field + ' needs a ' + (signed ? 'whole' : 'positive whole') + ' number up to 1,000,000.');
+  return input;
+}
+function oneOf<T extends string>(input: unknown, options: readonly T[], field: string) {
+  if (!options.includes(input as T)) throw Error(field + ' must be one of ' + options.join(', ') + '.');
+  return input as T;
+}
+function parseRules(input: unknown, group: string): Rule[] {
+  return list(input, group).map((value, index) => {
+    const field = group + ' #' + (index + 1);
+    const condition = group === 'conditions';
+    const modifier = group === 'modifiers';
+    const r = object(value, condition ? ['kind','name','amount','operator'] : ['kind','name','amount'], field);
+    const kind = oneOf(r.kind, modifier ? ['attribute'] as const : kinds, field);
+    const rule: Rule = { kind, name: label(r.name, field), amount: integer(r.amount, field, condition || modifier) };
+    if (condition) rule.operator = oneOf(r.operator, operators, field);
+    return rule;
+  });
+}
+
+export function readBlueprint(text: string) {
+  if (text.length > 150000) throw Error('JSON is too large (150,000 characters maximum).');
+  const raw = object(JSON.parse(text), ['version','type','name','description','level','school','quantity','actions'], 'Blueprint');
+  if (raw.version !== 1) throw Error('Expected blueprint version 1.');
+  const type = oneOf(raw.type, ['spell','item'] as const, 'type');
+  if (type === 'spell' && raw.quantity !== undefined) throw Error('Only items can have quantity.');
+  if (type === 'item' && (raw.school !== undefined || raw.level !== undefined)) throw Error('Only spells have level and school.');
+  const actions: CharacterAction[] = list(raw.actions, 'actions').map((value, i) => {
+    const field = 'Action #' + (i + 1);
+    const a = object(value, ['name','description','uses','recharge','conditions','costs','gains','statuses'], field);
+    const uses = a.uses === undefined ? '' : String(integer(a.uses, field + ' uses'));
+    if (a.recharge !== undefined && !uses) throw Error(field + ' needs uses to recharge.');
+    const automation: Automation = {
+      conditions: parseRules(a.conditions, 'conditions'),
+      costs: parseRules(a.costs, 'costs'),
+      gains: parseRules(a.gains, 'gains'),
+      statuses: list(a.statuses, 'statuses').map(value => {
+        const s = object(value, ['name','description','duration','unit','modifiers'], 'Status');
+        return {
+          name: label(s.name, 'status name'), description: label(s.description, 'description', true),
+          duration: integer(s.duration, 'status duration'), unit: oneOf(s.unit, durations, 'duration unit'),
+          modifiers: parseRules(s.modifiers, 'modifiers'),
+        };
+      }),
+    };
+    return {
+      id: freshId(), name: label(a.name, field), description: label(a.description, field + ' description', true),
+      usageRemaining: uses, maxUsage: uses, replenishAmount: uses, cost: '',
+      replenishTrigger: oneOf<CharacterReplenishTrigger>(a.recharge === undefined ? 'custom' : a.recharge, replenishments, 'recharge'),
+      automation, effects: [], macros: [],
+    };
+  });
+  if (!actions.length) throw Error('Include at least one action.');
+  return {
+    id: freshId(), type, name: label(raw.name, 'name'), description: label(raw.description, 'description', true),
+    level: label(raw.level, 'level', true), school: label(raw.school, 'school', true),
+    quantity: raw.quantity === undefined ? 1 : integer(raw.quantity, 'quantity'), actions,
+  };
+}
+export type Blueprint = ReturnType<typeof readBlueprint>;
+
+export function validatePlan(plan: Automation, choices: Target[], limited = false, resolvesAction = false) {
+  if (!isAutomation(plan)) return 'Invalid automation. Open the editor to repair it.';
+  if (!limited && !resolvesAction && !plan.costs.length && !plan.gains.length && !plan.statuses.length)
+    return 'Add a cost, gain, status or limited use before enabling automation.';
+  for (const rule of rules(plan)) {
+    if (!resolve(rule, choices)) return 'Choose a ' + rule.kind + ' for “' + (rule.name || 'unassigned') + '”.';
+    if (!Number.isSafeInteger(rule.amount) || Math.abs(rule.amount) > 1000000) return 'Enter whole numbers up to 1,000,000.';
+  }
+  if ([...plan.costs, ...plan.gains].some(r => r.amount <= 0)) return 'Costs and gains must be positive.';
+  if (plan.conditions.some(r => !r.operator || !operators.includes(r.operator))) return 'Choose a comparison.';
+  if (plan.statuses.some(s => !s.name.trim() || !durations.includes(s.unit) || !Number.isSafeInteger(s.duration) || s.duration < 1 || s.duration > 1000000 || s.modifiers.some(m => m.kind !== 'attribute')))
+    return 'Check status name, duration and attribute modifiers.';
+  return '';
+}
+export function bindPlan(plan: Automation, choices: Target[]) {
+  const copy = structuredClone(plan);
+  for (const r of rules(copy)) r.targetId = resolve(r, choices)!.id;
+  return copy;
+}
+function matches(n: number, rule: Rule) {
+  switch (rule.operator) {
+    case '>=': return n >= rule.amount;
+    case '>': return n > rule.amount;
+    case '=': return n === rule.amount;
+    case '!=': return n !== rule.amount;
+    case '<': return n < rule.amount;
+    case '<=': return n <= rule.amount;
+  }
+}
+const key = (t: Target) => t.kind + ':' + t.id;
+function usesLeft(current: string, max?: string) {
+  return current === '' && !max ? Infinity : numberValue(current);
+}
+
+export function previewAction(entry: Entry, action: CharacterAction, choices: Target[]) {
+  const changes = new Map<string, number>();
+  const blocked = (reason: string) => ({ reason, changes: new Map<string, number>() });
+  const plan = action.automation;
+  if (!plan) return blocked('Manual action');
+  const problem = validatePlan(plan, choices, !!(action.maxUsage || action.usageRemaining),
+    !!action.rollResolution || !!action.effects?.some(e => e.effectType === 'status' && e.statusEntry && e.active !== false));
+  if (problem) return blocked(problem);
+  if ('active' in entry && entry.active === false) return blocked('Status is inactive');
+  if ('quantity' in entry && !(entry.quantity > 0)) return blocked('Item out of stock');
+  if (!(usesLeft(action.usageRemaining, action.maxUsage) >= 1)) return blocked('No action uses left');
+  if ('totalUsage' in entry && !(usesLeft(entry.usageRemaining, entry.totalUsage) >= 1)) return blocked('No spell uses left');
+  for (const rule of plan.conditions) {
+    const target = resolve(rule, choices)!;
+    if (!Number.isFinite(target.value) || !matches(target.value, rule))
+      return blocked(target.name + ' ' + rule.operator + ' ' + rule.amount + ' required · current ' + target.value);
+  }
+  // All costs must be affordable before any gains are credited.
+  for (const [sign, group] of [[-1, plan.costs], [1, plan.gains]] as const) {
+    for (const rule of group) {
+      const target = resolve(rule, choices)!;
+      const id = key(target);
+      if (!Number.isFinite(target.base)) return blocked(target.name + ' is calculated. Choose a numeric resource.');
+      const next = (changes.get(id) ?? target.base) + sign * rule.amount;
+      if (sign < 0 && (next < 0 || target.value + next - target.base < 0))
+        return blocked('Needs ' + (target.base - next) + ' ' + target.name + ' · available ' + Math.min(target.base, target.value));
+      if (sign > 0 && target.max !== undefined && next > target.max) return blocked(target.name + ' would exceed ' + target.max);
+      changes.set(id, next);
+    }
+  }
+  return { reason: '', changes };
+}
+
+export function executeAction(sheet: Sheet, source: Source, entryId: string, actionId: string) {
+  const entry = sheet[source].find(e => e.id === entryId);
+  const action = entry?.actions?.find(a => a.id === actionId);
+  if (!entry || !action?.automation) throw Error('Action is unavailable.');
+  const choices = targets(sheet);
+  const { reason, changes } = previewAction(entry, action, choices);
+  if (reason) throw Error(reason);
+  const spendUse = (value: string) => value ? String(Number(value) - 1) : value;
+  function update<T extends Entry>(item: T, collection: Source): T {
+    const next = { ...item };
+    if ('quantity' in next) next.quantity = changes.get('item:' + item.id) ?? next.quantity;
+    if (source === collection && item.id === entryId) {
+      if ('totalUsage' in next) next.usageRemaining = spendUse(next.usageRemaining);
+      next.actions = item.actions?.map(a => a.id === actionId ? { ...a, usageRemaining: spendUse(a.usageRemaining) } : a);
+    }
+    return next;
+  }
+  const applied: CharacterStatus[] = action.automation.statuses.map(status => ({
+    id: freshId(), name: status.name, description: status.description, active: true, folderId: null,
+    durationType: status.unit, duration: String(status.duration), maxDuration: String(status.duration),
+    durationEndBehavior: 'delete', effects: status.modifiers.map(r => ({
+      id: freshId(), effectType: 'attribute', targetId: resolve(r, choices)!.id, value: String(r.amount), active: true,
+    })),
+  }));
+  return {
+    bars: sheet.bars.map(b => ({ ...b, currentValue: String(changes.get('bar:' + b.id) ?? b.currentValue) })),
+    attributeChanges: changes,
+    inventory: sheet.inventory.map(i => update(i, 'inventory')),
+    generalItems: sheet.generalItems.map(i => update(i, 'generalItems')),
+    spells: sheet.spells.map(s => update(s, 'spells')),
+    statuses: [...sheet.statuses.map(s => update(s, 'statuses')), ...applied],
+  };
+}
