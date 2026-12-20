@@ -50,6 +50,7 @@ export interface CharacterEntryFolder {
 }
 
 export interface CharacterAction {
+  previewText?: string;
   resultText?: string;
   category?: 'Attack' | 'Heal' | 'Defense' | 'Control' | 'Utility';
   replenishOnNatural20?: boolean;

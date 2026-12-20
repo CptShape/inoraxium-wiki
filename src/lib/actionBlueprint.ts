@@ -166,7 +166,7 @@ export function readBlueprint(text: string) {
   if (type === 'item' && (raw.school !== undefined || raw.level !== undefined)) throw Error('Only spells have level and school.');
   const actions: CharacterAction[] = list(raw.actions, 'actions').map((value, i) => {
     const field = 'Action #' + (i + 1);
-    const a = object(value, ['name','description','uses','recharge','extraTargetAP','conditions','costs','gains','statuses'], field);
+    const a = object(value, ['name','description','uses','recharge','previewText','extraTargetAP','conditions','costs','gains','statuses'], field);
     const uses = a.uses === undefined ? '' : String(integer(a.uses, field + ' uses'));
     if (a.recharge !== undefined && !uses) throw Error(field + ' needs uses to recharge.');
     const automation: Automation = {
@@ -184,6 +184,7 @@ export function readBlueprint(text: string) {
       }),
     };
     return {
+      ...(a.previewText !== undefined ? { previewText: label(a.previewText, field + ' previewText') } : {}),
       id: freshId(), name: label(a.name, field), description: label(a.description, field + ' description', true),
       usageRemaining: uses, maxUsage: uses, replenishAmount: uses, cost: '',
       replenishTrigger: oneOf<CharacterReplenishTrigger>(a.recharge === undefined ? 'custom' : a.recharge, replenishments, 'recharge'),
@@ -235,7 +236,7 @@ function usesLeft(current: string, max?: string) {
   return current === '' && !max ? Infinity : numberValue(current);
 }
 
-function apType(rule: Rule, choices: Target[]) {
+export function apType(rule: Rule, choices: Target[]) {
   if (rule.kind !== 'bar') return;
   const target = resolve(rule, choices);
   const name = fold(target?.name ?? rule.name).replace(/[. _-]/g, '');

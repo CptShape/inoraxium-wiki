@@ -138,6 +138,11 @@
 .studio-dialog.target-dialog { width:min(370px,92vw); padding:22px; }
 .target-dialog h2 { color:#f6d498; font-size:21px; margin-bottom:10px; }
 .target-dialog .target-counter { display:grid; grid-template-columns:46px 1fr 46px; gap:8px; margin:14px 0; }
+.target-dialog .cast-invoice { display:grid; gap:6px; margin:12px 0 18px; padding:14px; border:1px solid #494335; background:#121311; border-radius:9px; font-size:14px; color:#d5cec2; }
+.cast-invoice strong { color:#abe8c5; font-weight:600; }
+.cast-invoice strong:last-of-type { margin-bottom:6px; }
+.cast-invoice > div { display:flex; justify-content:space-between; gap:8px; }
+.cast-invoice .invoice-total { color:#ffe0a8; border-top:1px dashed #655740; padding-top:10px; margin-top:5px; font-size:16px; font-weight:600; }
 .target-counter input { text-align:center; }
 .target-dialog .desk-tools { justify-content:flex-end; margin-top:20px; }
 .cast-result strong { display:block; font-size:16px; color:#dcffe8; }

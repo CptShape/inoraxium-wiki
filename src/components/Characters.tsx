@@ -1770,10 +1770,11 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
     return context;
   };
 
+  const rollModifier = charStatuses.reduce((sum, status) =>
+    sum + (status.active !== false && Number.isFinite(status.rollModifier) ? status.rollModifier! : 0), 0);
   const executeCharacterMacro = (
     macro: CharacterDiceMacro, context: Record<string, number>, ids: Set<string>, local?: Record<string, number>,
-  ) => evaluateCharacterMacro(macro, context, ids, local, charStatuses.reduce((sum, status) =>
-    sum + (status.active !== false && Number.isFinite(status.rollModifier) ? status.rollModifier! : 0), 0));
+  ) => evaluateCharacterMacro(macro, context, ids, local, rollModifier);
 
   const getCharacterReferenceIds = () => {
     const ids = new Set<string>();
@@ -3577,6 +3578,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
   const cloneActionForImport = (action: Partial<CharacterAction> = {}): CharacterAction => {
     const effects = Array.isArray(action.effects) ? action.effects.map(cloneEffectForImport) : [];
     return {
+      ...(action.previewText ? { previewText: action.previewText } : {}),
       ...(action.resultText ? { resultText: action.resultText } : {}),
       ...(action.automation ? { automation: structuredClone(action.automation) } : {}),
       ...(action.rollResolution ? { rollResolution: structuredClone(action.rollResolution) } : {}),
@@ -7615,7 +7617,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
         finally { pendingCast.current = false; setCastBusy(false); }
       };
       const actionButtons = (entry: Entry, action: CharacterAction, source: Source) => (
-        <ActionButtons inCombat={inCombat} entry={entry} action={action} source={source} choices={choices} editable={isCharacterOwner && !isSheetSyncing}
+        <ActionButtons values={finalContext} modifier={rollModifier} inCombat={inCombat} entry={entry} action={action} source={source} choices={choices} editable={isCharacterOwner && !isSheetSyncing}
           edit={setStudio} cast={(ref, count) => void cast(ref, count)} report={castReport} busy={castBusy}
           resend={() => { if (castReport) void publishCast(castReport); }}/>
       );

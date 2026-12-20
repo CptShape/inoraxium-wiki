@@ -293,11 +293,16 @@ test('Heal chooses targets once, cancels safely, and ignores AP only out of comb
   const dialog = page.getByRole('dialog',{name:'Heal'});
   const confirm = dialog.getByText('Onayla');
   await expect(card).toContainText('Ek hedef başına 1 AP');
+  await expect(card.locator('.action-summary')).toContainText('Hedef başına +%54 HP');
   await cast.click();
   await dialog.getByLabel('Hedef ekle').click();
   await expect(dialog).toContainText('Toplam 3 AP');
+  await expect(dialog).toContainText('2 hedef');
+  await expect(dialog).toContainText('Hedef başına +%54 HP');
+  await expect(dialog).toContainText('3 → 0');
   await dialog.getByLabel('Hedef ekle').click();
   await expect(confirm).toBeDisabled();
+  await expect(dialog).toContainText('1 AP eksik');
   await dialog.getByText('Vazgeç').click();
   await expect(ap).toContainText('3 / 4');
   await cast.click();
@@ -311,6 +316,7 @@ test('Heal chooses targets once, cancels safely, and ignores AP only out of comb
   await cast.click();
   await dialog.getByRole('spinbutton').fill('4');
   await expect(dialog).toContainText('Savaş dışında AP harcanmaz');
+  await expect(dialog).toContainText('Toplam 0 AP');
   await confirm.click();
   await expect(card.locator('.cast-result strong')).toContainText('4 hedef');
   await expect(ap).toContainText('0 / 4');

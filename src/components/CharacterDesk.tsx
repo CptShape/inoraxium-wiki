@@ -6,7 +6,8 @@ import {
 import { CHARACTER_CATEGORIES, type CharacterAction, type CharacterCategory, type CharacterData } from '../types/character';
 import { ALL_FOLDERS, dragCharacter, folderLabel, RosterFolders, type FolderScope } from './RosterFolders';
 import { type RosterChange, type RosterLayout } from '../lib/characterRoster';
-import { castPlan, isAutomation, previewAction, resolve, type Entry, type Sheet, type Source, type Target } from '../lib/actionBlueprint';
+import { actionPreview } from '../lib/actionPreview';
+import { apType, castPlan, isAutomation, previewAction, resolve, type Entry, type Sheet, type Source, type Target } from '../lib/actionBlueprint';
 import './characterDesk.css';
 
 const fold = (s: string) => s.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/ı/g, 'i').trim();
@@ -185,14 +186,20 @@ export interface CastReport {
 
 export const actionKey = ({ source, entryId, actionId }: ActionRef) => JSON.stringify([source, entryId, actionId]);
 
-function TargetDialog({ entry, action, choices, inCombat, cancel, confirm }: {
-  entry: Entry; action: CharacterAction; choices: Target[]; inCombat: boolean;
+function TargetDialog({ effects, entry, action, choices, inCombat, cancel, confirm }: {
+  effects: string[]; entry: Entry; action: CharacterAction; choices: Target[]; inCombat: boolean;
   cancel: () => void; confirm: (count: number) => void;
 }) {
   const [input, setInput] = useState('1');
   const count = Number(input);
   const { reason } = previewAction(entry, action, choices, inCombat, count);
-  const costs = castPlan(action.automation!, choices, inCombat, count).costs;
+  const plan = action.automation!;
+  const valid = Number.isSafeInteger(count) && count >= 1 && count <= 1000000;
+  const costs = castPlan(plan, choices, inCombat, count).costs;
+  const base = plan.costs.find(rule => apType(rule, choices) === 'combat');
+  const bar = base && resolve(base, choices);
+  const ap = costs.find(rule => apType(rule, choices) === 'combat')?.amount ?? 0;
+  const available = bar && Math.min(bar.base, bar.value);
   return <dialog className="studio-dialog target-dialog" aria-label={actionTitle(entry, action)}
     ref={el => { if (el && !el.open) el.showModal(); }} onCancel={cancel}>
     <form onSubmit={event => { event.preventDefault(); if (!reason) confirm(count); }}>
@@ -204,10 +211,21 @@ function TargetDialog({ entry, action, choices, inCombat, cancel, confirm }: {
           onFocus={event => event.target.select()} onChange={event => setInput(event.target.value)}/>
         <button type="button" aria-label="Hedef ekle" onClick={() => setInput(String(count + 1))}>+</button>
       </div>
-      <div aria-live="polite">
-        {!inCombat && <p>Savaş dışında AP harcanmaz.</p>}
-        {!!costs.length && count >= 1 && <p>Toplam {costs.map(c => c.amount + ' ' + (resolve(c, choices)?.name || c.name)).join(' + ')}</p>}
-        {reason && <p className="studio-error">{reason}</p>}
+      <div className="cast-invoice" aria-live="polite">
+        {valid && <>
+          <strong>{count} hedef</strong>
+          {effects.map((text, i) => <strong key={i}>{text}</strong>)}
+          {inCombat && base && <>
+            <div>İlk hedef <b>{base.amount} AP</b></div>
+            {count > 1 && <div>{count - 1} ek hedef × {plan.extraTargetAP} AP <b>{ap - base.amount} AP</b></div>}
+          </>}
+          {!inCombat && <p>Savaş dışında AP harcanmaz.</p>}
+          <div className="invoice-total">Toplam {costs.length ? costs.map(c => c.amount + ' ' + (resolve(c, choices)?.name || c.name)).join(' + ') : '0 AP'}</div>
+          {inCombat && available !== undefined && <div>Combat AP <b>{available} → {available >= ap ? available - ap : (ap - available) + ' AP eksik'}</b></div>}
+          {plan.gains.map((g,i) => <div key={i}>{resolve(g,choices)?.name || g.name}<b>+{g.amount}</b></div>)}
+        </>}
+        {reason && !(valid && available !== undefined && available < ap && reason.startsWith('Needs ')) &&
+          <p className="studio-error">{reason}</p>}
       </div>
       <div className="desk-tools">
         <button type="button" onClick={cancel}>Vazgeç</button>
@@ -217,12 +235,14 @@ function TargetDialog({ entry, action, choices, inCombat, cancel, confirm }: {
   </dialog>;
 }
 
-export function ActionButtons({ inCombat, action, entry, source, choices, editable, edit, cast, report, resend, busy }: {
+export function ActionButtons({ values, modifier, inCombat, action, entry, source, choices, editable, edit, cast, report, resend, busy }: {
+  values: Record<string, number>; modifier: number;
   inCombat: boolean; action: CharacterAction; entry: Entry; source: Source; choices: Target[]; editable: boolean;
   edit: (ref: ActionRef) => void; cast: (ref: ActionRef, count: number) => void;
   report?: CastReport | null; resend: () => void; busy: boolean;
 }) {
   const ref = { source, entryId: entry.id, actionId: action.id };
+  const effects = actionPreview(entry, action, values, modifier);
   const [selecting, setSelecting] = useState(false);
   const plan = isAutomation(action.automation) ? castPlan(action.automation, choices, inCombat) : undefined;
   const { reason } = previewAction(entry, action, choices, inCombat);
@@ -231,9 +251,11 @@ export function ActionButtons({ inCombat, action, entry, source, choices, editab
       {plan ? <>
         {plan.conditions.map((r,i) => <span key={'c'+i}>{resolve(r,choices)?.name || r.name} {r.operator} {r.amount}</span>)}
         {[...plan.costs,...plan.gains].map((r,i) => <span key={'r'+i} className={i < plan.costs.length ? 'spend' : 'gain'}>{i < plan.costs.length ? '−' : '+'}{r.amount} {resolve(r,choices)?.name || r.name}</span>)}
-        {plan.extraTargetAP && <span>Hedef sayısı Cast sırasında seçilir{inCombat && ' · Ek hedef başına ' + plan.extraTargetAP + ' AP'}</span>}
+        {!inCombat && action.automation?.costs.some(c => apType(c, choices)) && <span>0 AP</span>}
+        {plan.extraTargetAP && <span>{inCombat ? 'Ek hedef başına ' + plan.extraTargetAP + ' AP' : 'Çoklu hedef'}</span>}
         {plan.statuses.map((s,i) => <span key={i} className="gain">{s.name} · {s.duration} {s.unit}{s.duration > 1 && ['minute','round','battle'].includes(s.unit) ? 's' : ''}</span>)}
       </> : action.cost && <span>{action.cost}</span>}
+      {effects.map((text,i) => <span className="gain" key={'effect'+i}>{text}</span>)}
       {(action.maxUsage || action.usageRemaining) && <span>{action.usageRemaining || '0'}{action.maxUsage && ' / ' + action.maxUsage} uses</span>}
       {action.automation && reason && <small><LockKeyhole size={13}/> {reason}</small>}
     </div>
@@ -241,7 +263,7 @@ export function ActionButtons({ inCombat, action, entry, source, choices, editab
       <button title="Edit automation" aria-label={'Edit automation for ' + action.name} onClick={() => edit(ref)}><Pencil size={14}/>{!plan && 'Automate'}</button>
       {plan && <button className="hero-btn" disabled={!!reason || busy} onClick={() => plan.extraTargetAP ? setSelecting(true) : cast(ref, 1)}><Sparkles size={14}/>{source === 'spells' ? 'Cast' : 'Use'}</button>}
     </div>}
-    {selecting && editable && plan?.extraTargetAP && <TargetDialog entry={entry} action={action} choices={choices} inCombat={inCombat}
+    {selecting && editable && plan?.extraTargetAP && <TargetDialog effects={effects} entry={entry} action={action} choices={choices} inCombat={inCombat}
       cancel={() => setSelecting(false)} confirm={count => { setSelecting(false); cast(ref, count); }}/>}
     {report?.key === actionKey(ref) && <div className="cast-result" role="status">
       <strong>{report.summary}</strong>
