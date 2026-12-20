@@ -50,6 +50,7 @@ export interface CharacterEntryFolder {
 }
 
 export interface CharacterAction {
+  resultText?: string;
   category?: 'Attack' | 'Heal' | 'Defense' | 'Control' | 'Utility';
   replenishOnNatural20?: boolean;
   rollResolution?: {
@@ -320,6 +321,7 @@ export const CHARACTER_CATEGORIES = { player: 'Player Characters', npc: 'NPC', m
 export type CharacterCategory = keyof typeof CHARACTER_CATEGORIES;
 
 export interface CharacterData {
+  inCombat?: boolean;
   updatedAt?: number;
   sprites?: import('./sprites').CharacterSprites;
   id: string;

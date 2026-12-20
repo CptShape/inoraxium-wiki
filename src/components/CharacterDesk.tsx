@@ -6,7 +6,7 @@ import {
 import { CHARACTER_CATEGORIES, type CharacterAction, type CharacterCategory, type CharacterData } from '../types/character';
 import { ALL_FOLDERS, dragCharacter, folderLabel, RosterFolders, type FolderScope } from './RosterFolders';
 import { type RosterChange, type RosterLayout } from '../lib/characterRoster';
-import { isAutomation, previewAction, resolve, type Entry, type Sheet, type Source, type Target } from '../lib/actionBlueprint';
+import { castPlan, isAutomation, previewAction, resolve, type Entry, type Sheet, type Source, type Target } from '../lib/actionBlueprint';
 import './characterDesk.css';
 
 const fold = (s: string) => s.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/ı/g, 'i').trim();
@@ -177,6 +177,7 @@ export interface CastReport {
   id: string;
   key: string;
   title: string;
+  summary: string;
   instructions: string;
   details: string[];
   discord: string;
@@ -184,19 +185,53 @@ export interface CastReport {
 
 export const actionKey = ({ source, entryId, actionId }: ActionRef) => JSON.stringify([source, entryId, actionId]);
 
-export function ActionButtons({ action, entry, source, choices, editable, edit, cast, report, resend, busy }: {
-  action: CharacterAction; entry: Entry; source: Source; choices: Target[]; editable: boolean;
-  edit: (ref: ActionRef) => void; cast: (ref: ActionRef) => void;
+function TargetDialog({ entry, action, choices, inCombat, cancel, confirm }: {
+  entry: Entry; action: CharacterAction; choices: Target[]; inCombat: boolean;
+  cancel: () => void; confirm: (count: number) => void;
+}) {
+  const [input, setInput] = useState('1');
+  const count = Number(input);
+  const { reason } = previewAction(entry, action, choices, inCombat, count);
+  const costs = castPlan(action.automation!, choices, inCombat, count).costs;
+  return <dialog className="studio-dialog target-dialog" aria-label={actionTitle(entry, action)}
+    ref={el => { if (el && !el.open) el.showModal(); }} onCancel={cancel}>
+    <form onSubmit={event => { event.preventDefault(); if (!reason) confirm(count); }}>
+      <h2>{actionTitle(entry, action)}</h2>
+      <label htmlFor="cast-count">Kaç hedef seçiyorsun?</label>
+      <div className="target-counter">
+        <button type="button" aria-label="Hedef azalt" disabled={count <= 1} onClick={() => setInput(String(count - 1))}>−</button>
+        <input id="cast-count" autoFocus required type="number" min="1" step="1" value={input}
+          onFocus={event => event.target.select()} onChange={event => setInput(event.target.value)}/>
+        <button type="button" aria-label="Hedef ekle" onClick={() => setInput(String(count + 1))}>+</button>
+      </div>
+      <div aria-live="polite">
+        {!inCombat && <p>Savaş dışında AP harcanmaz.</p>}
+        {!!costs.length && count >= 1 && <p>Toplam {costs.map(c => c.amount + ' ' + (resolve(c, choices)?.name || c.name)).join(' + ')}</p>}
+        {reason && <p className="studio-error">{reason}</p>}
+      </div>
+      <div className="desk-tools">
+        <button type="button" onClick={cancel}>Vazgeç</button>
+        <button className="hero-btn" disabled={!!reason} type="submit">Onayla</button>
+      </div>
+    </form>
+  </dialog>;
+}
+
+export function ActionButtons({ inCombat, action, entry, source, choices, editable, edit, cast, report, resend, busy }: {
+  inCombat: boolean; action: CharacterAction; entry: Entry; source: Source; choices: Target[]; editable: boolean;
+  edit: (ref: ActionRef) => void; cast: (ref: ActionRef, count: number) => void;
   report?: CastReport | null; resend: () => void; busy: boolean;
 }) {
   const ref = { source, entryId: entry.id, actionId: action.id };
-  const plan = isAutomation(action.automation) ? action.automation : undefined;
-  const { reason } = previewAction(entry, action, choices);
+  const [selecting, setSelecting] = useState(false);
+  const plan = isAutomation(action.automation) ? castPlan(action.automation, choices, inCombat) : undefined;
+  const { reason } = previewAction(entry, action, choices, inCombat);
   return <div className="action-controls">
     <div className="action-summary">
       {plan ? <>
         {plan.conditions.map((r,i) => <span key={'c'+i}>{resolve(r,choices)?.name || r.name} {r.operator} {r.amount}</span>)}
         {[...plan.costs,...plan.gains].map((r,i) => <span key={'r'+i} className={i < plan.costs.length ? 'spend' : 'gain'}>{i < plan.costs.length ? '−' : '+'}{r.amount} {resolve(r,choices)?.name || r.name}</span>)}
+        {plan.extraTargetAP && <span>Hedef sayısı Cast sırasında seçilir{inCombat && ' · Ek hedef başına ' + plan.extraTargetAP + ' AP'}</span>}
         {plan.statuses.map((s,i) => <span key={i} className="gain">{s.name} · {s.duration} {s.unit}{s.duration > 1 && ['minute','round','battle'].includes(s.unit) ? 's' : ''}</span>)}
       </> : action.cost && <span>{action.cost}</span>}
       {(action.maxUsage || action.usageRemaining) && <span>{action.usageRemaining || '0'}{action.maxUsage && ' / ' + action.maxUsage} uses</span>}
@@ -204,12 +239,15 @@ export function ActionButtons({ action, entry, source, choices, editable, edit, 
     </div>
     {editable && <div className="desk-tools">
       <button title="Edit automation" aria-label={'Edit automation for ' + action.name} onClick={() => edit(ref)}><Pencil size={14}/>{!plan && 'Automate'}</button>
-      {plan && <button className="hero-btn" disabled={!!reason || busy} onClick={() => cast(ref)}><Sparkles size={14}/>{source === 'spells' ? 'Cast' : 'Use'}</button>}
+      {plan && <button className="hero-btn" disabled={!!reason || busy} onClick={() => plan.extraTargetAP ? setSelecting(true) : cast(ref, 1)}><Sparkles size={14}/>{source === 'spells' ? 'Cast' : 'Use'}</button>}
     </div>}
+    {selecting && editable && plan?.extraTargetAP && <TargetDialog entry={entry} action={action} choices={choices} inCombat={inCombat}
+      cancel={() => setSelecting(false)} confirm={count => { setSelecting(false); cast(ref, count); }}/>}
     {report?.key === actionKey(ref) && <div className="cast-result" role="status">
-      <strong>{report.title}</strong>
-      {report.details.length > 0 && <ul>{report.details.map((line,index) => <li key={index}>{line}</li>)}</ul>}
+      <strong>{report.summary}</strong>
       {report.instructions && <p>{report.instructions}</p>}
+      {report.details.length > 0 && <details><summary>Hesap ve kaynaklar</summary>
+        <ul>{report.details.map((line,index) => <li key={index}>{line}</li>)}</ul></details>}
       <small>{report.discord}</small>
       {!report.discord && <button onClick={resend}>Send to Discord</button>}
       {report.discord.startsWith('Discord:') && <button onClick={resend}>Retry Discord</button>}
@@ -217,8 +255,9 @@ export function ActionButtons({ action, entry, source, choices, editable, edit, 
   </div>;
 }
 
-export function PlayDesk({ sheet, choices, renderAction, openImport, openTab, roll, visible, latest }: {
+export function PlayDesk({ reportKey, sheet, choices, renderAction, openImport, openTab, roll, visible, latest }: {
   latest: string;
+  reportKey?: string;
   sheet: Sheet; choices: Target[]; renderAction: (entry: Entry, action: CharacterAction, source: Source) => React.ReactNode;
   openImport?: () => void; openTab: (source: Source | 'attributes') => void;
   roll: (entry: Entry, action: CharacterAction, source: Source, macroIndex: number) => void;
@@ -231,7 +270,8 @@ export function PlayDesk({ sheet, choices, renderAction, openImport, openTab, ro
     (entry.actions || []).map(action => ({ source, entry, action }))));
   if (latest) entries.sort((a,b) => Number(b.entry.id === latest) - Number(a.entry.id === latest));
   const shown = entries.filter(({ source, entry, action }) =>
-    (filter === 'All' || (filter === 'Ready' ? !previewAction(entry,action,choices).reason : sourceLabels[source] === filter))
+    (filter === 'All' || (filter === 'Ready'
+      ? reportKey === actionKey({source,entryId:entry.id,actionId:action.id}) || !previewAction(entry,action,choices,sheet.inCombat).reason : sourceLabels[source] === filter))
     && (kind === 'All' || actionKind(entry,action) === kind)
     && fold([entry.name,action.name,action.description,entry.description].join(' ')).includes(fold(search)));
   return <div className="play-desk">
@@ -265,6 +305,8 @@ export function PlayDesk({ sheet, choices, renderAction, openImport, openTab, ro
           {!action.automation && (action.macros || []).map((macro,i) => <button key={macro.id} onClick={() => roll(entry,action,source,i)}><Dices size={15}/>{macro.name || macro.formula}</button>)}
         </div>
         {(action.description || entry.description) && <p>{action.description || entry.description}</p>}
+        {action.description && entry.description && !action.description.includes(entry.description) &&
+          <details className="action-background"><summary>Detaylar</summary><p>{entry.description}</p></details>}
         {renderAction(entry,action,source)}
       </article>)}
       {!shown.length && <div className="desk-empty"><BookOpen/><h3>{entries.length ? 'No matching actions' : 'No actions yet'}</h3>

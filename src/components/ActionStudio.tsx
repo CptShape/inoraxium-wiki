@@ -62,6 +62,10 @@ function PlanFields({ plan, choices, change }: { plan: Automation; choices: Targ
   return <>
     {(['conditions','costs','gains'] as const).map(group => <RuleList key={group} group={group} choices={choices} list={plan[group]}
       change={list => change({ ...plan, [group]: list })}/>)}
+    <label className="studio-line">Combat AP per extra target
+      <input type="number" min="1" step="1" placeholder="Single target" value={plan.extraTargetAP ?? ''}
+        onChange={event => change({ ...plan, extraTargetAP: event.target.value ? event.target.valueAsNumber : undefined })}/>
+    </label>
     <section className="rule-list">
       <div className="studio-line"><strong>Apply to self</strong>
         <button onClick={() => change({ ...plan, statuses: [...statuses, { name: '', description: '', duration: 1, unit: 'round', modifiers: [] }] })}><Plus size={15}/> Status</button>

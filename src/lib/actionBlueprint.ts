@@ -23,6 +23,7 @@ export interface AppliedStatus {
   modifiers: Rule[];
 }
 export interface Automation {
+  extraTargetAP?: number;
   conditions: Rule[];
   costs: Rule[];
   gains: Rule[];
@@ -37,6 +38,7 @@ export type Book = {
 export type Source = keyof Book;
 export type Entry = Book[Source][number];
 export interface Sheet extends Book {
+  inCombat?: boolean;
   bars: CharacterBar[];
   attributes: CustomAttribute[];
   values: Record<string, number>;
@@ -103,7 +105,8 @@ export function isAutomation(value: unknown): value is Automation {
     kinds.includes(r.kind) && typeof r.name === 'string' && typeof r.amount === 'number'
     && (r.operator === undefined || operators.includes(r.operator))
     && (r.targetId === undefined || typeof r.targetId === 'string'));
-  return validRules(plan.conditions) && validRules(plan.costs) && validRules(plan.gains)
+  return (plan.extraTargetAP === undefined || (Number.isSafeInteger(plan.extraTargetAP) && plan.extraTargetAP > 0 && plan.extraTargetAP <= 1000000))
+    && validRules(plan.conditions) && validRules(plan.costs) && validRules(plan.gains)
     && Array.isArray(plan.statuses) && plan.statuses.every(s => s && typeof s.name === 'string'
       && typeof s.description === 'string' && typeof s.duration === 'number' && durations.includes(s.unit)
       && validRules(s.modifiers));
@@ -163,10 +166,11 @@ export function readBlueprint(text: string) {
   if (type === 'item' && (raw.school !== undefined || raw.level !== undefined)) throw Error('Only spells have level and school.');
   const actions: CharacterAction[] = list(raw.actions, 'actions').map((value, i) => {
     const field = 'Action #' + (i + 1);
-    const a = object(value, ['name','description','uses','recharge','conditions','costs','gains','statuses'], field);
+    const a = object(value, ['name','description','uses','recharge','extraTargetAP','conditions','costs','gains','statuses'], field);
     const uses = a.uses === undefined ? '' : String(integer(a.uses, field + ' uses'));
     if (a.recharge !== undefined && !uses) throw Error(field + ' needs uses to recharge.');
     const automation: Automation = {
+      ...(a.extraTargetAP !== undefined ? { extraTargetAP: integer(a.extraTargetAP, field + ' extraTargetAP') } : {}),
       conditions: parseRules(a.conditions, 'conditions'),
       costs: parseRules(a.costs, 'costs'),
       gains: parseRules(a.gains, 'gains'),
@@ -197,6 +201,8 @@ export type Blueprint = ReturnType<typeof readBlueprint>;
 
 export function validatePlan(plan: Automation, choices: Target[], limited = false, resolvesAction = false) {
   if (!isAutomation(plan)) return 'Invalid automation. Open the editor to repair it.';
+  if (plan.extraTargetAP && plan.costs.filter(r => apType(r, choices) === 'combat').length !== 1)
+    return 'Choose one Combat AP cost for additional targets.';
   if (!limited && !resolvesAction && !plan.costs.length && !plan.gains.length && !plan.statuses.length)
     return 'Add a cost, gain, status or limited use before enabling automation.';
   for (const rule of rules(plan)) {
@@ -229,14 +235,36 @@ function usesLeft(current: string, max?: string) {
   return current === '' && !max ? Infinity : numberValue(current);
 }
 
-export function previewAction(entry: Entry, action: CharacterAction, choices: Target[]) {
+function apType(rule: Rule, choices: Target[]) {
+  if (rule.kind !== 'bar') return;
+  const target = resolve(rule, choices);
+  const name = fold(target?.name ?? rule.name).replace(/[. _-]/g, '');
+  if (target?.id === 'bar_cap' || /^(combatap|cap|ap|combatactionpoints?)$/.test(name)) return 'combat';
+  if (target?.id === 'bar_map' || target?.id === 'bar_rap' || /^(movement|reaction)(ap|actionpoints?)$/.test(name)) return 'other';
+}
+
+// Keep the saved plan intact. Cards, confirmation, payment and reports all use the same costs.
+export function castPlan(plan: Automation, choices: Target[], inCombat: boolean, count = 1): Automation {
+  const required = (r: Rule) => inCombat || !apType(r, choices);
+  return {
+    ...plan,
+    conditions: plan.conditions.filter(required),
+    costs: plan.costs.filter(required).map(r => plan.extraTargetAP && apType(r, choices) === 'combat'
+      ? { ...r, amount: r.amount + (count - 1) * plan.extraTargetAP } : r),
+  };
+}
+
+export function previewAction(entry: Entry, action: CharacterAction, choices: Target[], inCombat = true, count = 1) {
   const changes = new Map<string, number>();
   const blocked = (reason: string) => ({ reason, changes: new Map<string, number>() });
-  const plan = action.automation;
-  if (!plan) return blocked('Manual action');
-  const problem = validatePlan(plan, choices, !!(action.maxUsage || action.usageRemaining),
+  const saved = action.automation;
+  if (!saved) return blocked('Manual action');
+  const problem = validatePlan(saved, choices, !!(action.maxUsage || action.usageRemaining),
     !!action.rollResolution || !!action.effects?.some(e => e.effectType === 'status' && e.statusEntry && e.active !== false));
   if (problem) return blocked(problem);
+  if (!Number.isSafeInteger(count) || count < 1 || count > 1000000 || (count !== 1 && !saved.extraTargetAP))
+    return blocked('Geçerli bir hedef sayısı gir.');
+  const plan = castPlan(saved, choices, inCombat, count);
   if ('active' in entry && entry.active === false) return blocked('Status is inactive');
   if ('quantity' in entry && !(entry.quantity > 0)) return blocked('Item out of stock');
   if (!(usesLeft(action.usageRemaining, action.maxUsage) >= 1)) return blocked('No action uses left');
@@ -262,12 +290,12 @@ export function previewAction(entry: Entry, action: CharacterAction, choices: Ta
   return { reason: '', changes };
 }
 
-export function executeAction(sheet: Sheet, source: Source, entryId: string, actionId: string) {
+export function executeAction(sheet: Sheet, source: Source, entryId: string, actionId: string, count = 1) {
   const entry = sheet[source].find(e => e.id === entryId);
   const action = entry?.actions?.find(a => a.id === actionId);
   if (!entry || !action?.automation) throw Error('Action is unavailable.');
   const choices = targets(sheet);
-  const { reason, changes } = previewAction(entry, action, choices);
+  const { reason, changes } = previewAction(entry, action, choices, sheet.inCombat, count);
   if (reason) throw Error(reason);
   const spendUse = (value: string) => value ? String(Number(value) - 1) : value;
   function update<T extends Entry>(item: T, collection: Source): T {
@@ -288,6 +316,7 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
   }));
   return {
     bars: sheet.bars.map(b => ({ ...b, currentValue: String(changes.get('bar:' + b.id) ?? b.currentValue) })),
+    paidCosts: castPlan(action.automation, choices, sheet.inCombat ?? true, count).costs,
     attributeChanges: changes,
     inventory: sheet.inventory.map(i => update(i, 'inventory')),
     generalItems: sheet.generalItems.map(i => update(i, 'generalItems')),

@@ -19,7 +19,7 @@ test.beforeEach(async ({page}) => {
     const races = ['wood-elf.png','dark-dwarf.png','high-elf.png','goliath.jpg','kobold.jpg','dark-elf.png','gnome.jpg','iron-dwarf.png'];
     localStorage.setItem('battleTrackerLocalCharacters', JSON.stringify(people.map((name,i) => ({
       id:String(i), name, race: races[i].split('.')[0].replace('-', ' '), className:i%2 ? 'Vanguard' : 'Arcanist',
-      userId:'guest', sendToSpreadsheet:false, portraitUrl:'/inoraxium-wiki/resources/character-portraits/' + races[i],
+      userId:'guest', inCombat:true, sendToSpreadsheet:false, portraitUrl:'/inoraxium-wiki/resources/character-portraits/' + races[i],
       bars:[{id:'ap',name:'AP',currentValue:'3',maxValue:'4'}, {id:'tox',name:'Toxicity',currentValue:'0',maxValue:'4'}],
       mainAttributes:[{id:'per',name:'Perception',value:'10',favorite:true}],
       generalItems:[{id:'vial',name:'Vial',quantity:2,macros:[]}],
@@ -198,7 +198,7 @@ test('a roll resolves one branch and repeated curses accumulate on one persisten
   await page.getByRole('button',{name:'Load Character Sheet'}).click();
   const cast = page.locator('.play-action').getByRole('button',{name:'Cast',exact:true});
   await cast.click();
-  await expect(page.locator('.action-notice')).toContainText('Failure branch');
+  await expect(page.locator('.cast-result')).toContainText('Failure branch');
   await expect(page.locator('.desk-condition')).toContainText('-1 to dice rolls');
   await cast.click();
   await expect(page.locator('.desk-condition')).toHaveCount(1);
@@ -253,6 +253,7 @@ test('a combat natural 20 restores a depleted Countermelody without counting a n
     const character = data[0], action = character.spells[0].actions[0];
     action.automation = { conditions:[], costs:[{kind:'bar',name:'AP',targetId:'ap',amount:1}], gains:[], statuses:[] };
     action.macros = [{id:'test-roll',name:'Attack',formula:'1d20'}];
+    character.inCombat = false;
     character.statuses = [{ id:'violin-status', name:'Violin', active:true, effects:[], duration:'-', description:'',
       actions:[{ id:'counter', name:'Countermelody', description:'', cost:'', usageRemaining:'0', maxUsage:'1',
         replenishOnNatural20:true, automation:{conditions:[],costs:[],gains:[],statuses:[]} }] }];
@@ -265,10 +266,57 @@ test('a combat natural 20 restores a depleted Countermelody without counting a n
   const counter = page.locator('.play-action').filter({hasText:'Countermelody'});
   await cast.click();
   await expect(counter).toContainText('0 / 1 uses');
-  await page.getByText('Time & rests', {exact:true}).click();
-  await page.getByRole('button',{name:'Enable combat rolls'}).click();
-  await page.getByText('Time & rests', {exact:true}).click();
+  await page.getByRole('button',{name:'Savaş dışı · AP yok'}).click();
   await cast.click();
   await expect(counter).toContainText('1 / 1 uses');
   await expect(page.locator('.cast-result')).toContainText('Natural 20');
+});
+
+test('Heal chooses targets once, cancels safely, and ignores AP only out of combat', async ({ page }) => {
+  await page.evaluate(() => {
+    const data = JSON.parse(localStorage.getItem('battleTrackerLocalCharacters')!);
+    const spell = data[0].spells[0];
+    spell.name = 'Heal';
+    spell.description = 'Her hedef maksimum HP üzerinden iyileşir.';
+    Object.assign(spell.actions[0], {
+      name:'Cast', category:'Heal', description:'Hedef sayısını seç.',
+      automation:{ extraTargetAP:1, conditions:[], costs:[{kind:'bar', name:'AP', targetId:'ap', amount:2}], gains:[], statuses:[] },
+      macros:[{id:'heal',name:'Healing',formula:'30 + 2 * 12',resultFormat:'percent'}],
+    });
+    localStorage.setItem('battleTrackerLocalCharacters', JSON.stringify(data));
+  });
+  await page.reload();
+  await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  const card = page.locator('.play-action');
+  const cast = card.getByRole('button',{name:'Cast', exact:true});
+  const ap = page.locator('.desk-meter').first();
+  const dialog = page.getByRole('dialog',{name:'Heal'});
+  const confirm = dialog.getByText('Onayla');
+  await expect(card).toContainText('Ek hedef başına 1 AP');
+  await cast.click();
+  await dialog.getByLabel('Hedef ekle').click();
+  await expect(dialog).toContainText('Toplam 3 AP');
+  await dialog.getByLabel('Hedef ekle').click();
+  await expect(confirm).toBeDisabled();
+  await dialog.getByText('Vazgeç').click();
+  await expect(ap).toContainText('3 / 4');
+  await cast.click();
+  await dialog.getByLabel('Hedef ekle').click();
+  await confirm.click();
+  await expect(ap).toContainText('0 / 4');
+  await expect(card.locator('.cast-result strong')).toHaveText('2 hedefin her biri maksimum HP’sinin %54 kadarını geri kazanır.');
+  await expect(cast).toBeDisabled();
+  await page.locator('.combat-mode').click();
+  await page.setViewportSize({width:390,height:844});
+  await cast.click();
+  await dialog.getByRole('spinbutton').fill('4');
+  await expect(dialog).toContainText('Savaş dışında AP harcanmaz');
+  await confirm.click();
+  await expect(card.locator('.cast-result strong')).toContainText('4 hedef');
+  await expect(ap).toContainText('0 / 4');
+  await page.getByRole('button',{name:'Save',exact:true}).click();
+  await page.reload();
+  await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  await expect(page.locator('.combat-mode')).toHaveAttribute('aria-pressed','false');
+  await expect(cast).toBeEnabled();
 });
