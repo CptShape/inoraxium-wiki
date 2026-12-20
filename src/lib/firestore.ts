@@ -1,3 +1,4 @@
+import { applySheetEdit, type SheetEdit } from './sheetEdit';
 import {
   CampaignData,
   CampaignMember,
@@ -744,7 +745,7 @@ export async function getFirestore() {
 
   try {
     const { initializeApp, getApps, getApp } = await import('firebase/app');
-    const { getFirestore: fbGetFirestore, collection, doc, setDoc, updateDoc, getDocs, getDoc, deleteDoc, query, where, arrayUnion, or, onSnapshot, runTransaction, writeBatch } = await import('firebase/firestore');
+    const { getFirestore: fbGetFirestore, collection, doc, setDoc, updateDoc, getDocs, getDoc, deleteDoc, query, where, arrayUnion, or, onSnapshot, deleteField, runTransaction, writeBatch } = await import('firebase/firestore');
 
     const app = getApps().length > 0 ? getApp() : initializeApp({
       apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -771,6 +772,7 @@ export async function getFirestore() {
       arrayUnion,
       or,
       onSnapshot,
+      deleteField,
       runTransaction,
       writeBatch,
     };
@@ -859,6 +861,7 @@ export const subscribeCharacterById = (
   userId: string | null,
   onChange: (character: CharacterData | null) => void,
   onError: (error: unknown) => void,
+  admin = false,
 ): (() => void) => {
   let unsubscribe = () => {};
   let disposed = false;
@@ -869,6 +872,7 @@ export const subscribeCharacterById = (
         loadCharacterById(characterId, userId).then(onChange).catch(onError);
         return;
       }
+      if (disposed) return;
       unsubscribe = fs.onSnapshot(
         fs.doc(fs.db, 'characters', characterId),
         (snapshot: any) => {
@@ -878,7 +882,7 @@ export const subscribeCharacterById = (
             return;
           }
           const data = { id: snapshot.id, ...snapshot.data() } as CharacterData;
-          const canRead = data.userId === userId
+          const canRead = admin || data.userId === userId
             || data.visibility === 'public'
             || !data.userId
             || data.userId === 'guest'
@@ -1760,3 +1764,34 @@ export const addEntryToPartyInventory = async (
     return { ...current, [field]: [...current[field] || [], copy], updatedAt };
   });
 };
+
+/** Only patch draft fields. Never create a missing character or write access metadata. */
+export async function commitSheetEdit(character: CharacterData, uid: string | null, edit: SheetEdit) {
+  const local = getLocalCharacters();
+  const index = local.findIndex(c=>c.id===character.id);
+  const offline = !uid || uid==='guest' || !character.userId || character.userId==='guest';
+  let result: CharacterData;
+  if (offline) {
+    result = applySheetEdit(local[index] ?? character,edit);
+  } else {
+    const fs = await getFirestore();
+    if (!fs) throw Error('Firestore bağlantısı kurulamadı.');
+    const ref = fs.doc(fs.db,'characters',character.id);
+    result = await fs.runTransaction(fs.db, async (tx:any)=>{
+      const snapshot = await tx.get(ref);
+      if (!snapshot.exists()) throw Error('Karakter bulunamadı.');
+      const current = snapshot.data() as CharacterData;
+      const merged = applySheetEdit(current,edit);
+      const patch = Object.fromEntries((Object.keys(edit.after) as (keyof CharacterData)[])
+        .map(key=>[key,merged[key] === undefined ? fs.deleteField() : stripUndefinedDeep(merged[key])]));
+      tx.update(ref,patch);
+      return {...merged,id:character.id};
+    });
+  }
+  const cache = getLocalCharacters();
+  const pos = cache.findIndex(c=>c.id===character.id);
+  if (pos >= 0) cache[pos] = result;
+  else if (offline) cache.push(result);
+  setLocalCharacters(cache);
+  return result;
+}

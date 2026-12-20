@@ -254,7 +254,7 @@ test("character selection persists and Homebrew gallery includes global tag matc
   await expect(page.locator(".gallery-character-previews img")).toHaveCount(3);
   await page.getByLabel("Link character tag daria", { exact: true }).check();
   await expect(page.locator(".gallery-character-previews img")).toHaveCount(4);
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.locator(".sheet-live")).toHaveText("Yerel kayıt");
   expect(
     await page.evaluate(
       () =>
@@ -302,7 +302,7 @@ test("character selection persists and Homebrew gallery includes global tag matc
     page.getByLabel("Link character tag daria", { exact: true }),
   ).toBeChecked();
   await page.getByRole("button", { name: "Clear selected tags (2)" }).click();
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.locator(".sheet-live")).toHaveText("Yerel kayıt");
   await page.goto("#homebrew-gallery/gallery-character");
   await expect(
     page.getByRole("button", { name: /Old local portrait/ }),
@@ -712,7 +712,7 @@ test("linked global images use the original Main, Splash Art and Token selection
   await expect(
     page.locator('img[src="https://i.imgur.com/one.png"]'),
   ).toHaveCount(1);
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.locator(".sheet-live")).toHaveText("Yerel kayıt");
   const stored = await page.evaluate(() => ({
     character: JSON.parse(
       localStorage.getItem("battleTrackerLocalCharacters")!,

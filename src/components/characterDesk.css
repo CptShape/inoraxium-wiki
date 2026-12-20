@@ -303,3 +303,17 @@
   .play-desk>section>.action-kind-picker { grid-column:auto; margin:0; font-size:0; gap:0; }
   .play-desk>section :is(.action-kind-picker select,select.sheet-section-picker) { width:100%; min-width:0; padding:6px 2px; font-size:13px; }
 }
+.resistance-list { grid-column:1/-1; margin-top:18px; border-top:1px solid var(--edge); padding-top:14px; }
+.resistance-list h3 { margin-bottom:8px; }
+.play-desk .resistance-list button { width:100%; display:flex; justify-content:space-between; align-items:center; text-align:left; gap:8px; border:0; background:transparent; padding:8px 4px; font-size:13px; }
+.play-desk .resistance-list button:hover,.play-desk .resistance-list button[aria-expanded=true] { background:#382e20; }
+.resistance-list span { overflow-wrap:anywhere; }
+.resistance-list label { display:grid; gap:6px; font-size:13px; padding:10px; background:#151412; border-radius:6px; }
+.resistance-list input { min-width:0; width:100%; }
+.resistance-list output { color:#ffda9e; overflow-wrap:anywhere; }
+.spell-heading { border-bottom:1px solid var(--edge); padding-bottom:12px; margin-bottom:12px; }
+.spell-heading small { color:var(--gold); }
+.sheet-live { font-size:12px; color:#b4dec7; padding:5px; }
+.sheet-live[data-sync="Kaydedilemedi"],.sheet-live[data-sync="Bağlantı kesildi"],.sheet-live[data-sync="Kayıt erişilemiyor"] { color:#ffad99; }
+.sheet-live button { margin-left:6px; }
+.sheet-mast .sheet-utility-actions:has(.sheet-live) { grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto; }

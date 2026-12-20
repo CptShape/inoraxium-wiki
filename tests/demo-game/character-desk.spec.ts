@@ -72,8 +72,10 @@ test('live roster, binding, atomic cast, persistence and status expiry', async (
   await page.getByText('Import spell',{exact:true}).click();
   await expect(page.getByLabel('Search actions')).toHaveValue('');
   await expect(page.locator('.play-action').first()).toContainText('Mutagen Surge');
-  const prime = page.locator('.play-action').filter({hasText:'Prime'}).first();
-  const use = page.locator('.play-action').filter({hasText:'Metabolize'}).last();
+  const spell = page.locator('.play-action').filter({hasText:'Mutagen Surge'});
+  await expect(spell).toHaveCount(1);
+  const prime = spell.getByRole('group',{name:'Mutagen Surge · Prime'});
+  const use = spell.getByRole('group',{name:'Mutagen Surge · Metabolize'});
   await expect(use.getByText('Cast')).toBeDisabled();
   await prime.getByText('Cast').click();
   await expect(prime.getByText('Cast')).toBeDisabled();
@@ -83,7 +85,7 @@ test('live roster, binding, atomic cast, persistence and status expiry', async (
   await page.setViewportSize({width:1440,height:960});
   await page.locator('.characters-page').evaluate(el => { el.scrollTop = 0; });
   await capture('play');
-  await page.getByRole('button',{name:'Save',exact:true}).click();
+  await expect(page.locator('.sheet-live')).toHaveText(/Yerel kayıt|Güncel|Savaşta kayıtlı/);
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('battleTrackerLocalCharacters')!)[0].generalItems[0].quantity)).toBe(1);
   await page.reload();
   await page.getByRole('button',{name:'Load Character Sheet'}).click();
@@ -113,7 +115,7 @@ test('self-consuming item survives reload, combined costs and bad input never pa
   await page.getByText('Import item',{exact:true}).click();
   await page.locator('.play-action').filter({hasText:'Drink'}).getByText('Use',{exact:true}).click();
   await expect(page.locator('.desk-meter').first()).toContainText('4 / 4');
-  await page.getByRole('button',{name:'Save',exact:true}).click();
+  await expect(page.locator('.sheet-live')).toHaveText(/Yerel kayıt|Güncel|Savaşta kayıtlı/);
   await page.reload();
   await page.getByRole('button',{name:'Load Character Sheet'}).click();
   await expect(page.locator('.play-action').filter({hasText:'Drink'})).toContainText('would exceed');
@@ -150,7 +152,7 @@ test('native transfer remaps self to the new stack and never charges the origina
   await page.getByRole('button',{name:'Character',exact:true}).click();
   const tonics = page.locator('.play-action').filter({hasText:'Drink'});
   await tonics.last().getByText('Use',{exact:true}).click();
-  await page.getByRole('button',{name:'Save',exact:true}).click();
+  await expect(page.locator('.sheet-live')).toHaveText(/Yerel kayıt|Güncel|Savaşta kayıtlı/);
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('battleTrackerLocalCharacters')!)[0]
     .generalItems.slice(1).map((item: {quantity:number}) => item.quantity))).toEqual([2,1]);
 });
@@ -204,7 +206,7 @@ test('a roll resolves one branch and repeated curses accumulate on one persisten
   await expect(page.locator('.desk-condition')).toHaveCount(1);
   await expect(page.locator('.desk-condition')).toContainText('-2 to dice rolls');
   await expect(page.locator('.desk-meter').first()).toContainText('2 / 4');
-  await page.getByRole('button',{name:'Save',exact:true}).click();
+  await expect(page.locator('.sheet-live')).toHaveText(/Yerel kayıt|Güncel|Savaşta kayıtlı/);
   await page.reload();
   await page.getByRole('button',{name:'Load Character Sheet'}).click();
   await expect(page.locator('.desk-condition')).toContainText('-2 to dice rolls');
@@ -320,7 +322,7 @@ test('Heal chooses targets once, cancels safely, and ignores AP only out of comb
   await confirm.click();
   await expect(card.locator('.cast-result strong')).toContainText('4 hedef');
   await expect(ap).toContainText('0 / 4');
-  await page.getByRole('button',{name:'Save',exact:true}).click();
+  await expect(page.locator('.sheet-live')).toHaveText(/Yerel kayıt|Güncel|Savaşta kayıtlı/);
   await page.reload();
   await page.getByRole('button',{name:'Load Character Sheet'}).click();
   await expect(page.locator('.combat-mode')).toHaveAttribute('aria-pressed','false');
@@ -416,7 +418,7 @@ test('start choices, kill credits, and rerolls replace curses without repaying',
   await expect(page.locator('.desk-meter').first()).toContainText('2 / 4');
   await expect(page.locator('.action-summary')).toContainText('1 / 2 uses');
   await expect(page.locator('.roll-counters')).toContainText('0 savaşa özel · 1 genel');
-  await page.getByRole('button',{name:'Save',exact:true}).click();
+  await expect(page.locator('.sheet-live')).toHaveText(/Yerel kayıt|Güncel|Savaşta kayıtlı/);
   await page.reload();
   await page.getByRole('button',{name:'Load Character Sheet'}).click();
   await expect(page.locator('.roll-counters')).toContainText('Kill 1');
@@ -440,4 +442,35 @@ test('quick roll can be repeated using a general reroll',async ({page})=>{
   await popup.locator('.reroll-btn').click();
   await expect(popup.locator('strong')).toContainText('Quick Roll · 20');
   await expect(popup.locator('.reroll-btn')).toBeDisabled();
+});
+
+test('resistance list handles immunity, damage, weakness and preserves ten on reload',async({page})=>{
+  await page.evaluate(()=>{
+    const data=JSON.parse(localStorage.getItem('battleTrackerLocalCharacters')!);
+    data[0].resistances=[
+      {id:'cold',name:'Cold',value:'-25'},{id:'acid',name:'Acid',value:'10'},
+      {id:'heat',name:'Heat',value:'50'},{id:'mind',name:'Mind',value:' IMMuNiTy '},
+      {id:'toxin',name:'Toxin',value:'-40'}
+    ];
+    data[0].inventory=[{id:'ring',name:'Ring',quantity:1,equipped:true,actions:[],macros:[],
+      effects:[{targetId:'toxin',effectType:'attribute',value:'immune'}]}];
+    localStorage.setItem('battleTrackerLocalCharacters',JSON.stringify(data));
+  });
+  await page.reload();
+  await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  const list=page.locator('.resistance-list');
+  await expect(list.locator('b')).toHaveText(['IMMUNE','IMMUNE','%50','%10','−%25']);
+  await list.getByText('Heat').click();
+  await list.getByRole('spinbutton').fill('100');
+  await expect(list.locator('output')).toHaveText('Alınan hasar · 50');
+  await list.getByText('Cold').click();
+  await expect(list.locator('output')).toHaveText('Alınan hasar · 125');
+  await list.getByText('Toxin').click();
+  await expect(list.locator('output')).toHaveText('Alınan hasar · 0');
+  await page.getByRole('button',{name:'Attributes',exact:true}).click();
+  await page.getByRole('button',{name:'Resistances',exact:true}).click();
+  await page.getByLabel('Resistance Acid',{exact:true}).fill('immune');
+  await page.reload();
+  await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  await expect(list.locator('b')).toHaveText(['IMMUNE','IMMUNE','IMMUNE','%50','−%25']);
 });

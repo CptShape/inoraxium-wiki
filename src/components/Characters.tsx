@@ -1,3 +1,7 @@
+import { useLiveSheet } from '../lib/useLiveSheet';
+import type { SheetEdit } from '../lib/sheetEdit';
+import { immune, resistanceLabel, afterResistance } from '../lib/resistance';
+import { ResistanceList } from './ResistanceList';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Roster, defaultFilter, PlayDesk, Portrait, ActionButtons, actionTitle, actionKey, type CastReport, type ActionRef } from './CharacterDesk';
 import { BattleStartDialog, RollCounters } from './BattleStartDialog';
@@ -13,11 +17,11 @@ import BattleSettingsEditor from './BattleSettingsEditor';
 import { remapBattleSettings } from '../lib/battleSettings';
 import CharacterSpritesEditor from './CharacterSpritesEditor';
 import CharacterModelEditor from './CharacterModelEditor';
-import { Plus, Star, Trash2, Save, ArrowLeft, Shield, RefreshCw, Search, X, Settings, Dices, Zap, Edit3, Check, AlertTriangle, ArrowUp, ArrowDown, Share2, Crown, Upload, Copy } from 'lucide-react';
+import { Plus, Star, Trash2, ArrowLeft, Shield, Search, X, Settings, Dices, Zap, Edit3, Check, AlertTriangle, ArrowUp, ArrowDown, Share2, Crown, Upload, Copy } from 'lucide-react';
 import { CharacterAction, CharacterAttributeSectionColumns, CharacterAttributeSectionModes, CharacterBar, CharacterData, CharacterDiceMacro, CharacterDisplayStat, CharacterEntryFolder, CharacterGalleryImage, CharacterGalleryImageTag, CharacterGalleryTagCategory, CharacterGeneralItem, CharacterInventoryItem, CharacterLocalVariable, CharacterOverviewSettings, CharacterReplenishTrigger, CharacterScript, CharacterScriptBarUpdateEntry, CharacterScriptCondition, CharacterScriptConditionOperator, CharacterScriptPlaceholder, CharacterScriptStatusEntry, CharacterScriptTrigger, CharacterSpell, CharacterStatusDurationEndBehavior, CharacterStatusDurationType, CustomAttribute, CharacterStatus, PartyData, SkillAttribute, StatusEffect } from '../types/character';
 import { DEFAULT_CHARACTER_SYNC_SHEET_ID, DEFAULT_CHARACTER_SYNC_TAB_NAME, syncCharacterSheet } from '../lib/characterSheetSync';
 import { exportJsonWithChoice, importJsonTextWithChoice, showTwoOptionModal } from '../lib/jsonTransfer';
-import { evalCharacterRollFormula } from '../lib/characterContext';
+import { buildCharacterSheetSyncValues, evalCharacterRollFormula } from '../lib/characterContext';
 import { apiUrl } from '../lib/api';
 
 const splitFormulaArgs = (argsString: string): string[] => {
@@ -122,7 +126,7 @@ function evalCharFormula(formula: string, context: Record<string, number>, local
     return 0;
   }
 }
-import { addEntryToPartyInventory, loadAdminAccess, loadCharacters, loadPartiesForCharacterTransfer, saveCharacter, saveCharacterInventory, deleteCharacterFromDB, loadFavorites, loadUserDiceSettings, saveUserDiceSettings, toggleFavorite as toggleFavoriteDB, UserDiceSettings, reloadCharacterFromFirestore, loadUserProfiles, transferCharacterOwner, UserProfile } from '../lib/firestore';
+import { addEntryToPartyInventory, loadAdminAccess, loadCharacters, loadPartiesForCharacterTransfer, commitSheetEdit, saveCharacter, deleteCharacterFromDB, loadFavorites, loadUserDiceSettings, saveUserDiceSettings, toggleFavorite as toggleFavoriteDB, UserDiceSettings, loadUserProfiles, transferCharacterOwner, UserProfile } from '../lib/firestore';
 import { authProvider } from '../lib/auth';
 import { getPixhostDirectImageUrl, isDirectImageUrl, uploadImageToPixhost } from '../lib/pixhost';
 import { loadImgurAlbumImages } from '../lib/imgur';
@@ -300,11 +304,7 @@ const isScriptPlaceholderValue = (value: string | undefined) => Boolean(value?.s
 const getBarMode = (bar: Partial<CharacterBar>): NonNullable<CharacterBar['mode']> => bar.mode || 'default';
 
 const normalizeResistanceDefaults = (items?: CustomAttribute[]): CustomAttribute[] => (
-  (items || []).map(attr => (
-    String(attr.value ?? '').trim() === '10'
-      ? { ...attr, value: '0' }
-      : attr
-  ))
+  items || []
 );
 
 const getStatusDurationType = (status: Partial<CharacterStatus>): CharacterStatusDurationType => (
@@ -784,7 +784,7 @@ interface CharactersProps {
   embeddedCharacterId?: string | null;
   embeddedMode?: boolean;
   embeddedSheet?: CharacterData;
-  saveEmbeddedTemporary?: (character: CharacterData) => Promise<void>;
+  saveEmbeddedTemporary?: (edit: SheetEdit) => Promise<CharacterData>;
 }
 
 export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = null, embeddedMode = false, embeddedSheet, saveEmbeddedTemporary }) => {
@@ -891,7 +891,6 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
   const [pendingUnassignedAttributeId, setPendingUnassignedAttributeId] = useState<string | null>(null);
   const [resistancePreviewBase, setResistancePreviewBase] = useState('100');
   const [sheetSyncStatus, setSheetSyncStatus] = useState<{ tone: 'idle' | 'success' | 'error'; message: string } | null>(null);
-  const [isSheetSyncing, setIsSheetSyncing] = useState(false);
   const [charTags, setCharTags] = useState<string[]>([]);
   const [charTagInput, setCharTagInput] = useState('');
   
@@ -1125,98 +1124,86 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
     setSelectedCharacter(nextCharacter);
   }, [embeddedMode, embeddedCharacterId, characters, providedSheet]);
 
-  const previousEmbeddedSheet = useRef<CharacterData | undefined>(undefined);
   useEffect(() => {
     if (!embeddedSheet) return;
-    const previous = previousEmbeddedSheet.current;
-    previousEmbeddedSheet.current = embeddedSheet;
     setIsViewingSheet(true);
-    if (previous?.id !== embeddedSheet.id) {
-      setSelectedCharacter(embeddedSheet);
-      return;
-    }
-    const changed = (key: keyof CharacterData) => JSON.stringify(previous[key]) !== JSON.stringify(embeddedSheet[key]);
-    if (changed('battleResources')) setBattle(embeddedSheet.battleResources);
-    if (changed('rerolls')) setBank(embeddedSheet.rerolls ?? 0);
-    if (changed('inCombat')) setInCombat(embeddedSheet.inCombat ?? true);
-    if (changed('bars')) setBars(embeddedSheet.bars || []);
-    if (changed('statuses')) setCharStatuses(embeddedSheet.statuses || []);
-    if (changed('spells')) setCharSpells(embeddedSheet.spells || []);
-    if (changed('inventory')) setCharInventory(embeddedSheet.inventory || []);
-    if (changed('generalItems')) setCharGeneralItems((embeddedSheet.generalItems || []).map(normalizeGeneralItem));
-    if (changed('scripts')) setCharScripts(embeddedSheet.scripts || []);
+    setSelectedCharacter(current => current?.id === embeddedSheet.id ? current : embeddedSheet);
   }, [embeddedSheet]);
 
-  useEffect(() => {
-    if (selectedCharacter) {
-      setEditName(selectedCharacter.name);
-      setEditRace(selectedCharacter.race);
-      setEditClass(selectedCharacter.className);
-      setEditCategory(selectedCharacter.category || '');
-      setEditAge(selectedCharacter.age || '');
-      setEditBodyAge(selectedCharacter.bodyAge || '');
-      setEditMentalAge(selectedCharacter.mentalAge || '');
-      setEditSpiritualAge(selectedCharacter.spiritualAge || '');
-      setEditAlignment(selectedCharacter.alignment || '');
-      setEditVisibility(selectedCharacter.visibility ?? 'private');
-      setSendToSpreadsheet(selectedCharacter.sendToSpreadsheet ?? true);
-      setBackstory(selectedCharacter.backstory ?? selectedCharacter.bio ?? '');
-      setNotes(selectedCharacter.notes || '');
-      const nextPortraitUrl = getCharacterPortraitDisplayUrl(selectedCharacter);
-      setPortraitUrl(nextPortraitUrl);
-      setPortraitImportUrl(nextPortraitUrl);
-      setPortraitLoadError(false);
-      setGalleryImages(selectedCharacter.gallery || []);
-      setLinkedGalleryImageUrls([]);
-      setGalleryCharacterTags(getCharacterGalleryTags(selectedCharacter));
-      setCharacterSprites(selectedCharacter.sprites);
-      setModel3dPath(selectedCharacter.model3dPath || '');
-      setGalleryTagCategories(normalizeGalleryTagCategoryMap(
+  const hydrate = (selectedCharacter:CharacterData, fields?:Set<keyof CharacterData>) => {
+    if (!fields || fields.has('name')) setEditName(selectedCharacter.name);
+    if (!fields || fields.has('race')) setEditRace(selectedCharacter.race);
+    if (!fields || fields.has('className')) setEditClass(selectedCharacter.className);
+    if (!fields || fields.has('category')) setEditCategory(selectedCharacter.category || '');
+    if (!fields || fields.has('age')) setEditAge(selectedCharacter.age || '');
+    if (!fields || fields.has('bodyAge')) setEditBodyAge(selectedCharacter.bodyAge || '');
+    if (!fields || fields.has('mentalAge')) setEditMentalAge(selectedCharacter.mentalAge || '');
+    if (!fields || fields.has('spiritualAge')) setEditSpiritualAge(selectedCharacter.spiritualAge || '');
+    if (!fields || fields.has('alignment')) setEditAlignment(selectedCharacter.alignment || '');
+    if (!fields || fields.has('visibility')) setEditVisibility(selectedCharacter.visibility ?? 'private');
+    if (!fields || fields.has('sendToSpreadsheet')) setSendToSpreadsheet(selectedCharacter.sendToSpreadsheet ?? true);
+    if (!fields || fields.has('backstory') || fields.has('bio')) setBackstory(selectedCharacter.backstory ?? selectedCharacter.bio ?? '');
+    if (!fields || fields.has('notes')) setNotes(selectedCharacter.notes || '');
+    const nextPortraitUrl = getCharacterPortraitDisplayUrl(selectedCharacter);
+    if (!fields || fields.has('portraitUrl')) setPortraitUrl(nextPortraitUrl);
+    if (!fields || fields.has('portraitUrl')) setPortraitImportUrl(nextPortraitUrl);
+    if (!fields || fields.has('portraitUrl')) setPortraitLoadError(false);
+    if (!fields || fields.has('gallery')) setGalleryImages(selectedCharacter.gallery || []);
+    if (!fields) setLinkedGalleryImageUrls([]);
+    if (!fields || fields.has('galleryCharacterTag') || fields.has('galleryCharacterTags')) setGalleryCharacterTags(getCharacterGalleryTags(selectedCharacter));
+    if (!fields || fields.has('sprites')) setCharacterSprites(selectedCharacter.sprites);
+    if (!fields || fields.has('model3dPath')) setModel3dPath(selectedCharacter.model3dPath || '');
+    if (!fields || fields.has('galleryTagCategories')) setGalleryTagCategories(normalizeGalleryTagCategoryMap(
         getGalleryCustomTags(selectedCharacter.gallery || []),
         selectedCharacter.galleryTagCategories,
       ));
-      setDisplayStats(selectedCharacter.displayStats || []);
-      setDisplaySlotStates(selectedCharacter.displaySlotStates || {});
-      setOverviewSettings({
+    if (!fields || fields.has('displayStats')) setDisplayStats(selectedCharacter.displayStats || []);
+    if (!fields || fields.has('displaySlotStates')) setDisplaySlotStates(selectedCharacter.displaySlotStates || {});
+    if (!fields || fields.has('overviewSettings')) setOverviewSettings({
         mainAttributeIds: selectedCharacter.overviewSettings?.mainAttributeIds || [],
         valueBoxes: selectedCharacter.overviewSettings?.valueBoxes || [],
       });
-      setAttributeSectionModes({ ...DEFAULT_ATTRIBUTE_SECTION_MODES, ...(selectedCharacter.attributeSectionModes || {}) });
-      setAttributeSectionColumns({ ...DEFAULT_ATTRIBUTE_SECTION_COLUMNS, ...(selectedCharacter.attributeSectionColumns || {}) });
-      setCharTags(selectedCharacter.tags || []);
-      setMainAttrs(selectedCharacter.mainAttributes || []);
-      setSecondaryAttrs(selectedCharacter.secondaryAttributes || []);
-      setSkills(selectedCharacter.skills || []);
-      setOtherAttrs(selectedCharacter.otherAttributes || []);
-      setResistances(normalizeResistanceDefaults(selectedCharacter.resistances));
-      setBars(selectedCharacter.bars || []);
-      setSheetDiceMacros(selectedCharacter.diceMacros || DEFAULT_CHARACTER_DICE_STATE.macros);
-      setDiceMacroFolders(selectedCharacter.diceMacroFolders || []);
-      setActiveMacroCategoryId('main');
-      setCollapsedDiceMacroFolders(selectedCharacter.collapsedDiceMacroFolderIds || []);
-      setCharScripts(selectedCharacter.scripts || []);
-      setScriptFolders(selectedCharacter.scriptFolders || []);
-      setActiveScriptCategoryId('main');
-      setCollapsedScriptFolders(selectedCharacter.collapsedScriptFolderIds || []);
-      setCharStatuses(selectedCharacter.statuses || []);
-      setStatusFolders(selectedCharacter.statusFolders || []);
-      setActiveStatusCategoryId(null);
-      setCollapsedStatusFolders(selectedCharacter.collapsedStatusFolderIds || []);
-      setCharGeneralItems((selectedCharacter.generalItems || []).map(normalizeGeneralItem));
-      setCharInventory(selectedCharacter.inventory || []);
-      setInventoryFolders(selectedCharacter.inventoryFolders || []);
-      setActiveInventoryCategoryId(null);
-      setCollapsedInventoryFolders(selectedCharacter.collapsedInventoryFolderIds || []);
-      setCollapsedSheetQuickRoll(selectedCharacter.collapsedSheetQuickRoll ?? false);
-      setBattle(selectedCharacter.battleResources);
-      setBank(selectedCharacter.rerolls ?? 0);
-      setInCombat(selectedCharacter.inCombat ?? !!embeddedSheet);
-      setCharSpells(selectedCharacter.spells || []);
-      setSpellFolders(selectedCharacter.spellFolders || []);
-      setActiveSpellCategoryId(null);
-      setCollapsedSpellFolders(selectedCharacter.collapsedSpellFolderIds || []);
-      setCollapsedInventoryItems((selectedCharacter.inventory || []).filter(item => item.hidden).map(item => item.id));
-      setModFormula(selectedCharacter.modifierFormula || 'Math.floor((@value - 10) / 2)');
+    if (!fields || fields.has('attributeSectionModes')) setAttributeSectionModes({ ...DEFAULT_ATTRIBUTE_SECTION_MODES, ...(selectedCharacter.attributeSectionModes || {}) });
+    if (!fields || fields.has('attributeSectionColumns')) setAttributeSectionColumns({ ...DEFAULT_ATTRIBUTE_SECTION_COLUMNS, ...(selectedCharacter.attributeSectionColumns || {}) });
+    if (!fields || fields.has('tags')) setCharTags(selectedCharacter.tags || []);
+    if (!fields || fields.has('mainAttributes')) setMainAttrs(selectedCharacter.mainAttributes || []);
+    if (!fields || fields.has('secondaryAttributes')) setSecondaryAttrs(selectedCharacter.secondaryAttributes || []);
+    if (!fields || fields.has('skills')) setSkills(selectedCharacter.skills || []);
+    if (!fields || fields.has('otherAttributes')) setOtherAttrs(selectedCharacter.otherAttributes || []);
+    if (!fields || fields.has('resistances')) setResistances(normalizeResistanceDefaults(selectedCharacter.resistances));
+    if (!fields || fields.has('bars')) setBars(selectedCharacter.bars || []);
+    if (!fields || fields.has('diceMacros')) setSheetDiceMacros(selectedCharacter.diceMacros || DEFAULT_CHARACTER_DICE_STATE.macros);
+    if (!fields || fields.has('diceMacroFolders')) setDiceMacroFolders(selectedCharacter.diceMacroFolders || []);
+    if (!fields) setActiveMacroCategoryId('main');
+    if (!fields || fields.has('collapsedDiceMacroFolderIds')) setCollapsedDiceMacroFolders(selectedCharacter.collapsedDiceMacroFolderIds || []);
+    if (!fields || fields.has('scripts')) setCharScripts(selectedCharacter.scripts || []);
+    if (!fields || fields.has('scriptFolders')) setScriptFolders(selectedCharacter.scriptFolders || []);
+    if (!fields) setActiveScriptCategoryId('main');
+    if (!fields || fields.has('collapsedScriptFolderIds')) setCollapsedScriptFolders(selectedCharacter.collapsedScriptFolderIds || []);
+    if (!fields || fields.has('statuses')) setCharStatuses(selectedCharacter.statuses || []);
+    if (!fields || fields.has('statusFolders')) setStatusFolders(selectedCharacter.statusFolders || []);
+    if (!fields) setActiveStatusCategoryId(null);
+    if (!fields || fields.has('collapsedStatusFolderIds')) setCollapsedStatusFolders(selectedCharacter.collapsedStatusFolderIds || []);
+    if (!fields || fields.has('generalItems')) setCharGeneralItems((selectedCharacter.generalItems || []).map(normalizeGeneralItem));
+    if (!fields || fields.has('inventory')) setCharInventory(selectedCharacter.inventory || []);
+    if (!fields || fields.has('inventoryFolders')) setInventoryFolders(selectedCharacter.inventoryFolders || []);
+    if (!fields) setActiveInventoryCategoryId(null);
+    if (!fields || fields.has('collapsedInventoryFolderIds')) setCollapsedInventoryFolders(selectedCharacter.collapsedInventoryFolderIds || []);
+    if (!fields || fields.has('collapsedSheetQuickRoll')) setCollapsedSheetQuickRoll(selectedCharacter.collapsedSheetQuickRoll ?? false);
+    if (!fields || fields.has('battleResources')) setBattle(selectedCharacter.battleResources);
+    if (!fields || fields.has('rerolls')) setBank(selectedCharacter.rerolls ?? 0);
+    if (!fields || fields.has('inCombat')) setInCombat(selectedCharacter.inCombat ?? !!embeddedSheet);
+    if (!fields || fields.has('spells')) setCharSpells(selectedCharacter.spells || []);
+    if (!fields || fields.has('spellFolders')) setSpellFolders(selectedCharacter.spellFolders || []);
+    if (!fields) setActiveSpellCategoryId(null);
+    if (!fields || fields.has('collapsedSpellFolderIds')) setCollapsedSpellFolders(selectedCharacter.collapsedSpellFolderIds || []);
+    if (!fields) setCollapsedInventoryItems((selectedCharacter.inventory || []).filter(item => item.hidden).map(item => item.id));
+    if (!fields || fields.has('modifierFormula')) setModFormula(selectedCharacter.modifierFormula || 'Math.floor((@value - 10) / 2)');
+  };
+
+  useEffect(() => {
+    if (selectedCharacter) {
+      hydrate(structuredClone(selectedCharacter));
       setOwnerTransferUid(selectedCharacter.userId || '');
       setOwnerTransferStatus(null);
       setControlAccessUid('');
@@ -1528,8 +1515,10 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
     return localContext;
   };
 
-  const getCharacterContext = () => {
+  const getCharacterContext = (immunities = new Set<string>()) => {
     const context: Record<string, number> = {};
+    const resistanceIds = new Set(resistances.map(attr => attr.id));
+    resistances.forEach(attr => { if (immune(attr.value)) immunities.add(attr.id); });
     const baseAttrs = [...(mainAttrs || []), ...(secondaryAttrs || []), ...(otherAttrs || []), ...(resistances || [])];
     const skillAttrs = skills || [];
     const allAttrs = [...baseAttrs, ...skillAttrs];
@@ -1553,6 +1542,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
         (status.effects || []).forEach(effect => {
           if (effect.effectType && effect.effectType !== 'attribute') return;
           if ((effect.active ?? true) && effect.targetId && targetIds.includes(effect.targetId)) {
+            if (resistanceIds.has(effect.targetId) && immune(effect.value)) { immunities.add(effect.targetId); return; }
             const effVal = evalCharFormula(effect.value || '0', sourceContext, statusLocalContext);
             if (!effectBuckets[effect.targetId]) effectBuckets[effect.targetId] = [];
             effectBuckets[effect.targetId].push(effVal);
@@ -1563,6 +1553,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
           (action.effects || []).forEach(effect => {
             if (effect.effectType && effect.effectType !== 'attribute') return;
             if ((effect.active ?? true) && effect.targetId && targetIds.includes(effect.targetId)) {
+              if (resistanceIds.has(effect.targetId) && immune(effect.value)) { immunities.add(effect.targetId); return; }
               const effVal = evalCharFormula(effect.value || '0', sourceContext, statusLocalContext);
               if (!effectBuckets[effect.targetId]) effectBuckets[effect.targetId] = [];
               effectBuckets[effect.targetId].push(effVal);
@@ -1593,6 +1584,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
         (item.effects || []).forEach(effect => {
           if (effect.effectType && effect.effectType !== 'attribute') return;
           if ((effect.active ?? true) && effect.targetId && targetIds.includes(effect.targetId)) {
+            if (resistanceIds.has(effect.targetId) && immune(effect.value)) { immunities.add(effect.targetId); return; }
             const effVal = evalCharFormula(effect.value || '0', sourceContext, itemLocalContext);
             if (!effectBuckets[effect.targetId]) effectBuckets[effect.targetId] = [];
             effectBuckets[effect.targetId].push(effVal);
@@ -1603,6 +1595,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
           (action.effects || []).forEach(effect => {
             if (effect.effectType && effect.effectType !== 'attribute') return;
             if ((effect.active ?? true) && effect.targetId && targetIds.includes(effect.targetId)) {
+              if (resistanceIds.has(effect.targetId) && immune(effect.value)) { immunities.add(effect.targetId); return; }
               const effVal = evalCharFormula(effect.value || '0', sourceContext, itemLocalContext);
               if (!effectBuckets[effect.targetId]) effectBuckets[effect.targetId] = [];
               effectBuckets[effect.targetId].push(effVal);
@@ -1618,6 +1611,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
         (item.effects || []).forEach(effect => {
           if (effect.effectType && effect.effectType !== 'attribute') return;
           if ((effect.active ?? true) && effect.targetId && targetIds.includes(effect.targetId)) {
+            if (resistanceIds.has(effect.targetId) && immune(effect.value)) { immunities.add(effect.targetId); return; }
             const effVal = evalCharFormula(effect.value || '0', sourceContext, itemLocalContext);
             if (!effectBuckets[effect.targetId]) effectBuckets[effect.targetId] = [];
             effectBuckets[effect.targetId].push(effVal);
@@ -1628,6 +1622,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
           (action.effects || []).forEach(effect => {
             if (effect.effectType && effect.effectType !== 'attribute') return;
             if ((effect.active ?? true) && effect.targetId && targetIds.includes(effect.targetId)) {
+              if (resistanceIds.has(effect.targetId) && immune(effect.value)) { immunities.add(effect.targetId); return; }
               const effVal = evalCharFormula(effect.value || '0', sourceContext, itemLocalContext);
               if (!effectBuckets[effect.targetId]) effectBuckets[effect.targetId] = [];
               effectBuckets[effect.targetId].push(effVal);
@@ -1642,6 +1637,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
           (action.effects || []).forEach(effect => {
             if (effect.effectType && effect.effectType !== 'attribute') return;
             if ((effect.active ?? true) && effect.targetId && targetIds.includes(effect.targetId)) {
+              if (resistanceIds.has(effect.targetId) && immune(effect.value)) { immunities.add(effect.targetId); return; }
               const effVal = evalCharFormula(effect.value || '0', sourceContext, spellLocalContext);
               if (!effectBuckets[effect.targetId]) effectBuckets[effect.targetId] = [];
               effectBuckets[effect.targetId].push(effVal);
@@ -1682,7 +1678,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
 
       baseAttrs.forEach(attr => {
         if (attr.id) {
-          nextContext[attr.id] = evalCharFormula(attr.value || '0', previousContext);
+          nextContext[attr.id] = immunities.has(attr.id) ? 100 : evalCharFormula(attr.value || '0', previousContext);
         }
       });
 
@@ -1698,6 +1694,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
         { ...previousContext, ...attributesWithStatuses }
       );
 
+      immunities.forEach(id => { attributesWithItemEffects[id] = 100; });
       mainAttrIds.forEach(attrId => {
         const attrValue = attributesWithItemEffects[attrId] || 0;
         const formula = (modFormula || 'Math.floor((@value - 10) / 2)').replace(/@value/g, attrValue.toString());
@@ -1873,7 +1870,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
   const isCharacterOwner = !!selectedCharacter && (temporary || isAdmin || isSelectedCharacterOwnedByUser || isSelectedCharacterControlledByUser);
   const canEditInventory = isCharacterOwner;
   const rerollButton = lastRoll && isCharacterOwner && isViewingSheet ? (
-    <button className="reroll-btn" disabled={rerolls < 1 || castBusy || isSheetSyncing}
+    <button className="reroll-btn" disabled={rerolls < 1 || castBusy}
       title="Son zar grubunu yeniden at. AP veya kullanım hakkı tekrar harcanmaz."
       onClick={() => {
         if (rerolls < 1 || pendingCast.current) return;
@@ -1886,7 +1883,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
           lastRoll.repeat();
           if (battle && battleRerolls(battle) > 0) setBattle(current => current && ({...current,spent:current.spent+1}));
           else setBank(n=>n-1);
-          setActionNotice('Zar yenilendi. 1 reroll harcandı. Kaydetmek için Save düğmesine bas.');
+          setActionNotice('Zar yenilendi. 1 reroll harcandı.');
         } catch (e) { setActionNotice(e instanceof Error ? e.message : 'Zar yenilenemedi.'); }
       }}><Dices size={15}/> Reroll ({rerolls})</button>
   ) : null;
@@ -3551,45 +3548,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
     return baseValue + contributions.reduce((sum, contribution) => sum + contribution, 0);
   };
 
-  const buildCharacterSheetSyncValues = (context: Record<string, number>) => {
-    const values: Record<string, string | number> = {};
 
-    [...mainAttrs, ...secondaryAttrs, ...skills, ...otherAttrs, ...resistances].forEach((attr) => {
-      if (!attr.id) return;
-      const rawValue = context[attr.id];
-      if (Number.isFinite(rawValue)) {
-        values[attr.id] = rawValue;
-        if ((attr.valueOptions || []).length > 0) {
-          values[`${attr.id}_text`] = formatAttributeOutput(attr.id, rawValue);
-        }
-      }
-    });
-
-    mainAttrs.forEach((attr) => {
-      if (!attr.id) return;
-      const rawModifier = context[`${attr.id}_mod`];
-      if (Number.isFinite(rawModifier)) {
-        values[`${attr.id}_mod`] = rawModifier;
-      }
-    });
-
-    bars.forEach((bar) => {
-      if (!bar.id) return;
-      const currentValue = context[`${bar.id}_current`];
-      const maxValue = context[`${bar.id}_max`];
-      const resetValue = context[`${bar.id}_reset`];
-      if (Number.isFinite(currentValue)) {
-        values[`${bar.id}_current`] = currentValue;
-      }
-      if (getBarMode(bar) === 'resource' && Number.isFinite(resetValue)) {
-        values[`${bar.id}_reset`] = resetValue;
-      } else if (Number.isFinite(maxValue)) {
-        values[`${bar.id}_max`] = maxValue;
-      }
-    });
-
-    return values;
-  };
 
   const exportAttributePreset = () => {
     const payload: CharacterAttributePreset = {
@@ -4715,7 +4674,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
       } else {
         updateSpell(target.id, current => ({ ...current, homebrewImageUrl: upload.showUrl, homebrewImageThumbUrl: upload.thumbUrl }));
       }
-      setSheetSyncStatus({ tone: 'success', message: `Homebrew image uploaded for ${upload.name}. Save the character to keep it in Firestore.` });
+      setSheetSyncStatus({ tone: 'success', message: `Homebrew image uploaded for ${upload.name}.` });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Image upload failed.';
       setSheetSyncStatus({ tone: 'error', message });
@@ -4828,7 +4787,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
     setBulkPixhostImportOpen(false);
     setSheetSyncStatus({
       tone: 'success',
-      message: `${newLinks.length} Pixhost image${newLinks.length === 1 ? '' : 's'} added to gallery. Save the character to keep them in Firestore.`,
+      message: `${newLinks.length} Pixhost image${newLinks.length === 1 ? '' : 's'} added to gallery.`,
     });
   };
 
@@ -4866,7 +4825,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
       setBatchImgurImportOpen(false);
       setSheetSyncStatus({
         tone: 'success',
-        message: `${newImages.length} Imgur image${newImages.length === 1 ? '' : 's'} added to gallery. Save the character to keep them in Firestore.`,
+        message: `${newImages.length} Imgur image${newImages.length === 1 ? '' : 's'} added to gallery.`,
       });
     } catch (error) {
       setBatchImgurImportError(error instanceof Error ? error.message : 'Imgur album import failed.');
@@ -4907,7 +4866,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
       const url = window.prompt('Paste the Imgur/image link');
       if (!url?.trim()) return;
       addGalleryImage({ url: url.trim(), thumbUrl: url.trim(), label: '', tags: [] });
-      setSheetSyncStatus({ tone: 'success', message: 'Image link added to gallery. Save the character to keep it in Firestore.' });
+      setSheetSyncStatus({ tone: 'success', message: 'Image link added to gallery.' });
       return;
     }
     galleryUploadInputRef.current?.click();
@@ -4922,7 +4881,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
     try {
       const upload = await uploadImageToPixhost(file);
       addGalleryImage({ url: upload.showUrl, thumbUrl: upload.thumbUrl, label: upload.name, tags: [] });
-      setSheetSyncStatus({ tone: 'success', message: `Gallery image uploaded for ${upload.name}. Save the character to keep it in Firestore.` });
+      setSheetSyncStatus({ tone: 'success', message: `Gallery image uploaded for ${upload.name}.` });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Image upload failed.';
       setSheetSyncStatus({ tone: 'error', message });
@@ -6491,7 +6450,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
     if (!saveResult.remoteSaved) {
       const message = saveResult.remoteSkipped
         ? 'Character was created locally, but Firestore save was skipped because the signed-in user was not available.'
-        : 'Character was created locally, but Firestore save failed. Check Firebase rules/login and try Save again.';
+        : 'Character was created locally, but Firestore save failed. Check Firebase rules/login.';
       setSheetSyncStatus({ tone: 'error', message });
       window.alert(message);
     } else {
@@ -6708,7 +6667,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
     if (!saveResult.remoteSaved) {
       const message = saveResult.remoteSkipped
         ? 'Character copy was created locally, but Firestore save was skipped because the signed-in user was not available.'
-        : 'Character copy was created locally, but Firestore save failed. Check Firebase rules/login and try Save again.';
+        : 'Character copy was created locally, but Firestore save failed. Check Firebase rules/login.';
       setSheetSyncStatus({ tone: 'error', message });
       window.alert(message);
     } else {
@@ -6728,46 +6687,11 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
     if (selectedCharacter) void createFromTemplate(selectedCharacter);
   };
 
-  const handleSaveAll = async () => {
-    if (!selectedCharacter) return;
-    const sheetTabBeforeSave = activeSheetTab;
-
-    if (!isCharacterOwner) {
-      if (!canEditInventory) return;
-      const normalizedGeneralItems = charGeneralItems.map(normalizeGeneralItem);
-      await saveCharacterInventory(selectedCharacter.id, charInventory, inventoryFolders, collapsedInventoryFolders, normalizedGeneralItems, userId);
-      const updated = { ...selectedCharacter, generalItems: normalizedGeneralItems, inventory: charInventory, inventoryFolders, collapsedInventoryFolderIds: collapsedInventoryFolders };
-      setCharacters(prev => prev.map(c => (c.id === selectedCharacter.id ? { ...c, generalItems: normalizedGeneralItems, inventory: charInventory, inventoryFolders, collapsedInventoryFolderIds: collapsedInventoryFolders } : c)));
-      setSelectedCharacter(updated);
-      setActiveSheetTab(sheetTabBeforeSave);
-      if (updated.sendToSpreadsheet ?? true) {
-        const syncValues = buildCharacterSheetSyncValues(getCharacterContext());
-        setIsSheetSyncing(true);
-        const syncResult = await syncCharacterSheet({
-          characterId: updated.id,
-          characterName: updated.name,
-          sheetId: DEFAULT_CHARACTER_SYNC_SHEET_ID,
-          tabName: DEFAULT_CHARACTER_SYNC_TAB_NAME,
-          values: syncValues,
-        });
-        setIsSheetSyncing(false);
-        setSheetSyncStatus({
-          tone: syncResult.success ? 'success' : 'error',
-          message: syncResult.message,
-        });
-      } else {
-        setSheetSyncStatus({
-          tone: 'success',
-          message: 'Spreadsheet sync skipped for this character.',
-        });
-      }
-      return;
-    }
-
-    const previousGalleryImageIds = new Set((selectedCharacter.gallery || []).map(image => image.id));
-    const newlyAddedGalleryImages = galleryImages.filter(image => !image.globalGalleryImageId && !previousGalleryImageIds.has(image.id));
-    const updated: CharacterData = {
-      ...selectedCharacter,
+  const spreadsheetTimers = useRef(new Map<string,number>());
+  const live = useLiveSheet({
+    selected:selectedCharacter, uid:userId, editable:isCharacterOwner, admin:isAdmin,
+    embedded:embeddedSheet, temporary:saveEmbeddedTemporary,
+    draft:selectedCharacter ? {
       name: editName.trim() || selectedCharacter.name,
       race: editRace.trim() || selectedCharacter.race,
       className: editClass.trim() || selectedCharacter.className,
@@ -6786,7 +6710,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
       gallery: galleryImages,
       galleryCharacterTag: galleryCharacterTags[0] || '',
       galleryCharacterTags,
-      ...(characterSprites ? { sprites: characterSprites } : {}),
+      sprites: characterSprites,
       model3dPath,
       galleryTagCategories: normalizeGalleryTagCategoryMap(allGalleryCustomTags, galleryTagCategories),
       tags: charTags,
@@ -6820,91 +6744,37 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
       spellFolders,
       collapsedSpellFolderIds: collapsedSpellFolders,
       modifierFormula: modFormula,
-    };
-    if (saveEmbeddedTemporary) {
-      setIsSheetSyncing(true);
-      try {
-        await saveEmbeddedTemporary(updated);
-        setSelectedCharacter(updated);
-        setActionNotice('');
-        setSheetSyncStatus({tone:'success',message:'Saved to this battle.'});
-      } catch (error) {
-        setSheetSyncStatus({tone:'error',message:error instanceof Error ? error.message : 'Battle sheet save failed.'});
-      } finally {
-        setIsSheetSyncing(false);
+    } : {},
+    receive:(data,fields)=>{
+      hydrate(structuredClone(data),fields);
+      if (fields.has('controlUserIds') || fields.has('viewUserIds') || fields.has('userId')) setSelectedCharacter(data);
+    },
+    cache:data=>setCharacters(prev=>prev.map(c=>c.id===data.id ? data : c)),
+    afterCommit:(updated,before,fields)=>{
+      if (fields.has('gallery')) {
+        const ids = new Set((before.gallery || []).map(image=>image.id));
+        const added = (updated.gallery || []).filter(image=>!image.globalGalleryImageId && !ids.has(image.id));
+        if (added.length) void announceGalleryImages(userDisplayName?.trim() || userEmail?.trim() || 'Bir kullanıcı',
+          updated.id,updated.name,added.map(getGalleryImageUrl)).then(error=>{
+            if(error) setSheetSyncStatus({tone:'error',message:error});
+          });
       }
-      return;
+      const timers = spreadsheetTimers.current;
+      window.clearTimeout(timers.get(updated.id));
+      if (updated.sendToSpreadsheet ?? true) {
+        const values = buildCharacterSheetSyncValues(updated);
+        timers.set(updated.id,window.setTimeout(async ()=>{
+          timers.delete(updated.id);
+          const result = await syncCharacterSheet({characterId:updated.id,characterName:updated.name,
+            sheetId:DEFAULT_CHARACTER_SYNC_SHEET_ID,tabName:DEFAULT_CHARACTER_SYNC_TAB_NAME,values});
+          if (!result.success) setSheetSyncStatus({tone:'error',message:result.message});
+        },1200));
+      }
     }
-    const saveResult = await saveCharacter(updated);
-    if (saveResult.remoteSaved || saveResult.remoteSkipped) setActionNotice('');
-    setCharacters(characters.map(c => (c.id === updated.id ? updated : c)));
-    setSelectedCharacter(updated);
-    setActiveSheetTab(sheetTabBeforeSave);
-    if (!saveResult.remoteSaved && !saveResult.remoteSkipped) {
-      window.alert('Character was saved locally, but Firestore save failed. Your browser has the changes, but the database does not yet.');
-      setSheetSyncStatus({
-        tone: 'error',
-        message: 'Character was saved locally, but Firestore save failed. Your browser has the changes, but the database does not yet.',
-      });
-      return;
-    }
-    if (saveResult.remoteSkipped) {
-      window.alert('Character was saved locally only because no signed-in Firestore user was available.');
-      setSheetSyncStatus({
-        tone: 'error',
-        message: 'Character was saved locally only because no signed-in Firestore user was available.',
-      });
-      return;
-    }
-
-    const galleryAnnouncementError = await announceGalleryImages(
-      userDisplayName?.trim() || userEmail?.trim() || 'Bir kullanıcı',
-      updated.id,
-      updated.name,
-      newlyAddedGalleryImages.map(getGalleryImageUrl),
-    );
-    if (updated.sendToSpreadsheet ?? true) {
-      const syncValues = buildCharacterSheetSyncValues(getCharacterContext());
-      setIsSheetSyncing(true);
-      const syncResult = await syncCharacterSheet({
-        characterId: updated.id,
-        characterName: updated.name,
-        sheetId: DEFAULT_CHARACTER_SYNC_SHEET_ID,
-        tabName: DEFAULT_CHARACTER_SYNC_TAB_NAME,
-        values: syncValues,
-      });
-      setIsSheetSyncing(false);
-      setSheetSyncStatus({
-        tone: syncResult.success && !galleryAnnouncementError ? 'success' : 'error',
-        message: galleryAnnouncementError
-          ? `${syncResult.message} Gallery announcement failed: ${galleryAnnouncementError}`
-          : syncResult.message,
-      });
-    } else {
-      setSheetSyncStatus({
-        tone: galleryAnnouncementError ? 'error' : 'success',
-        message: galleryAnnouncementError
-          ? `Spreadsheet sync skipped. Gallery announcement failed: ${galleryAnnouncementError}`
-          : 'Spreadsheet sync skipped for this character.',
-      });
-    }
-  };
-
-  const handleReloadFromFirestore = async () => {
-    if (!selectedCharacter) return;
-
-    const reloadedCharacter = temporary ? embeddedSheet : await reloadCharacterFromFirestore(selectedCharacter.id, userId);
-    if (!reloadedCharacter) {
-      window.alert('Could not reload this character from Firestore.');
-      return;
-    }
-
-    setCharacters((prev) => prev.map((character) => (
-      character.id === reloadedCharacter.id ? reloadedCharacter : character
-    )));
-    setSelectedCharacter(reloadedCharacter);
-    setSheetSyncStatus(null);
-  };
+  });
+  const syncIndicator = <span className="sheet-live" role="status" data-sync={live.status}>
+    {live.status}{live.status==='Kaydedilemedi' && <button onClick={live.retry}>Tekrar dene</button>}
+  </span>;
 
   const handleToggleFav = async (e: React.MouseEvent, charId: string) => {
     e.stopPropagation();
@@ -6924,18 +6794,19 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
   };
 
   const persistSelectedCharacterAccess = async (updated: CharacterData, successMessage: string) => {
-    setCharacters((prev) => prev.map((character) => (
-      character.id === updated.id ? updated : character
-    )));
-    setSelectedCharacter(updated);
+    if (!selectedCharacter) return;
     setAccessStatus('Saving access changes...');
-
-    const saveResult = await saveCharacter(updated);
-    if (!saveResult.remoteSaved && !saveResult.remoteSkipped) {
-      setAccessStatus('Access change was saved locally, but Firestore rejected it. Check rules/login.');
-      return;
+    const access = ({controlUserIds,viewUserIds}:CharacterData)=>({controlUserIds,viewUserIds});
+    try {
+      const saved = await commitSheetEdit(selectedCharacter,userId,{
+        before:access(selectedCharacter), after:access(updated),
+      });
+      setCharacters(prev=>prev.map(c=>c.id===saved.id ? saved : c));
+      setSelectedCharacter(current=>current?.id===saved.id ? saved : current);
+      setAccessStatus(successMessage);
+    } catch {
+      setAccessStatus('Access change failed. Check rules/login.');
     }
-    setAccessStatus(successMessage);
   };
 
   const handleAddAccessUser = async (kind: 'control' | 'view') => {
@@ -7544,9 +7415,10 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
   // ── Full Character Sheet ─────────────────────────────────────────────────────
 
     if (isViewingSheet && selectedCharacter) {
-      const finalContext = getCharacterContext();
+      const immunities = new Set<string>();
+      const finalContext = getCharacterContext(immunities);
       const sheet: Sheet = {
-        inCombat, bars, values: finalContext, attributes: [...mainAttrs,...secondaryAttrs,...skills,...otherAttrs,...resistances],
+        inCombat, bars, values: finalContext, attributes: [...mainAttrs,...secondaryAttrs,...skills,...otherAttrs,...resistances.map(r=>({...r,favorite:false}))],
         spells: charSpells, inventory: charInventory, generalItems: charGeneralItems, statuses: charStatuses,
       };
       const choices = targets(sheet);
@@ -7560,7 +7432,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
         const update = { spells: updateSpellAction, generalItems: updateGeneralAction, inventory: updateInventoryAction, statuses: updateStatusAction };
         update[studio.source](studio.entryId, studio.actionId, current => ({ ...current, automation }));
         setStudio(null);
-        setActionNotice('Action updated. Save to keep changes.');
+        setActionNotice('Action updated.');
       };
       const importBlueprint = (blueprint: Blueprint) => {
         if (!isCharacterOwner) return;
@@ -7577,20 +7449,20 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
         setActiveBioSubTab('play');
         setStudio(null);
         setLastImport(blueprint.id);
-        setActionNotice(blueprint.name + ' imported. Save to keep changes.');
+        setActionNotice(blueprint.name + ' imported.');
       };
       const publishCast = async (report: CastReport) => {
         const { webhookUrl } = sharing.current;
         setCastReport(current => current?.id === report.id ? { ...current, discord: 'Sending to Discord…' } : current);
         const message = [report.summary, report.title, report.instructions, report.details.join('\n')].filter(Boolean).join('\n\n');
-        const error = await sendMessageToDiscord(webhookUrl || '', selectedCharacter.name, message);
+        const error = await sendMessageToDiscord(webhookUrl || '', editName || selectedCharacter.name, message);
         setCastReport(current => current?.id === report.id ? {
           ...current, discord: error ? 'Discord: ' + error : 'Sent to Discord',
         } : current);
       };
       const cast = async (ref: ActionRef, count: number) => {
         const { source, entryId, actionId } = ref;
-        if (!isCharacterOwner || isSheetSyncing || pendingCast.current) return;
+        if (!isCharacterOwner || pendingCast.current) return;
         pendingCast.current = true;
         setCastBusy(true);
         try {
@@ -7747,8 +7619,8 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
             setCastReport(report);
             const followUps = next.inventory.flatMap(item => (item.actions || [])
               .filter(a => a.followUpReady && a.automation).map(a => actionTitle(item, a)));
-            setActionNotice(followUps.length ? followUps.join(', ') + ' · Sıradaki eylemde kullanılabilir. Kaydetmek için Save düğmesine bas.'
-              : 'Kaydetmek için Save düğmesine bas.');
+            setActionNotice(followUps.length ? followUps.join(', ') + ' · Sıradaki eylemde kullanılabilir.'
+              : '');
             const dice = sharing.current;
             if (dice.webhookUrl || dice.autoSend) void publishCast(report);
           };
@@ -7757,7 +7629,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
         finally { pendingCast.current = false; setCastBusy(false); }
       };
       const actionButtons = (entry: Entry, action: CharacterAction, source: Source) => (
-        <ActionButtons instrument={instrument} values={finalContext} modifier={rollModifier} inCombat={inCombat} entry={entry} action={action} source={source} choices={choices} editable={isCharacterOwner && !isSheetSyncing}
+        <ActionButtons instrument={instrument} values={finalContext} modifier={rollModifier} inCombat={inCombat} entry={entry} action={action} source={source} choices={choices} editable={isCharacterOwner}
           reroll={lastRoll?.reportId === castReport?.id && castReport ? rerollButton : null}
           edit={setStudio} cast={(ref, count) => void cast(ref, count)} report={castReport} busy={castBusy}
           resend={() => { if (castReport) void publishCast(castReport); }}/>
@@ -7970,7 +7842,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
       favoriteDisplayMap.set(attr.id, {
         id: attr.id,
         name: attr.name || getReferenceDisplayName(attr.id),
-        value: `${value >= 0 ? '%' : '-%'}${Math.abs(value)}`,
+        value: resistanceLabel(value, immunities.has(attr.id)),
       });
     });
       bars.filter(bar => bar.favorite).forEach((bar) => {
@@ -9049,9 +8921,9 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
             const displayValue = formatAttributeOutput(attr.id, evalVal);
             const resistanceMode = !!options?.resistanceMode;
             const resistanceValueClass = evalVal >= 0 ? 'text-emerald-300' : 'text-rose-300';
-            const resistanceDisplayValue = `${evalVal >= 0 ? '%' : '-%'}${Math.abs(evalVal)}`;
+            const resistanceDisplayValue = resistanceLabel(evalVal, immunities.has(attr.id));
             const resistanceBaseValue = evalCharFormula(resistancePreviewBase || '0', finalContext);
-            const resistanceAppliedValue = resistanceBaseValue * (1 - (evalVal / 100));
+            const resistanceAppliedValue = afterResistance(resistanceBaseValue, evalVal);
             const resistanceAppliedDisplayValue = Number.isInteger(resistanceAppliedValue)
               ? resistanceAppliedValue.toString()
               : resistanceAppliedValue.toFixed(2).replace(/\.?0+$/, '');
@@ -9154,12 +9026,16 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
                       ))}
                     </select>
                   ) : resistanceMode ? (
+                    <>
+                    <input type="text" value={attr.value} placeholder="0 / immune" aria-label={'Resistance ' + attr.name}
+                      title="Yüzde, formül, immune veya immunity" className="w-24 rounded bg-stone-900 p-2"
+                      onChange={e=>setItems(items.map((item,i)=>i===actualIndex ? {...item,value:e.target.value} : item))}/>
                     <div className="mr-auto flex flex-col rounded-lg border border-emerald-800/25 bg-black/25 px-3 py-2">
                       <span className="text-[10px] uppercase tracking-[0.16em] text-stone-500">After Resistance</span>
                       <span className={`font-mono text-lg font-bold ${resistanceAppliedValue <= resistanceBaseValue ? 'text-emerald-300' : 'text-rose-300'}`}>
                         {resistanceAppliedDisplayValue}
                       </span>
-                    </div>
+                    </div></>
                   ) : (
                     <input
                       type="text"
@@ -9219,7 +9095,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
             setInCombat(true);
             setCastReport(null);
             addRollResults(initiative,true);
-            setActionNotice('Savaş başladı. Kaydetmek için Save düğmesine bas.');
+            setActionNotice('Savaş başladı.');
           }}/>}
         {isCharacterOwner && (studio === 'import' || editingAction) && <ActionStudio choices={choices} action={editingAction}
           close={() => setStudio(null)} onEdit={saveAutomation} onImport={importBlueprint}/>}
@@ -9539,7 +9415,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
                     : 'border-emerald-800/40 bg-emerald-950/20 text-emerald-200'
                 }`}
               >
-                {isSheetSyncing ? (temporary ? 'Saving battle sheet…' : 'Syncing spreadsheet...') : sheetSyncStatus.message}
+                {sheetSyncStatus.message}
               </div>
             )}
             {/* Visibility dropdown — only owner can change */}
@@ -9559,8 +9435,8 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
                   onChange={(e) => setSendToSpreadsheet(e.target.value === 'send')}
                   className="bg-stone-900 border border-stone-700 rounded px-3 py-2 text-sm text-amber-200 focus:outline-none focus:border-amber-500/50 cursor-pointer"
                 >
-                  <option value="send">Sheet sync on</option>
-                  <option value="skip">Sheet sync off</option>
+                  <option value="send">Sheets export on</option>
+                  <option value="skip">Sheets export off</option>
                 </select>
               </>
             ) : (
@@ -9568,20 +9444,11 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
                 {selectedCharacter.visibility === 'public' ? '🌐 Public' : '🔒 Private'}
               </span>
             )}
-            <button
-              onClick={handleReloadFromFirestore}
-              disabled={!selectedCharacter || !userId || userId === 'guest' || isSheetSyncing}
-              className="flex items-center gap-2 px-4 py-2 bg-stone-900/40 border border-stone-700/40 rounded hover:bg-stone-900/60 hover:border-amber-500/60 text-stone-200 text-sm cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              <RefreshCw size={16} /> Load
-            </button>
-            <button onClick={handleSaveAll} disabled={(!canEditInventory && !isCharacterOwner) || isSheetSyncing} className="flex items-center gap-2 px-4 py-2 bg-amber-900/40 border border-amber-800/40 rounded hover:bg-amber-900/60 hover:border-amber-500/80 text-amber-200 text-sm cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
-              <Save size={16} /> Save
-            </button>
+            {syncIndicator}
           </div>
         </div>
         <RollCounters battle={battle} bank={bank} setBank={setBank} setBattle={setBattle}
-          disabled={!isCharacterOwner || castBusy || isSheetSyncing}/>
+          disabled={!isCharacterOwner || castBusy}/>
         {actionNotice && <div className="action-notice" role="status">{actionNotice}<button aria-label="Dismiss message" onClick={() => setActionNotice('')}><X size={15}/></button></div>}
         <div className="sheet-navigation">
           <div className="sheet-nav-row">
@@ -9630,7 +9497,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
                 );
               })}
             </div>
-            <button className="combat-mode" aria-pressed={inCombat} disabled={!isCharacterOwner || isSheetSyncing || castBusy}
+            <button className="combat-mode" aria-pressed={inCombat} disabled={!isCharacterOwner || castBusy}
               title="Savaş dışında AP harcanmaz. Tur ve savaş sonu işlemleri için Time & rests menüsünü kullan."
               onClick={() => {
                 if (!inCombat && prompts.length) {
@@ -9641,7 +9508,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
                 setLastRoll(undefined);
                 if (inCombat) exitCombat();
                 else setInCombat(true);
-                setActionNotice((inCombat ? 'Savaş dışında AP harcanmaz.' : 'Savaşta AP harcanır.') + ' Kaydetmek için Save düğmesine bas.');
+                setActionNotice((inCombat ? 'Savaş dışında AP harcanmaz.' : 'Savaşta AP harcanır.'));
               }}>
               {inCombat ? 'Savaşta · AP açık' : 'Savaş dışı · AP yok'}
             </button>
@@ -10020,7 +9887,9 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
 
         <div className="space-y-8">
           {activeSheetTab === 'bio' && activeBioSubTab === 'play' && (
-            <PlayDesk reportKey={castReport?.key} key={selectedCharacter.id + lastImport} latest={lastImport} sheet={sheet} choices={choices} renderAction={actionButtons}
+            <PlayDesk resistanceList={<ResistanceList rows={resistances.map(({id,name})=>({
+              id,name,value:finalContext[id] ?? 0,immunity:immunities.has(id)
+            }))}/>} reportKey={castReport?.key} key={selectedCharacter.id + lastImport} latest={lastImport} sheet={sheet} choices={choices} renderAction={actionButtons}
               openImport={isCharacterOwner ? () => setStudio('import') : undefined}
               openTab={source => setActiveSheetTab(source === 'generalItems' ? 'inventory' : source)}
               visible={(entry,source) => !entry.hidden && isFolderVisible(
@@ -14653,14 +14522,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
                   >
                     <Plus size={16} /> Create From This
                   </button>
-                  <button
-                    onClick={handleSaveAll}
-                    disabled={!canEditInventory && !isCharacterOwner}
-                    className="flex-1 px-4 py-2 bg-amber-900/40 border border-amber-800/40 rounded hover:bg-amber-900/60 hover:border-amber-500/80 text-amber-200 transition-colors text-sm font-bold tracking-wider cursor-pointer flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
-                    style={{ fontFamily: "'Cinzel', serif" }}
-                  >
-                    <Save size={16} /> Save
-                  </button>
+                  {syncIndicator}
                 </div>
               </div>
             )}

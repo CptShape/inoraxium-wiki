@@ -20,7 +20,7 @@ const characters = [
   {id:'kaldor',name:'Kaldor Flint',race:'Dwarf',className:'Vanguard',visibility:'public',bars:[{id:'bar_focus',name:'Focus',currentValue:'1',maxValue:'',mode:'resource',resetValue:'5',resetTrigger:'battle-end'}],mainAttributes:[{id:'wis',name:'WIS',value:'12'}]},
 ];
 
-async function useEmulator(page: Page, uid: string, name: string) {
+async function useEmulator(page: Page, uid: string, name: string, viewOwner = uid) {
   page.on('pageerror', error => { throw error; });
   const diagnostics: string[] = [];
   const app = initializeApp({projectId:'demo-tracked-battles'},'seed-'+uid);
@@ -39,9 +39,12 @@ async function useEmulator(page: Page, uid: string, name: string) {
   `}));
   await page.route('**/src/lib/firestore.ts',route=>route.fulfill({contentType:'application/javascript',body:`
     export * from './firestore.ts?battleOriginal';
-    export const loadCharacters=async()=>${JSON.stringify(fixtures)};
-    export const subscribeCharacterById=(id,uid,receive)=>{ const c=${JSON.stringify(fixtures)}.find(x=>x.id===id);
-      receive(c); return ()=>{}; };
+    export const loadCharacters=async()=>${JSON.stringify(viewOwner===uid ? fixtures :
+      [{...characters[0],id:viewOwner+'-elara',userId:viewOwner}])};
+    export const loadFavorites=async()=>[];
+    export const loadAdminAccess=async()=>({isAdmin:false});
+    export const loadUserProfiles=async()=>[];
+    export const loadUserDiceSettings=async()=>({macros:[],webhookUrl:'',autoSend:false});
   `}));
   await page.route('**/src/lib/firestore.ts?battleOriginal',async route => {
     const response = await route.fetch();
@@ -142,8 +145,8 @@ test('public lobby, private additions, initiative and live DM transfer', async (
     const instanceSheet = owner.getByRole('region',{name:'Mire Goblin 1 character sheet'});
     await instanceSheet.getByRole('button',{name:'Attributes',exact:true}).click();
     await instanceSheet.getByRole('textbox',{name:'Current Combat AP',exact:true}).fill('3');
-    await instanceSheet.getByRole('button',{name:'Save',exact:true}).click();
-    await expect(instanceSheet.getByText('Saved to this battle.')).toBeVisible();
+    await expect(instanceSheet.locator('.sheet-live')).toHaveText(/Yerel kayıt|Güncel|Savaşta kayıtlı/);
+    await expect(instanceSheet.getByText('Savaşta kayıtlı')).toBeVisible();
     await expect(owner.getByLabel('Mire Goblin 1 Combat AP')).toHaveValue('3');
     await expect(owner.getByLabel('Mire Goblin 2 Combat AP')).toHaveValue('2');
     await owner.getByRole('button',{name:'Close character sheet'}).click();
@@ -151,7 +154,7 @@ test('public lobby, private additions, initiative and live DM transfer', async (
     const linkedSheet = owner.getByRole('region',{name:'Elara Vane character sheet'});
     await linkedSheet.getByRole('button',{name:'Attributes',exact:true}).click();
     await linkedSheet.getByRole('textbox',{name:'Current Combat AP',exact:true}).fill('2');
-    await linkedSheet.getByRole('button',{name:'Save',exact:true}).click();
+    await expect(linkedSheet.locator('.sheet-live')).toHaveText(/Yerel kayıt|Güncel|Savaşta kayıtlı/);
     await expect(observer.getByRole('row').filter({hasText:'Elara Vane'}).getByRole('meter',{name:'Combat AP'})).toHaveAttribute('value','2');
     await owner.getByRole('button',{name:'Close character sheet'}).click();
     await owner.getByRole('button',{name:'Add Character'}).click();
@@ -227,4 +230,34 @@ test('public lobby, private additions, initiative and live DM transfer', async (
   } finally {
     await Promise.all([owner.close(),observer.close(),deleteApp(auditApp)]);
   }
+});
+
+test('two open sheets preserve independent bar edits and reflect remote changes',async({browser})=>{
+  const a=await browser.newPage(), b=await browser.newPage(), viewer=await browser.newPage();
+  const uid='sync-'+Date.now();
+  try {
+    for (const tab of [a,b]) {
+      await useEmulator(tab,uid,'Player');
+      await tab.goto('http://127.0.0.1:5178/inoraxium-wiki/#tools/characters');
+      await tab.getByRole('button',{name:'Load Character Sheet'}).click();
+      await tab.getByRole('button',{name:'Attributes',exact:true}).click();
+      await expect(tab.getByRole('button',{name:/^(Save|Load)$/})).toHaveCount(0);
+    }
+    const cap=(p:Page)=>p.getByLabel('Current Combat AP',{exact:true});
+    const rap=(p:Page)=>p.getByLabel('Current Reaction AP',{exact:true});
+    await Promise.all([cap(a).fill('1'),rap(b).fill('4')]);
+    for (const tab of [a,b]) {
+      await expect(cap(tab)).toHaveValue('1');
+      await expect(rap(tab)).toHaveValue('4');
+    }
+    await useEmulator(viewer,uid+'-viewer','Viewer',uid);
+    await viewer.goto('http://127.0.0.1:5178/inoraxium-wiki/#tools/characters');
+    await viewer.getByRole('button',{name:'Load Character Sheet'}).click();
+    const meter = viewer.locator('.desk-meter').filter({hasText:'Reaction AP'});
+    await expect(meter).toContainText('4');
+    await expect(viewer.locator('.combat-mode')).toBeDisabled();
+    await rap(a).fill('3');
+    await expect(meter).toContainText('3');
+    await expect(rap(b)).toHaveValue('3');
+  } finally { await a.close(); await b.close(); await viewer.close(); }
 });

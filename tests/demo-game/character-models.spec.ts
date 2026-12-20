@@ -38,9 +38,11 @@ const filename = `__viewer qa ${randomUUID()}.GLB`;
 const fixturePath = path.resolve('public/models', filename);
 const fbxFilename = `__viewer qa ${randomUUID()}.FBX`;
 const fbxFixturePath = path.resolve('public/models', fbxFilename);
+// Keep the ASCII header clear of FBXLoader's sparse binary signature check.
+const fbxData = '; model\n' + animatedFbx();
 test.beforeAll(async () => {
   await writeFile(fixturePath, animatedGlb(), { flag: 'wx' });
-  await writeFile(fbxFixturePath, animatedFbx(), { flag: 'wx' });
+  await writeFile(fbxFixturePath, fbxData, { flag: 'wx' });
 });
 test.afterAll(async () => { await Promise.all([unlink(fixturePath), unlink(fbxFixturePath)]); });
 
@@ -71,7 +73,7 @@ test.beforeEach(async ({ page }) => {
 test('select, save, reopen, view and clear a character model', async ({ page, request }) => {
   const catalog = await (await request.get('models/index.json')).json();
   expect(catalog).toContainEqual({ path: filename, bytes: animatedGlb().length });
-  expect(catalog).toContainEqual({ path: fbxFilename, bytes: Buffer.byteLength(animatedFbx()) });
+  expect(catalog).toContainEqual({ path: fbxFilename, bytes: Buffer.byteLength(fbxData) });
   expect(catalog.every((entry: { path: string }) => /\.(glb|fbx)$/i.test(entry.path))).toBe(true);
   await page.goto('#homebrew-character-sheet/model-qa');
   await expect(page.getByRole('button', { name: '3D', exact: true })).toBeDisabled();
@@ -82,7 +84,7 @@ test('select, save, reopen, view and clear a character model', async ({ page, re
   const select = page.getByLabel('Character 3D model', { exact: true });
   await select.selectOption(filename);
   await expect(page.getByRole('button', { name: 'Zoom in', exact: true })).toBeEnabled({ timeout: 30000 });
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('.sheet-live')).toHaveText('Yerel kayıt');
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('battleTrackerLocalCharacters')!)[0].model3dPath)).toBe(filename);
   await page.reload();
   await page.getByRole('button', { name: 'Load Character Sheet' }).click();
@@ -135,7 +137,7 @@ test('select, save, reopen, view and clear a character model', async ({ page, re
   await page.getByRole('button', { name: 'Load Character Sheet' }).click();
   await page.getByRole('button', { name: '3D Model', exact: true }).click();
   await select.selectOption('');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('.sheet-live')).toHaveText('Yerel kayıt');
   await page.goto('#homebrew-character-sheet/model-qa');
   await expect(page.getByRole('button', { name: '3D', exact: true })).toBeDisabled();
 });
@@ -168,7 +170,7 @@ test('FBX selection persists and renders with animation and camera controls', as
   await page.getByRole('button', { name: '3D Model', exact: true }).click();
   await page.getByLabel('Character 3D model', { exact: true }).selectOption(fbxFilename);
   await expect(page.getByRole('button', { name: 'Zoom in', exact: true })).toBeEnabled({ timeout: 30000 });
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('.sheet-live')).toHaveText('Yerel kayıt');
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('battleTrackerLocalCharacters')!)[0].model3dPath)).toBe(fbxFilename);
   await page.goto('#homebrew-character-sheet/model-qa');
   await page.getByRole('button', { name: '3D', exact: true }).click();

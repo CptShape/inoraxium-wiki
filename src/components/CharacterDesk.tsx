@@ -276,7 +276,7 @@ export function ActionButtons({ reroll, instrument, values, modifier, inCombat, 
     </div>
     {editable && <div className="desk-tools">
       <button title="Edit automation" aria-label={'Edit automation for ' + action.name} onClick={() => edit(ref)}><Pencil size={14}/>{!plan && 'Automate'}</button>
-      {plan && <button className="hero-btn" disabled={!!reason || busy} onClick={() => plan.extraTargetAP ? setSelecting(true) : cast(ref, 1)}><Sparkles size={14}/>{action.instrumentAction === 'bonus-damage' ? 'Hesapla' : source === 'spells' ? 'Cast' : 'Use'}</button>}
+      {plan && <button className="hero-btn" disabled={!!reason || busy} onClick={() => plan.extraTargetAP ? setSelecting(true) : cast(ref, 1)}><Sparkles size={14}/>{action.instrumentAction === 'bonus-damage' ? 'Hesapla' : source === 'spells' && action.isSpellCast !== false ? 'Cast' : 'Use'}</button>}
     </div>}
     {selecting && editable && plan?.extraTargetAP && <TargetDialog effects={effects} entry={entry} action={action} choices={choices} inCombat={inCombat}
       cancel={() => setSelecting(false)} confirm={count => { setSelecting(false); cast(ref, count); }}/>}
@@ -293,7 +293,8 @@ export function ActionButtons({ reroll, instrument, values, modifier, inCombat, 
   </div>;
 }
 
-export function PlayDesk({ reportKey, sheet, choices, renderAction, openImport, openTab, roll, visible, latest }: {
+export function PlayDesk({ resistanceList, reportKey, sheet, choices, renderAction, openImport, openTab, roll, visible, latest }: {
+  resistanceList: React.ReactNode;
   latest: string;
   reportKey?: string;
   sheet: Sheet; choices: Target[]; renderAction: (entry: Entry, action: CharacterAction, source: Source) => React.ReactNode;
@@ -312,11 +313,11 @@ export function PlayDesk({ reportKey, sheet, choices, renderAction, openImport, 
       ? reportKey === actionKey({source,entryId:entry.id,actionId:action.id}) || !previewAction(entry,action,choices,sheet.inCombat).reason : sourceLabels[source] === filter))
     && (kind === 'All' || actionKind(entry,action) === kind)
     && fold([entry.name,action.name,action.description,entry.description].join(' ')).includes(fold(search)));
-  // Group related equipment actions without merging their costs or reports.
+  // One spell or equipment card, separate resource checks and reports for each mode.
   const cards = new Map<string, typeof shown>();
   for (const row of shown) {
     const {source,entry,action} = row;
-    const group = source === 'inventory' && (action.instrumentAction ? 'instrument' : actionKind(entry,action) === 'Attack' && 'attack');
+    const group = source === 'spells' ? 'spell' : source === 'inventory' && (action.instrumentAction ? 'instrument' : actionKind(entry,action) === 'Attack' && 'attack');
     const key = JSON.stringify([source,entry.id,group || null,group ? null : action.id]);
     const card = cards.get(key);
     if (card) card.push(row);
@@ -334,6 +335,7 @@ export function PlayDesk({ reportKey, sheet, choices, renderAction, openImport, 
       <header><h3><FlaskConical/> Active statuses</h3><button aria-label="Open statuses" onClick={() => openTab('statuses')}><ChevronRight size={16}/></button></header>
       {sheet.statuses.filter(s => s.active !== false && visible(s,'statuses')).map(s => <div className="desk-condition" key={s.id}><b>{s.name}</b><span>{s.rollModifier ? (s.rollModifier > 0 ? '+' : '') + s.rollModifier + ' to dice rolls' : s.duration} {s.rollModifier ? '' : s.durationType}{Number(s.duration) > 1 && ['minute','round','battle'].includes(s.durationType || '') ? 's' : ''}</span></div>)}
       {!sheet.statuses.some(s => s.active !== false && visible(s,'statuses')) && <p>No active statuses</p>}
+      {resistanceList}
     </aside>
     <section>
       <header><h3><WandSparkles/> Actions</h3>{openImport && <button className="hero-btn" onClick={openImport}><Plus size={16}/> Import JSON</button>}</header>
@@ -348,20 +350,32 @@ export function PlayDesk({ reportKey, sheet, choices, renderAction, openImport, 
           {actionKinds.map(type => <option key={type}>{type}</option>)}
         </select>
       </label>
-      {Array.from(cards, ([key,rows]) => <article className="play-action" key={key}>
+      {Array.from(cards, ([key,rows]) => {
+        const first = rows[0];
+        const multi = first.source === 'spells' && rows.length > 1;
+        const line = first.action.description?.split('\n')[0];
+        const shared = multi && line && rows.every(r=>r.action.description?.startsWith(line+'\n')) ? line : '';
+        return <article className="play-action" key={key}>
+        {multi && <div className="spell-heading">
+          <small>Spell · {rows.length} seçenek</small><h4>{first.entry.name}</h4>
+          {shared && <p>{shared}</p>}
+          {first.entry.description && <details className="action-background"><summary>Detaylar</summary><p>{first.entry.description}</p></details>}
+        </div>}
         {rows.map(({entry,action,source}, index) => <div className="play-mode" key={action.id} role="group" aria-label={actionTitle(entry,action)}>
         <div className="play-title"><div>
-          {index === 0 && <small>{sourceLabels[source]} · {action.instrumentAction ? 'Instrument' : actionKind(entry,action)}</small>}
-          <h4>{index === 0 ? actionTitle(entry,action) : action.name}{!action.automation && <small> · Manual</small>}</h4>
+          {!multi && index === 0 && <small>{sourceLabels[source]} · {action.instrumentAction ? 'Instrument' : actionKind(entry,action)}</small>}
+          <h4>{!multi && index === 0 ? actionTitle(entry,action) : action.name}{!action.automation && <small> · Manual</small>}</h4>
         </div>
           {!action.automation && (action.macros || []).map((macro,i) => <button key={macro.id} onClick={() => roll(entry,action,source,i)}><Dices size={15}/>{macro.name || macro.formula}</button>)}
         </div>
-        {(action.description || entry.description) && <p>{action.description || entry.description}</p>}
-        {index === 0 && action.description && entry.description && !action.description.includes(entry.description) &&
+        {shared ? <details className="action-background"><summary>Etki ayrıntıları</summary>
+          <p>{action.description.slice(shared.length).trim()}</p></details>
+          : (action.description || (!multi && entry.description)) && <p>{action.description || entry.description}</p>}
+        {!multi && index === 0 && action.description && entry.description && !action.description.includes(entry.description) &&
           <details className="action-background"><summary>Detaylar</summary><p>{entry.description}</p></details>}
         {renderAction(entry,action,source)}
         </div>)}
-      </article>)}
+      </article>})}
       {!shown.length && <div className="desk-empty"><BookOpen/><h3>{entries.length ? 'No matching actions' : 'No actions yet'}</h3>
         {entries.length ? <button onClick={() => { setFilter('All'); setKind('All'); setSearch(''); }}>Show all actions</button> :
           <button onClick={() => openTab('spells')}>Open spell editor <ArrowRight size={15}/></button>}

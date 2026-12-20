@@ -1,3 +1,4 @@
+import { immune } from './resistance';
 import {
   CharacterBar,
   CharacterData,
@@ -217,6 +218,9 @@ export const buildCharacterFormulaContext = (character: CharacterData | null | u
   const charSpells = character.spells || [];
   const modFormula = character.modifierFormula || 'Math.floor((@value - 10) / 2)';
 
+  const immunities = new Set<string>();
+  const resistanceIds = new Set(resistances.map(attr => attr.id));
+  resistances.forEach(attr => { if (immune(attr.value)) immunities.add(attr.id); });
   const baseAttrs = [...mainAttrs, ...secondaryAttrs, ...otherAttrs, ...resistances];
   const skillAttrs = skills;
   const allAttrs = [...baseAttrs, ...skillAttrs];
@@ -259,6 +263,7 @@ export const buildCharacterFormulaContext = (character: CharacterData | null | u
       (status.effects || []).forEach(effect => {
         if (effect.effectType && effect.effectType !== 'attribute') return;
         if ((effect.active ?? true) && effect.targetId && targetIds.includes(effect.targetId)) {
+          if (resistanceIds.has(effect.targetId) && immune(effect.value)) { immunities.add(effect.targetId); return; }
           const effVal = evalCharacterFormula(effect.value || '0', sourceContext, statusLocalContext);
           if (!effectBuckets[effect.targetId]) effectBuckets[effect.targetId] = [];
           effectBuckets[effect.targetId].push(effVal);
@@ -269,6 +274,7 @@ export const buildCharacterFormulaContext = (character: CharacterData | null | u
         (action.effects || []).forEach(effect => {
           if (effect.effectType && effect.effectType !== 'attribute') return;
           if ((effect.active ?? true) && effect.targetId && targetIds.includes(effect.targetId)) {
+            if (resistanceIds.has(effect.targetId) && immune(effect.value)) { immunities.add(effect.targetId); return; }
             const effVal = evalCharacterFormula(effect.value || '0', sourceContext, statusLocalContext);
             if (!effectBuckets[effect.targetId]) effectBuckets[effect.targetId] = [];
             effectBuckets[effect.targetId].push(effVal);
@@ -299,6 +305,7 @@ export const buildCharacterFormulaContext = (character: CharacterData | null | u
       (item.effects || []).forEach(effect => {
         if (effect.effectType && effect.effectType !== 'attribute') return;
         if ((effect.active ?? true) && effect.targetId && targetIds.includes(effect.targetId)) {
+          if (resistanceIds.has(effect.targetId) && immune(effect.value)) { immunities.add(effect.targetId); return; }
           const effVal = evalCharacterFormula(effect.value || '0', sourceContext, itemLocalContext);
           if (!effectBuckets[effect.targetId]) effectBuckets[effect.targetId] = [];
           effectBuckets[effect.targetId].push(effVal);
@@ -309,6 +316,7 @@ export const buildCharacterFormulaContext = (character: CharacterData | null | u
         (action.effects || []).forEach(effect => {
           if (effect.effectType && effect.effectType !== 'attribute') return;
           if ((effect.active ?? true) && effect.targetId && targetIds.includes(effect.targetId)) {
+            if (resistanceIds.has(effect.targetId) && immune(effect.value)) { immunities.add(effect.targetId); return; }
             const effVal = evalCharacterFormula(effect.value || '0', sourceContext, itemLocalContext);
             if (!effectBuckets[effect.targetId]) effectBuckets[effect.targetId] = [];
             effectBuckets[effect.targetId].push(effVal);
@@ -324,6 +332,7 @@ export const buildCharacterFormulaContext = (character: CharacterData | null | u
       (item.effects || []).forEach(effect => {
         if (effect.effectType && effect.effectType !== 'attribute') return;
         if ((effect.active ?? true) && effect.targetId && targetIds.includes(effect.targetId)) {
+          if (resistanceIds.has(effect.targetId) && immune(effect.value)) { immunities.add(effect.targetId); return; }
           const effVal = evalCharacterFormula(effect.value || '0', sourceContext, itemLocalContext);
           if (!effectBuckets[effect.targetId]) effectBuckets[effect.targetId] = [];
           effectBuckets[effect.targetId].push(effVal);
@@ -334,6 +343,7 @@ export const buildCharacterFormulaContext = (character: CharacterData | null | u
         (action.effects || []).forEach(effect => {
           if (effect.effectType && effect.effectType !== 'attribute') return;
           if ((effect.active ?? true) && effect.targetId && targetIds.includes(effect.targetId)) {
+            if (resistanceIds.has(effect.targetId) && immune(effect.value)) { immunities.add(effect.targetId); return; }
             const effVal = evalCharacterFormula(effect.value || '0', sourceContext, itemLocalContext);
             if (!effectBuckets[effect.targetId]) effectBuckets[effect.targetId] = [];
             effectBuckets[effect.targetId].push(effVal);
@@ -348,6 +358,7 @@ export const buildCharacterFormulaContext = (character: CharacterData | null | u
         (action.effects || []).forEach(effect => {
           if (effect.effectType && effect.effectType !== 'attribute') return;
           if ((effect.active ?? true) && effect.targetId && targetIds.includes(effect.targetId)) {
+            if (resistanceIds.has(effect.targetId) && immune(effect.value)) { immunities.add(effect.targetId); return; }
             const effVal = evalCharacterFormula(effect.value || '0', sourceContext, spellLocalContext);
             if (!effectBuckets[effect.targetId]) effectBuckets[effect.targetId] = [];
             effectBuckets[effect.targetId].push(effVal);
@@ -386,7 +397,7 @@ export const buildCharacterFormulaContext = (character: CharacterData | null | u
 
     baseAttrs.forEach(attr => {
       if (attr.id) {
-        nextContext[attr.id] = evalCharacterFormula(attr.value || '0', previousContext);
+        nextContext[attr.id] = immunities.has(attr.id) ? 100 : evalCharacterFormula(attr.value || '0', previousContext);
       }
     });
 
@@ -402,6 +413,7 @@ export const buildCharacterFormulaContext = (character: CharacterData | null | u
       { ...previousContext, ...attributesWithStatuses },
     );
 
+    immunities.forEach(id => { attributesWithItemEffects[id] = 100; });
     mainAttrIds.forEach(attrId => {
       const attrValue = attributesWithItemEffects[attrId] || 0;
       const formula = modFormula.replace(/@value/g, attrValue.toString());

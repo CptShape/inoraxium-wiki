@@ -7,7 +7,7 @@ Bu rehber, bir karakterin kurallarını oynanabilir aksiyonlara dönüştürmek 
 1. Kaynak ile düzenlenecek hedefi ad, belge kimliği ve sahiplik üzerinden doğrula. Orijinal ile Copy farklı kayıtlardır. Yalnızca yetki verilen hedefi değiştir.
 2. Büyü kitabı, ekipman, genel eşyalar, aktif ve pasif statüler, bağlı efektler, yerel değişkenler, makrolar, scriptler ve barları birlikte oku. Açıklamayı eski otomasyonla karşılaştır. Aynı kimlik yeni bir büyü için kullanılmış olabilir. Eklenen, kaldırılan, değişen ve hedefe özgü kayıtları ayrı listele.
 3. Her mekanik için tetikleyici, oyuncu seçimi, koşul, ödeme, formülün sahibi, sonuç, süre, yenilenme ve DM adımını çıkar. Eldeki açık kararları koru. STAT ile MOD, parantez, eşitlik, yuvarlama, birikme veya iki kez çalışan zarlar belirsizse yalnızca eksik kararı sor.
-4. Yeni karakter için [karakter sözleşmesini](character-blueprints.md), Play → Import JSON için [aksiyon sözleşmesini](action-blueprints.md) izle. İçe aktarımdan sonra bağları kontrol et ve Save ile kaydet. Mevcut aksiyonda kalem veya Automate üzerinden çalışmak yinelenen kayıtları önler.
+4. Yeni karakter için [karakter sözleşmesini](character-blueprints.md), Play → Import JSON için [aksiyon sözleşmesini](action-blueprints.md) izle. İçe aktarımdan sonra bağları ve otomatik kayıt göstergesini kontrol et. Mevcut aksiyonda kalem veya Automate üzerinden çalışmak yinelenen kayıtları önler.
 
 | Gereksinim | Uygulama yeri |
 |---|---|
@@ -87,14 +87,22 @@ const ring: StartQuestion[] = [{
 - Soru yoksa savaş düğmesi doğrudan çalışır. Sorular varsa tek pencerede toplanır. Eksik seçim ve aralık dışı değerle başlatma. Vazgeç veya Escape durumunda zar ve kaynak değişmemeli.
 - Sayısal cevap 0 ile `max` arasında tam sayıdır. `perUnit` cevaba göre çarpılır. Örnekteki yük sayısı otomatik stok tüketmez. Bonuslar toplanır, avantaj bir kez uygulanır. Gerekli WIS MOD ile Reaction AP barını kontrol et. Bar için `bar_rap` veya Reaction AP adı kullanılır.
 - Onayda Initiative normalde `1d20 + @wis_mod`, avantajda `2d20kh1 + @wis_mod` ile atılır. Sabit Initiative bonusu ve etkin zar değiştiricileri ayrıca eklenir. Reaction başlangıçta artar. Savaştan çıkışta başlangıç öncesi miktarın üstündeki fazlalık kaldırılır. Harcanmış puan geri verilmez. End Battle ayrıca savaş sürelerini ve yenilenmeleri işler.
-- `rerolls` genel haktır. `battleResources` seçimler, Initiative ve savaşa özel sayaçları saklar. Kullanılabilir geçici hak `max(0, initial + kills * perKill - spent)` kadardır. Kill elle eklenir. Geri alma harcanmış hakkı geçersiz kılamaz. Önce geçici hakkı tüket. Savaş bitince genel hakları koru. Save ve yeniden yüklemeyle sayaçları doğrula.
+- `rerolls` genel haktır. `battleResources` seçimler, Initiative ve savaşa özel sayaçları saklar. Kullanılabilir geçici hak `max(0, initial + kills * perKill - spent)` kadardır. Kill elle eklenir. Geri alma harcanmış hakkı geçersiz kılamaz. Önce geçici hakkı tüket. Savaş bitince genel hakları koru. Otomatik kayıt tamamlanınca sayfayı yenileyip sayaçları doğrula.
 - Reroll son zar grubunu aynı girdilerle yeniler. AP, stok ve kullanımlar tekrar düşmez. Önceki zarın lanet veya doğal 20 yenilemesi geri alınır. Yeni sonuç rapor ve geçmişte eskisinin yerini alır. Sabit hesapta, hak yokken veya geçersizleşmiş eski sonuçta yeni zar atılmamalı. Ekipman veya statüler sonradan değiştiyse eski anlık görüntüyle bu düzenlemeleri ezme.
 - Son zarın tekrarlanabilmesi oturuma özeldir. Sayfa yenileme sonrasında eski zarı geri oynatma. Discord’a daha önce gönderilen mesaj kalır. Yeni paylaşım Reroll olarak işaretlenir. Başka karakterlere elle uygulanmış hasar veya iyileştirmeyi DM düzeltir.
 
-## 6. Değişikliği doğrula ve taşı
+## 6. Kartlar, direnç ve canlı kayıt
+
+- Bir büyünün modlarını aynı büyü kaydının `actions` dizisine koy. Play bunları tek kartta ayrı bölümler olarak gösterir. Magical Melodies dört bölüm, Sing the Pain Away ile Divert iki bölüm, Vos Can Magicae ile alan hasarı iki bölümdür. Ortak ilk satırı izleyen satırlar varsa ortak kural bir kez gösterilir. Her modun açıklaması tek başına Discord’da da anlaşılmalı.
+- `resistances` içinde doğrudan değer veya o kimliği hedefleyen etkin nitelik efektinde `immune` ya da `immunity` kullan. Büyük küçük harf fark etmez. Etkin bağışıklık diğer yüzdeleri geçersiz kılar. Formüller 100 görür, oyuncu IMMUNE görür. Sayısal 100 ise yüzde olarak kalır. Eski yüksek değerleri yalnız açıklama açıkça bağışıklık tanımlıyorsa dönüştür. Kaynak şablonunu ve bağlı statüyü birlikte kontrol et.
+- Play’de bir dirence tıklayıp gelen hasarı gir. Sonuç `max(0, hasar × (100 − direnç) / 100)` olur ve HP değişmez. 100 hasar için %50, −%25 ve bağışıklık sırasıyla 50, 125 ve 0 verir.
+- Sheet’teki değişiklikler otomatik kaydolur. Play ve Battle Tracker aynı düzenleyiciyi kullanır. Bağlı karakter için karakter belgesi, geçici savaş kopyası için yalnız karşılaşmadaki kopya güncellenir. Konuk verileri cihazda kalır. Kaydetme hatasında göstergeyi ve tekrar deneme seçeneğini kontrol et.
+- [useLiveSheet](../../src/lib/useLiveSheet.ts) formun ilk dolumunu yerel düzenlemeden ayırır. [sheetEdit](../../src/lib/sheetEdit.ts) değişen alanları güncel kayıtla birleştirir. Yeni bir alan eklerken `hydrate` ve `draft` eşlemesini birlikte yap. Dizi öğelerine kalıcı kimlik ver. İki kullanıcı aynı alt alanı değiştirirse son yazım geçerli olur. Farklı barlarda eşzamanlı değişikliği ve salt okunur izleyiciyi emülatörde dene.
+
+## 7. Değişikliği doğrula ve taşı
 
 1. Yerel veride veya izin verilen kopyada çalış. Gerçek webhook’u testte engelle. Belge yedeğini, erişim bilgilerini, ekran görüntülerini ve gerçek oyuncu verilerini repoya ekleme.
-2. Önizleme, uygula ve rapor aynı kurala dayanmalı. Savaş içi ve dışı, sıfır ve yetersiz kaynak, son kullanım, iptal, aynı adlı iki kaynak, ekipmanı çıkarıp takma ve Save → Load senaryolarını dene. Mobilde ilk aksiyona erişimi ve sonuç kutusunu kontrol et.
+2. Önizleme, uygula ve rapor aynı kurala dayanmalı. Savaş içi ve dışı, sıfır ve yetersiz kaynak, son kullanım, iptal, aynı adlı iki kaynak, ekipmanı çıkarıp takma ve otomatik kayıt → yeniden yükleme senaryolarını dene. Mobilde ilk aksiyona erişimi ve sonuç kutusunu kontrol et.
 3. Doğal 20 → düşük zar ve düşük zar → doğal 20 yönlerini dene. Reroll sonrasında yalnızca yeni dal kalmalı. Kill, genel hak, geçici hak, Initiative, tur ve savaş sonu kontrollerini birlikte çalıştır.
 4. Kod yayını gerekiyorsa yetkili yayın akışında yeni sürümü doğruladıktan sonra canlı veriyi taşı. Güncel kaydı tekrar oku. Yalnızca hedef alanları yaz. Firestore doğrudan güncellemesinde son okumanın `updateTime` önkoşulunu kullan. Çakışmada tekrar oku ve farkı yeniden değerlendir. Dizilerde diğer kayıtların sırası, kimliği, klasörü ve kullanımları korunmalı.
 5. Yazılan belgeyi geri oku ve beklenen sonuçla karşılaştır. Taşıma ikinci kez çalıştığında yeni kopyalar veya ek harcama üretmemeli. Kullanıcıya değişen karakteri, elle kalan adımları ve test sınırlarını bildir.
@@ -113,9 +121,11 @@ const ring: StartQuestion[] = [{
 Repo kökünde çalıştır.
 
 ```sh
-npx vitest run src/lib/actionBlueprint.test.ts src/lib/actionPreview.test.ts src/lib/battleStart.test.ts
-npx playwright test --config playwright.demo-game.config.ts character-desk.spec.ts
+npx vitest run src/lib/actionBlueprint.test.ts src/lib/actionPreview.test.ts src/lib/battleStart.test.ts src/lib/sheetEdit.test.ts
+npx playwright test --config playwright.demo-game.config.ts character-desk.spec.ts character-roster.spec.ts
 npm run build
 ```
+
+Battle Tracker ve çoklu ekran testleri için `demo-tracked-battles` Firestore emülatörü 127.0.0.1 üzerinde 8087 portunda çalışırken `BATTLE_TEST_EMULATOR=1` ile aynı Playwright yapılandırmasında `live-battle.spec.ts` çalıştır.
 
 [Tarayıcı testleri](../../tests/demo-game/character-desk.spec.ts) aksiyon sözleşmesindeki ilk iki JSON örneğini kullanır. Sözleşmeyi güncellerken bu örneklerin sırasını ve çalışabilirliğini koru.

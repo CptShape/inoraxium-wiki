@@ -13,6 +13,12 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/src/lib/firestore.ts', route => route.fulfill({ contentType:'application/javascript', body:`
     export * from './firestore.ts?actualRoster';
     export const loadCharacters = async () => JSON.parse(localStorage.getItem('roster-test-characters'));
+    export const subscribeCharacterById=()=>()=>{};
+    export const commitSheetEdit=async(c,uid,edit)=>{
+      const next={...c,...edit.after};
+      await saveCharacter(next);
+      return next;
+    };
     export const loadFavorites = async () => [];
     export const loadAdminAccess = async () => ({ isAdmin:false });
     export const loadUserProfiles = async () => [];
@@ -109,7 +115,7 @@ test('Codex character importer validates template IDs, uses the level budget, an
   await expect(page.locator('.roster-select')).toHaveCount(1);
   await page.getByText('Quick editor & access', {exact:true}).click();
   await page.getByLabel('Global category').selectOption('npc');
-  await page.getByRole('button',{name:'Save',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Save',exact:true})).toHaveCount(0);
   await expect(page.locator('.roster-select')).toHaveCount(0);
   await page.getByRole('button',{name:'NPC',exact:true}).click();
   await expect(page.locator('.roster-tiles')).toContainText(blueprint.name);

@@ -245,7 +245,7 @@ function EncounterView({ store,id,uid,name,back,start }: {
             <button type="button" aria-label="Close character sheet" onClick={() => { setDialog(undefined); setSelectedId(''); }}><X size={16}/></button></header>
           {sheet.character ? <div className="battle-embedded-sheet">
             <Characters key={selected.id} embeddedMode embeddedCharacterId={sheet.character.id} embeddedSheet={sheet.character}
-              saveEmbeddedTemporary={sheet.temporary ? character => store.saveTemporary(id,uid!,selected.id,character) : undefined}/>
+              saveEmbeddedTemporary={sheet.temporary ? edit => store.saveTemporary(id,uid!,selected.id,edit) : undefined}/>
           </div> : <p role="status">{sheet.unavailable ? 'This character sheet is unavailable to you.' : 'Loading character sheet…'}</p>}
         </section>}
       </div>

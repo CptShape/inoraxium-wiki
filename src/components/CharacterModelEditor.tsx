@@ -12,7 +12,7 @@ export default function CharacterModelEditor({ value, disabled, name, onChange }
   const selected = models.find(model => model.path === value);
   return <section className="rounded-2xl border border-amber-800/40 bg-stone-950/40 p-4 sm:p-6">
     <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
-      <div><h3 className="flex items-center gap-2 text-xl text-amber-200"><Box size={22} />3D Model</h3><p className="mt-2 text-sm text-stone-400">Choose a model for {name}. Save the character to apply your selection to Homebrew Overview.</p></div>
+      <div><h3 className="flex items-center gap-2 text-xl text-amber-200"><Box size={22} />3D Model</h3><p className="mt-2 text-sm text-stone-400">Choose a model for {name}. Your selection syncs to Homebrew Overview automatically.</p></div>
       <button type="button" onClick={reload} disabled={loading} className="flex items-center gap-2 rounded-lg border border-stone-600 px-3 py-2 text-sm text-stone-300 disabled:opacity-40"><RefreshCw size={14} />Refresh models</button>
     </div>
     <label className="block text-sm text-amber-100">Character 3D model

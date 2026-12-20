@@ -1,3 +1,4 @@
+import { applySheetEdit, type SheetEdit } from './sheetEdit';
 import type { Firestore, Transaction } from 'firebase/firestore';
 import { getFirestore, stripUndefinedDeep } from './firestore';
 import { AP_BAR_IDS, AP_LABELS, AP_VISIBILITY, combatSnapshot, nextEncounterTurn, quickCharacter, rollInitiative, setBattleAp, temporaryCharacter, withBattleAp, type QuickCharacterInput, type ApType, type BattleCombatant, type BattleViewer, type BattleStatus, type CombatSnapshot, type Encounter, type InitiativeMode } from './battleEncounter';
@@ -195,13 +196,17 @@ export async function openEncounterStore(dbOverride?: Firestore) {
       const next = (AP_VISIBILITY.indexOf(record.apVisibility ?? 'default') + 1) % AP_VISIBILITY.length;
       tx.update(rowRef(id,row),{apVisibility:AP_VISIBILITY[next]});
     }),
-    saveTemporary: (id: string, uid: string, row: string, character: CharacterData) => runTransaction(db,async tx => {
+    saveTemporary: (id: string, uid: string, row: string, edit: SheetEdit) => runTransaction(db,async tx => {
       await dm(tx,id,uid);
       const record = (await tx.get(rowRef(id,row))).data() as BattleCombatant | undefined;
       if (!record || (record.instance === null && record.characterId)) throw Error('Temporary combatant is unavailable.');
+      const current = (await tx.get(sheetRef(id,row))).data()?.character as CharacterData | undefined;
+      if (!current) throw Error('Temporary sheet is unavailable.');
+      const character = applySheetEdit(current,edit);
       const sheet = temporaryCharacter(character,row,character.name);
       writeTemporary(tx,id,row,sheet);
       tx.update(rowRef(id,row),{name:sheet.name});
+      return sheet;
     }),
     async status(id: string, uid: string, row: string, status: BattleStatus) {
       await runTransaction(db, async tx => {
