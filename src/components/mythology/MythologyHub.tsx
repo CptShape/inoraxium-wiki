@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { God, MythologyViewMode } from '../../types/mythology';
 import GodCard from './GodCard';
-import FamilyTreeView from './FamilyTreeView';
 import CategoryView from './CategoryView';
 import GodProfilePage from './GodProfilePage';
 

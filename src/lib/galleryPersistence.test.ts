@@ -26,6 +26,7 @@ vi.mock("firebase/firestore", () => ({
     update: sdk.batchUpdate,
     commit: sdk.batchCommit,
   }),
+  deleteField: vi.fn(),
   deleteDoc: sdk.deleteDoc,
   onSnapshot: sdk.onSnapshot,
   setDoc: vi.fn(),

@@ -1460,7 +1460,9 @@ export const ensureCampaignInvite = async (campaign: CampaignData): Promise<void
 
 const normalizeCampaign = (id: string, data: any): CampaignData => {
   const rawDmUserIds = Array.isArray(data.dmUserIds) ? data.dmUserIds.filter(Boolean) : [];
-  const playerUserIds = Array.isArray(data.playerUserIds) ? data.playerUserIds.filter(Boolean) : [];
+  const playerUserIds: string[] = Array.isArray(data.playerUserIds)
+    ? data.playerUserIds.filter((uid: unknown) => typeof uid === 'string' && uid.length > 0)
+    : [];
   const existingMembers = Array.isArray(data.members) ? data.members.filter((member: any) => member && member.uid) : [];
   const dmUserIds = unique(rawDmUserIds.length > 0 ? rawDmUserIds : [data.createdBy]);
   const memberMap = new Map<string, CampaignMember>();

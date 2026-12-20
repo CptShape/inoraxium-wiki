@@ -6,6 +6,7 @@ import { addEntryToPartyInventory, saveHomebrewEntry } from './firestore';
 const db = vi.hoisted(() => ({ current: {} as Record<string, unknown>, update: vi.fn(), fail: false }));
 vi.mock('firebase/app', () => ({ getApps: () => [{}], getApp: () => ({}), initializeApp: () => ({}) }));
 vi.mock('firebase/firestore', () => ({
+  deleteField: vi.fn(), writeBatch: vi.fn(),
   getFirestore: () => ({}), doc: (...args: unknown[]) => args.slice(1),
   arrayUnion: (entry: unknown) => ({ union: entry }),
   runTransaction: async (_db: unknown, callback: (tx: unknown) => Promise<unknown>) => {

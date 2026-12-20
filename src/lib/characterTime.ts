@@ -14,7 +14,6 @@ import {
   CharacterSpell,
   CharacterStatus,
   CharacterStatusDurationType,
-  StatusEffect,
 } from '../types/character';
 import {
   buildCharacterFormulaContext,
@@ -284,10 +283,10 @@ const applyScriptTrigger = (
       if (!condition.leftId) return condition;
 
       const isMatched = evaluateScriptCondition(condition, context, localContext);
-      const legacyStatusEntries: CharacterScriptStatusEntry[] = (condition.statusIds || [])
-        .map((statusId) => {
+      const legacyStatusEntries = (condition.statusIds || [])
+        .flatMap<CharacterScriptStatusEntry>((statusId) => {
           const template = nextStatuses.find(status => status.id === statusId && !status.scriptSourceConditionId);
-          if (!template) return null;
+          if (!template) return [];
           return {
             id: statusId,
             name: template.name || statusId,
@@ -296,8 +295,7 @@ const applyScriptTrigger = (
             onFalse: condition.onFalse || 'remove',
             appliedStatusInstanceIds: condition.appliedStatusInstanceIds || [],
           };
-        })
-        .filter((entry): entry is CharacterScriptStatusEntry => !!entry);
+        });
       const statusEntries = condition.statusEntries?.length ? condition.statusEntries : legacyStatusEntries;
       const normalizedEntries = statusEntries.map(entry => ({
         ...entry,

@@ -941,7 +941,7 @@ export const HomebrewLibraryViewer: React.FC<HomebrewLibraryViewerProps> = ({
 
   const getItemUpdateChoices = useCallback((sourceCharacter: CharacterData, ids: string[]): ItemUpdateChoice[] => {
     const requestedIds = Array.from(new Set(ids.map(id => id.trim()).filter(Boolean)));
-    return requestedIds.flatMap((id) => {
+    return requestedIds.flatMap<ItemUpdateChoice>((id) => {
       const generalItem = (sourceCharacter.generalItems || []).find(item => item.id === id);
       if (generalItem) {
         return [{
@@ -1281,15 +1281,13 @@ export const HomebrewLibraryViewer: React.FC<HomebrewLibraryViewerProps> = ({
   ), []);
 
   const updateSelectedEntry = useCallback(async (
-    updater: (
-      entry: CharacterGeneralItem | CharacterInventoryItem | CharacterSpell | CharacterStatus,
-    ) => CharacterGeneralItem | CharacterInventoryItem | CharacterSpell | CharacterStatus,
+    updater: <T extends LibraryEntry['entry']>(entry: T) => T,
   ) => {
     if (!character || !selectedEntry) return;
     const baseCharacter = await loadCharacterById(character.id, userId) || character;
 
-    const replaceEntry = <T extends { id: string }>(items: T[] | undefined) => (
-      (items || []).map(item => (item.id === selectedEntry.entry.id ? updater(item as any) as T : item))
+    const replaceEntry = <T extends LibraryEntry['entry']>(items: T[] | undefined) => (
+      (items || []).map(item => (item.id === selectedEntry.entry.id ? updater(item) : item))
     );
 
     const nextCharacter: CharacterData =
@@ -1366,15 +1364,14 @@ export const HomebrewLibraryViewer: React.FC<HomebrewLibraryViewerProps> = ({
 
   const toggleSelectedStatusActive = useCallback(async () => {
     if (!selectedEntry || selectedEntry.kind !== 'status') return;
-    await updateSelectedEntry((entry) => ({ ...entry, active: (entry as CharacterStatus).active === false }));
+    await updateSelectedEntry((entry) => ({ ...entry, active: 'active' in entry && entry.active === false }));
   }, [selectedEntry, updateSelectedEntry]);
 
   const toggleSelectedItemEquipped = useCallback(async () => {
     if (!selectedEntry || (selectedEntry.kind !== 'general-item' && selectedEntry.kind !== 'inventory-item')) return;
     await updateSelectedEntry((entry) => {
-      const item = entry as CharacterGeneralItem | CharacterInventoryItem;
-      const equipped = !item.equipped;
-      return { ...item, equipped, status: equipped ? 'equipped' : 'unequipped' };
+      const equipped = !('equipped' in entry && entry.equipped);
+      return { ...entry, equipped, status: equipped ? 'equipped' : 'unequipped' };
     });
   }, [selectedEntry, updateSelectedEntry]);
 

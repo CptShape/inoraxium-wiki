@@ -3,7 +3,7 @@ import { ArrowLeft, AlertTriangle, BookOpen, Dices, FlaskConical, Shield, Sparkl
 import { CharacterAction, CharacterData, CharacterDiceMacro, CharacterGeneralItem, CharacterInventoryItem, CharacterLocalVariable, CharacterSpell, CharacterStatus, StatusEffect } from '../types/character';
 import { loadCharacterById, loadUserDiceSettings, saveCharacter, UserDiceSettings } from '../lib/firestore';
 import { authProvider } from '../lib/auth';
-import { buildCharacterFormulaContext, buildLocalVariableContext, evalCharacterFormula, evalCharacterRollFormula } from '../lib/characterContext';
+import { buildCharacterFormulaContext, buildLocalVariableContext, evalCharacterRollFormula } from '../lib/characterContext';
 import { getPixhostDirectImageUrl, isDirectImageUrl } from '../lib/pixhost';
 import { QuickTools } from './QuickTools';
 import { HomebrewObjectTools } from './HomebrewObjectTools';

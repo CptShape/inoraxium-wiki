@@ -58,7 +58,7 @@ Body`);
       tags: ['war'],
     });
     expect(config?.events[1].id).toBe('arrival-2');
-    expect(config?.ranges[0]).toMatchObject({ start: 5, end: 20 });
+    expect(config?.ranges?.[0]).toMatchObject({ start: 5, end: 20 });
     expect(config?.endYear).toBe(20);
   });
 });

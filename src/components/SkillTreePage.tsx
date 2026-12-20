@@ -860,28 +860,6 @@ export const SkillTreePage: React.FC<{ system: GameSystemId }> = ({ system }) =>
   );
 
   const selectedSkillState = selectedSkill ? skillStates.get(selectedSkill.id) : null;
-  const selectedIncomingSkillIds = useMemo(
-    () =>
-      selectedSkill
-        ? new Set(
-            treeData.connections
-              .filter((connection) => connection.to === selectedSkill.id)
-              .map((connection) => connection.from),
-          )
-        : new Set<number>(),
-    [selectedSkill, treeData.connections],
-  );
-  const selectedOutgoingSkillIds = useMemo(
-    () =>
-      selectedSkill
-        ? new Set(
-            treeData.connections
-              .filter((connection) => connection.from === selectedSkill.id)
-              .map((connection) => connection.to),
-          )
-        : new Set<number>(),
-    [selectedSkill, treeData.connections],
-  );
   const selectedConnection = useMemo(
     () => treeData.connections.find((connection) => connection.id === selectedConnectionId) ?? null,
     [selectedConnectionId, treeData.connections],

@@ -6,6 +6,9 @@ test.beforeEach(async ({ page }) => {
   // Real local persistence, isolated from the user's Firebase data and subscriptions.
   await page.route('**/src/lib/firestore.ts', route => route.fulfill({ contentType: 'application/javascript', body: `
     export * from './firestore.ts?qaActual';
+    export const loadCharacters = async () => JSON.parse(localStorage.getItem('battleTrackerLocalCharacters') || '[]');
+    export const loadFavorites = async () => [];
+    export const loadCharacterById = async id => (await loadCharacters()).find(c => c.id === id) || null;
     export const subscribeCharacterById = (id, uid, cb) => {
       cb(JSON.parse(localStorage.getItem('battleTrackerLocalCharacters') || '[]').find(c => c.id === id) || null);
       return () => {};
@@ -207,4 +210,40 @@ test('clipboard denial allows paste; invalid and cancelled imports preserve the 
   await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await dialog.getByRole('button', { name: 'Discard', exact: true }).click();
   expect(await page.evaluate(() => localStorage.getItem('battleTrackerLocalCharacters'))).toBe(before);
+});
+
+test('item toggles retain quantity and status toggles retain the source inventory', async ({ page }) => {
+  const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('battleTrackerLocalCharacters')!)[0]);
+  await page.getByTitle('Equip item', { exact: true }).click();
+  await expect.poll(async () => (await read()).inventory[0]).toMatchObject({ equipped: true, quantity: 2, status: 'equipped' });
+  await page.getByTitle('Unequip item', { exact: true }).click();
+  await expect.poll(async () => (await read()).inventory[0].equipped).toBe(false);
+  const { inventory } = await read();
+  await page.evaluate(() => {
+    const data = JSON.parse(localStorage.getItem('battleTrackerLocalCharacters')!);
+    data[0].statuses = [{ id: 'focus', name: 'Focus', active: true, duration: '', effects: [], description: '' }];
+    localStorage.setItem('battleTrackerLocalCharacters', JSON.stringify(data));
+  });
+  // Reload the seeded status because the local subscription reads storage once on mount.
+  await page.goto('#homebrew-library/statuses/hb-qa/status/focus');
+  await page.reload();
+  await page.getByTitle('Deactivate status', { exact: true }).click();
+  await expect.poll(async () => (await read()).statuses[0].active).toBe(false);
+  await page.getByTitle('Activate status', { exact: true }).click();
+  await expect.poll(async () => (await read()).statuses[0].active).toBe(true);
+  expect((await read()).inventory).toEqual(inventory);
+});
+
+test('portrait resolves its own Pixhost thumbnail without replacing a separate portrait', async ({ page }) => {
+  await page.route('https://*.pixhost.to/**', route => route.abort());
+  await page.evaluate(() => {
+    const gallery = [{ url: 'https://pixhost.to/show/123/qa.jpg', thumbUrl: 'https://t1.pixhost.to/thumbs/123/qa.jpg', tags: ['main'] }];
+    localStorage.setItem('battleTrackerLocalCharacters', JSON.stringify([
+      { id: 'a', name: 'Gallery QA', gallery },
+      { id: 'b', name: 'Portrait QA', portraitUrl: '/local.png', gallery },
+    ]));
+  });
+  await page.goto('#homebrew-characters');
+  await expect(page.getByAltText('Gallery QA')).toHaveAttribute('src', 'https://img1.pixhost.to/images/123/qa.jpg');
+  await expect(page.getByAltText('Portrait QA')).toHaveAttribute('src', '/local.png');
 });

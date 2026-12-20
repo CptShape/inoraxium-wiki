@@ -3,7 +3,7 @@ import { ArrowLeft, Search, Star, UserRound } from 'lucide-react';
 import { CharacterData } from '../types/character';
 import { authProvider } from '../lib/auth';
 import { loadCharacters, loadFavorites, toggleFavorite as toggleFavoriteDB } from '../lib/firestore';
-import { getPixhostDirectImageUrl, isDirectImageUrl } from '../lib/pixhost';
+import { getPixhostDirectImageUrl } from '../lib/pixhost';
 import { HomebrewPageNav } from './HomebrewPageNav';
 import { setCachedHomebrewCharacter } from '../lib/homebrewCharacterCache';
 
@@ -23,7 +23,8 @@ const getCharacterPortraitUrl = (character: CharacterData) => {
   const mainImage = (character.gallery || []).find((image) => image.tags?.includes('main')) || character.gallery?.[0];
   const rawUrl = character.portraitUrl || mainImage?.url || '';
   if (!rawUrl) return '';
-  return isDirectImageUrl(rawUrl) ? rawUrl : getPixhostDirectImageUrl(rawUrl) || rawUrl;
+  const thumbUrl = mainImage?.url === rawUrl ? mainImage.thumbUrl || '' : '';
+  return getPixhostDirectImageUrl(rawUrl, thumbUrl) || rawUrl;
 };
 
 const parseSearch = (query: string) => {

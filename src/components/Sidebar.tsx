@@ -32,8 +32,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onToggleSystem,
   onClearSelection,
   breadcrumb,
-  onOpenEditor,
-  isEditorOpen,
   compactOnMobile = false,
 }) => {
   const nextSystemName = currentSystem === 'inoraxium' ? 'Horaghfus' : 'Inoraxium';
