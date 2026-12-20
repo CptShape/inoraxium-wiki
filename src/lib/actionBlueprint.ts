@@ -24,6 +24,7 @@ export interface AppliedStatus {
 }
 export interface Automation {
   extraTargetAP?: number;
+  extraTargetAPType?: 'combat' | 'reaction';
   conditions: Rule[];
   costs: Rule[];
   gains: Rule[];
@@ -106,6 +107,7 @@ export function isAutomation(value: unknown): value is Automation {
     && (r.operator === undefined || operators.includes(r.operator))
     && (r.targetId === undefined || typeof r.targetId === 'string'));
   return (plan.extraTargetAP === undefined || (Number.isSafeInteger(plan.extraTargetAP) && plan.extraTargetAP > 0 && plan.extraTargetAP <= 1000000))
+    && (plan.extraTargetAPType === undefined || plan.extraTargetAPType === 'combat' || plan.extraTargetAPType === 'reaction')
     && validRules(plan.conditions) && validRules(plan.costs) && validRules(plan.gains)
     && Array.isArray(plan.statuses) && plan.statuses.every(s => s && typeof s.name === 'string'
       && typeof s.description === 'string' && typeof s.duration === 'number' && durations.includes(s.unit)
@@ -166,10 +168,11 @@ export function readBlueprint(text: string) {
   if (type === 'item' && (raw.school !== undefined || raw.level !== undefined)) throw Error('Only spells have level and school.');
   const actions: CharacterAction[] = list(raw.actions, 'actions').map((value, i) => {
     const field = 'Action #' + (i + 1);
-    const a = object(value, ['name','description','uses','recharge','previewText','extraTargetAP','conditions','costs','gains','statuses'], field);
+    const a = object(value, ['name','description','uses','recharge','previewText','extraTargetAP','extraTargetAPType','conditions','costs','gains','statuses'], field);
     const uses = a.uses === undefined ? '' : String(integer(a.uses, field + ' uses'));
     if (a.recharge !== undefined && !uses) throw Error(field + ' needs uses to recharge.');
     const automation: Automation = {
+      ...(a.extraTargetAPType !== undefined ? { extraTargetAPType: oneOf(a.extraTargetAPType, ['combat','reaction'] as const, field + ' extraTargetAPType') } : {}),
       ...(a.extraTargetAP !== undefined ? { extraTargetAP: integer(a.extraTargetAP, field + ' extraTargetAP') } : {}),
       conditions: parseRules(a.conditions, 'conditions'),
       costs: parseRules(a.costs, 'costs'),
@@ -202,7 +205,10 @@ export type Blueprint = ReturnType<typeof readBlueprint>;
 
 export function validatePlan(plan: Automation, choices: Target[], limited = false, resolvesAction = false) {
   if (!isAutomation(plan)) return 'Invalid automation. Open the editor to repair it.';
-  if (plan.extraTargetAP && plan.costs.filter(r => apType(r, choices) === 'combat').length !== 1)
+  if (plan.extraTargetAPType === 'reaction') {
+    if (!plan.extraTargetAP) return 'Enter the Reaction AP per extra target.';
+    if (!reactionBar(choices)) return 'Choose a sheet with one Reaction AP bar.';
+  } else if (plan.extraTargetAP && plan.costs.filter(r => apType(r, choices) === 'combat').length !== 1)
     return 'Choose one Combat AP cost for additional targets.';
   if (!limited && !resolvesAction && !plan.costs.length && !plan.gains.length && !plan.statuses.length)
     return 'Add a cost, gain, status or limited use before enabling automation.';
@@ -241,18 +247,31 @@ export function apType(rule: Rule, choices: Target[]) {
   const target = resolve(rule, choices);
   const name = fold(target?.name ?? rule.name).replace(/[. _-]/g, '');
   if (target?.id === 'bar_cap' || /^(combatap|cap|ap|combatactionpoints?)$/.test(name)) return 'combat';
-  if (target?.id === 'bar_map' || target?.id === 'bar_rap' || /^(movement|reaction)(ap|actionpoints?)$/.test(name)) return 'other';
+  if (target?.id === 'bar_rap' || /^(rap|reactionap|reactionactionpoints?)$/.test(name)) return 'reaction';
+  if (target?.id === 'bar_map' || /^movement(ap|actionpoints?)$/.test(name)) return 'other';
+}
+
+export function reactionBar(choices: Target[]) {
+  const bars = choices.filter(t => t.kind === 'bar' &&
+    apType({kind:'bar', targetId:t.id, name:t.name, amount:1}, choices) === 'reaction');
+  return bars.length === 1 ? bars[0] : undefined;
 }
 
 // Keep the saved plan intact. Cards, confirmation, payment and reports all use the same costs.
 export function castPlan(plan: Automation, choices: Target[], inCombat: boolean, count = 1): Automation {
   const required = (r: Rule) => inCombat || !apType(r, choices);
-  return {
-    ...plan,
-    conditions: plan.conditions.filter(required),
-    costs: plan.costs.filter(required).map(r => plan.extraTargetAP && apType(r, choices) === 'combat'
-      ? { ...r, amount: r.amount + (count - 1) * plan.extraTargetAP } : r),
-  };
+  const costs = plan.costs.filter(required);
+  if (inCombat && count > 1 && plan.extraTargetAP) {
+    const type = plan.extraTargetAPType ?? 'combat';
+    const amount = (count - 1) * plan.extraTargetAP;
+    const index = costs.findIndex(r => apType(r, choices) === type);
+    if (index >= 0) costs[index] = { ...costs[index], amount: costs[index].amount + amount };
+    else if (type === 'reaction') {
+      const bar = reactionBar(choices);
+      if (bar) costs.push({kind:'bar', targetId:bar.id, name:bar.name, amount});
+    }
+  }
+  return { ...plan, conditions: plan.conditions.filter(required), costs };
 }
 
 export function previewAction(entry: Entry, action: CharacterAction, choices: Target[], inCombat = true, count = 1) {

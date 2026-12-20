@@ -7,7 +7,7 @@ import { CHARACTER_CATEGORIES, type CharacterAction, type CharacterCategory, typ
 import { ALL_FOLDERS, dragCharacter, folderLabel, RosterFolders, type FolderScope } from './RosterFolders';
 import { type RosterChange, type RosterLayout } from '../lib/characterRoster';
 import { actionPreview } from '../lib/actionPreview';
-import { apType, castPlan, isAutomation, previewAction, resolve, type Entry, type Sheet, type Source, type Target } from '../lib/actionBlueprint';
+import { apType, reactionBar, castPlan, isAutomation, previewAction, resolve, type Entry, type Sheet, type Source, type Target } from '../lib/actionBlueprint';
 import './characterDesk.css';
 
 const fold = (s: string) => s.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/ı/g, 'i').trim();
@@ -190,10 +190,17 @@ function TargetDialog({ effects, entry, action, choices, inCombat, cancel, confi
   effects: string[]; entry: Entry; action: CharacterAction; choices: Target[]; inCombat: boolean;
   cancel: () => void; confirm: (count: number) => void;
 }) {
-  const [input, setInput] = useState('1');
-  const count = Number(input);
-  const { reason } = previewAction(entry, action, choices, inCombat, count);
   const plan = action.automation!;
+  const reaction = inCombat && plan.extraTargetAPType === 'reaction';
+  const step = reaction ? plan.extraTargetAP! : 1;
+  const min = reaction ? 0 : 1;
+  const [input, setInput] = useState(String(min));
+  const amount = input === '' ? NaN : Number(input);
+  const count = reaction ? 1 + amount / step : amount;
+  const { reason } = previewAction(entry, action, choices, inCombat, count);
+  const rap = reaction ? reactionBar(choices) : undefined;
+  const reactionBase = plan.costs.filter(r => apType(r, choices) === 'reaction').reduce((n,r) => n + r.amount, 0);
+  const remaining = rap && Math.min(rap.base, rap.value) - reactionBase;
   const valid = Number.isSafeInteger(count) && count >= 1 && count <= 1000000;
   const costs = castPlan(plan, choices, inCombat, count).costs;
   const base = plan.costs.find(rule => apType(rule, choices) === 'combat');
@@ -204,27 +211,31 @@ function TargetDialog({ effects, entry, action, choices, inCombat, cancel, confi
     ref={el => { if (el && !el.open) el.showModal(); }} onCancel={cancel}>
     <form onSubmit={event => { event.preventDefault(); if (!reason) confirm(count); }}>
       <h2>{actionTitle(entry, action)}</h2>
-      <label htmlFor="cast-count">Kaç hedef seçiyorsun?</label>
+      <label htmlFor="cast-count">{reaction ? 'Kaç Reaction AP harcıyorsun?' : 'Kaç hedef seçiyorsun?'}</label>
+      {reaction && <p>0 AP ile 1 hedef. Her {step} Reaction AP için +1 hedef.</p>}
       <div className="target-counter">
-        <button type="button" aria-label="Hedef azalt" disabled={count <= 1} onClick={() => setInput(String(count - 1))}>−</button>
-        <input id="cast-count" autoFocus required type="number" min="1" step="1" value={input}
+        <button type="button" aria-label={reaction ? 'Reaction AP azalt' : 'Hedef azalt'} disabled={!(amount > min)} onClick={() => setInput(String(Math.max(min, amount - step)))}>−</button>
+        <input id="cast-count" autoFocus required type="number" min={min} max={remaining} step={step} value={input}
           onFocus={event => event.target.select()} onChange={event => setInput(event.target.value)}/>
-        <button type="button" aria-label="Hedef ekle" onClick={() => setInput(String(count + 1))}>+</button>
+        <button type="button" aria-label={reaction ? 'Reaction AP ekle' : 'Hedef ekle'} disabled={remaining !== undefined && amount + step > remaining}
+          onClick={() => setInput(String(Number.isFinite(amount) ? amount + step : min))}>+</button>
       </div>
       <div className="cast-invoice" aria-live="polite">
         {valid && <>
           <strong>{count} hedef</strong>
           {effects.map((text, i) => <strong key={i}>{text}</strong>)}
-          {inCombat && base && <>
-            <div>İlk hedef <b>{base.amount} AP</b></div>
-            {count > 1 && <div>{count - 1} ek hedef × {plan.extraTargetAP} AP <b>{ap - base.amount} AP</b></div>}
+          {inCombat && <>
+            {base && <div>İlk hedef <b>{base.amount} Combat AP</b></div>}
+            {reaction && <div>Ek hedefler <b>{amount} Reaction AP</b></div>}
+            {!reaction && base && count > 1 && <div>{count - 1} ek hedef × {plan.extraTargetAP} AP <b>{ap - base.amount} AP</b></div>}
           </>}
           {!inCombat && <p>Savaş dışında AP harcanmaz.</p>}
           <div className="invoice-total">Toplam {costs.length ? costs.map(c => c.amount + ' ' + (resolve(c, choices)?.name || c.name)).join(' + ') : '0 AP'}</div>
           {inCombat && available !== undefined && <div>Combat AP <b>{available} → {available >= ap ? available - ap : (ap - available) + ' AP eksik'}</b></div>}
+          {rap && remaining !== undefined && <div>Reaction AP <b>{Math.min(rap.base, rap.value)} → {amount <= remaining ? remaining - amount : (amount - remaining) + ' AP eksik'}</b></div>}
           {plan.gains.map((g,i) => <div key={i}>{resolve(g,choices)?.name || g.name}<b>+{g.amount}</b></div>)}
         </>}
-        {reason && !(valid && available !== undefined && available < ap && reason.startsWith('Needs ')) &&
+        {reason && !(valid && remaining !== undefined && amount > remaining) && !(valid && available !== undefined && available < ap && reason.startsWith('Needs ')) &&
           <p className="studio-error">{reason}</p>}
       </div>
       <div className="desk-tools">
@@ -252,7 +263,7 @@ export function ActionButtons({ values, modifier, inCombat, action, entry, sourc
         {plan.conditions.map((r,i) => <span key={'c'+i}>{resolve(r,choices)?.name || r.name} {r.operator} {r.amount}</span>)}
         {[...plan.costs,...plan.gains].map((r,i) => <span key={'r'+i} className={i < plan.costs.length ? 'spend' : 'gain'}>{i < plan.costs.length ? '−' : '+'}{r.amount} {resolve(r,choices)?.name || r.name}</span>)}
         {!inCombat && action.automation?.costs.some(c => apType(c, choices)) && <span>0 AP</span>}
-        {plan.extraTargetAP && <span>{inCombat ? 'Ek hedef başına ' + plan.extraTargetAP + ' AP' : 'Çoklu hedef'}</span>}
+        {plan.extraTargetAP && <span>{inCombat ? 'Ek hedef başına ' + plan.extraTargetAP + (plan.extraTargetAPType === 'reaction' ? ' Reaction AP' : ' AP') : 'Çoklu hedef'}</span>}
         {plan.statuses.map((s,i) => <span key={i} className="gain">{s.name} · {s.duration} {s.unit}{s.duration > 1 && ['minute','round','battle'].includes(s.unit) ? 's' : ''}</span>)}
       </> : action.cost && <span>{action.cost}</span>}
       {effects.map((text,i) => <span className="gain" key={'effect'+i}>{text}</span>)}

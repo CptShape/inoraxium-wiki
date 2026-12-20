@@ -326,3 +326,50 @@ test('Heal chooses targets once, cancels safely, and ignores AP only out of comb
   await expect(page.locator('.combat-mode')).toHaveAttribute('aria-pressed','false');
   await expect(cast).toBeEnabled();
 });
+
+test('Reaction AP adds targets without increasing the Combat AP cost and reports both outcomes first', async ({page}) => {
+  const sent:string[] = [];
+  await page.route('**/api/send-message', async route => {
+    sent.push(route.request().postDataJSON().message);
+    await route.fulfill({json:{success:true}});
+  });
+  await page.evaluate(() => {
+    const data = JSON.parse(localStorage.getItem('battleTrackerLocalCharacters')!);
+    data[0].bars = [{id:'bar_cap',name:'Combat AP', currentValue:'4',maxValue:'4'},
+      {id:'bar_rap',name:'Reaction AP',currentValue:'2',maxValue:'2'}];
+    Object.assign(data[0].spells[0].actions[0], {
+      name:'Cast', resultText:'Hasar kadar iyileşir. Tam HP ile 2 AP indirim.',
+      automation:{extraTargetAP:1,extraTargetAPType:'reaction',conditions:[],gains:[],statuses:[],
+        costs:[{kind:'bar',name:'Combat AP',amount:2,targetId:'bar_cap'}]},
+    });
+    localStorage.setItem('battleTrackerLocalCharacters',JSON.stringify(data));
+  });
+  await page.reload();
+  await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  const cast = page.getByRole('button',{name:'Cast',exact:true});
+  const confirm = page.getByText('Onayla');
+  const dialog = page.locator('.target-dialog');
+  const plus = page.getByLabel('Reaction AP ekle');
+  await cast.click();
+  await expect(dialog.getByRole('spinbutton')).toHaveValue('0');
+  await expect(dialog).toContainText('1 hedef');
+  await plus.click();
+  await expect(dialog).toContainText('2 hedef');
+  await plus.click();
+  await expect(plus).toBeDisabled();
+  await expect(dialog).toContainText('Toplam 2 Combat AP + 2 Reaction AP');
+  await confirm.click();
+  const headline = '3 hedef · Hasar kadar iyileşir. Tam HP ile 2 AP indirim.';
+  await expect(page.locator('.cast-result strong')).toHaveText(headline);
+  await page.getByRole('button',{name:'Send to Discord'}).click();
+  await expect.poll(()=>sent[0]?.split('\n')[0]).toBe(headline);
+  const meters = page.locator('.desk-meter');
+  await expect(meters.first()).toContainText('2 / 4');
+  await expect(meters.last()).toContainText('0 / 2');
+  await cast.click();
+  await expect(plus).toBeDisabled();
+  await confirm.click();
+  await expect(page.locator('.cast-result strong')).toContainText('1 hedef');
+  await expect(meters.first()).toContainText('0 / 4');
+  await expect(meters.last()).toContainText('0 / 2');
+});

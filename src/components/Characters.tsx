@@ -7605,6 +7605,9 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
             summary = first || actionTitle(entry, used) + ' kullanıldı.';
             instructions = rest.join('\n');
           }
+          if (used.automation?.extraTargetAPType === 'reaction') {
+            summary = count + ' hedef · ' + summary;
+          }
           const report: CastReport = {
             summary,
             id: crypto.randomUUID(), key: actionKey(ref), title: actionTitle(entry, used), instructions, details, discord: '',

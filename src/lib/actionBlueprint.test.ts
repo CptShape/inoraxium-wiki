@@ -45,3 +45,25 @@ describe('Play AP costs', () => {
     expect(cast(3).bars.map(b => b.currentValue)).toEqual(['0','2','2','2']);
   });
 });
+
+it('charges Reaction AP only for extra targets and never partially spends on failure', () => {
+  const {sheet,item} = fixture(true);
+  const {actions} = readBlueprint(JSON.stringify({
+    version:1, type:'item', name:'Horn', actions:[{
+      name:'Inspire', extraTargetAP:1, extraTargetAPType:'reaction',
+      costs:[{kind:'bar',name:'Combat AP',amount:2}],
+    }],
+  }));
+  item.actions = actions;
+  sheet.bars[0].currentValue = '4';
+  sheet.bars[2].currentValue = '2';
+  const cast = (n:number) => executeAction(sheet,'generalItems',item.id,actions[0].id,n);
+  expect(() => cast(4)).toThrow(/Reaction AP/);
+  expect(sheet.bars.map(b=>b.currentValue)).toEqual(['4','0','2','2']);
+  for (const count of [1,2,3]) {
+    expect(cast(count).bars.map(b=>b.currentValue)).toEqual(['2','0',String(3-count),'2']);
+  }
+  sheet.inCombat = false;
+  expect(cast(4).paidCosts).toEqual([]);
+  expect(cast(4).bars).toEqual(sheet.bars);
+});
