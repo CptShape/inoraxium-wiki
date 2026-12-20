@@ -1,5 +1,7 @@
 # Codex ile Inoraxium karakteri oluşturma
 
+Bu dosya yeni karakterin şablonunu ve puanlarını kapsar. Büyü, eşya, savaş başlangıcı ve reroll için depodaki [otomasyon rehberini](character-automation.md) ve [aksiyon sözleşmesini](action-blueprints.md) kullan. Mevcut bir karakteri güncellerken yeni karakter içe aktarımı yapma.
+
 Bu dosyayı ve Characters → Import character JSON → Template stats üzerinden indirdiğin şablon dosyasını Codex'e ver. Sonra karakteri tarif et. Örneğin şablon olarak **Base Character** seçebilirsin.
 
 ## Zorunlu soru-cevap

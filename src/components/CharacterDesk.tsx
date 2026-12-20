@@ -246,8 +246,8 @@ function TargetDialog({ effects, entry, action, choices, inCombat, cancel, confi
   </dialog>;
 }
 
-export function ActionButtons({ instrument, values, modifier, inCombat, action, entry, source, choices, editable, edit, cast, report, resend, busy }: {
-  instrument: ReturnType<typeof instrumentEffects>; values: Record<string, number>; modifier: number;
+export function ActionButtons({ reroll, instrument, values, modifier, inCombat, action, entry, source, choices, editable, edit, cast, report, resend, busy }: {
+  reroll?: React.ReactNode; instrument: ReturnType<typeof instrumentEffects>; values: Record<string, number>; modifier: number;
   inCombat: boolean; action: CharacterAction; entry: Entry; source: Source; choices: Target[]; editable: boolean;
   edit: (ref: ActionRef) => void; cast: (ref: ActionRef, count: number) => void;
   report?: CastReport | null; resend: () => void; busy: boolean;
@@ -285,6 +285,7 @@ export function ActionButtons({ instrument, values, modifier, inCombat, action, 
       {report.instructions && <p>{report.instructions}</p>}
       {report.details.length > 0 && <details><summary>Hesap ve kaynaklar</summary>
         <ul>{report.details.map((line,index) => <li key={index}>{line}</li>)}</ul></details>}
+      {reroll}
       <small>{report.discord}</small>
       {!report.discord && <button onClick={resend}>Send to Discord</button>}
       {report.discord.startsWith('Discord:') && <button onClick={resend}>Retry Discord</button>}

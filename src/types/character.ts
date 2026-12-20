@@ -197,6 +197,7 @@ export interface CharacterGeneralItem {
 }
 
 export interface CharacterInventoryItem {
+  battleStart?: import('../lib/battleStart').StartQuestion[];
   id: string;
   name: string;
   description: string;
@@ -329,6 +330,8 @@ export type CharacterCategory = keyof typeof CHARACTER_CATEGORIES;
 
 export interface CharacterData {
   inCombat?: boolean;
+  battleResources?: import('../lib/battleStart').BattleResources;
+  rerolls?: number;
   updatedAt?: number;
   sprites?: import('./sprites').CharacterSprites;
   id: string;

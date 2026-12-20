@@ -1,3 +1,4 @@
+import { endBattleBars } from './battleStart';
 import { expireFollowUps } from './actionBlueprint';
 import {
   CharacterAction,
@@ -500,6 +501,9 @@ export const applyCharacterTimeProgression = (
   if (action === 'end-battle') {
     nextCharacter = {
       ...nextCharacter,
+      inCombat: false,
+      bars: endBattleBars(nextCharacter.bars || [], nextCharacter.battleResources),
+      battleResources: undefined,
       statuses: applyStatusTimePassage(nextCharacter.statuses, {
         battle: 1,
       }),

@@ -1,5 +1,7 @@
 # Inoraxium action blueprints · v1
 
+Mevcut karakterleri taşırken [karakter otomasyonu rehberine](character-automation.md) bak. Rehberdeki makrolar, ekipman zincirleri, savaş başlangıcı ve reroll alanları karakter kaydına aittir. Bu alanları v1 JSON dosyasına ekleme. Rehbere erişemiyorsan aşağıdaki sözleşmeyle sınırlı kal ve ek kurulum gereken mekanikleri açıkça belirt.
+
 ## Codex için zorunlu soru-cevap akışı
 
 Bu dosyayı alan yapay zekâ, büyü, eşya veya statü oluşturmadan önce aşağıdaki akışı uygular. Kullanıcının dilinde konuş, verdiği özel adları koru. JSON alan adları ve sabit seçenekler İngilizce kalır.

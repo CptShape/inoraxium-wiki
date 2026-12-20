@@ -277,3 +277,29 @@
   .play-desk>aside,.play-action { padding:12px; }
   .play-desk h3 { font-size:16px; }
 }
+
+.studio-dialog.battle-start { width:min(505px,94vw); padding:22px; overflow:auto; }
+.battle-start h2,.battle-start footer,.battle-option,.roll-counters,.roll-counters span,.sheet-workspace .reroll-btn { display:flex; align-items:center; gap:10px; }
+.battle-start h2 { font-size:21px; color:#f4d9a6; }
+.battle-start fieldset { margin:18px 0; min-width:0; }
+.battle-start legend { color:#f7ce86; font-size:14px; font-weight:600; }
+.battle-start p { margin:5px 0 10px; font-size:14px; }
+.battle-option { padding:13px 11px; cursor:pointer; background:#24211f; border-radius:9px; border:1px solid #494338; margin:8px 0; }
+.battle-option:has(:checked) { border-color:#d8ae6b; background:#362d20; }
+.battle-option input { accent-color:#efc484; }
+.battle-option svg { flex-shrink:0; color:#eec77e; }
+.battle-option small { display:block; margin-top:4px; line-height:1.5; color:#cac3b9; }
+.battle-estimate { padding:13px; background:#1d3028; color:#bee6d4; line-height:1.7; border-radius:9px; font-size:14px; }
+.battle-start footer { justify-content:flex-end; flex-wrap:wrap; margin-top:16px; }
+.roll-counters { flex-wrap:wrap; padding:7px 12px; background:#1b1916; border:1px solid var(--edge); gap:8px 16px; font-size:13px; }
+.roll-counters b { color:#ffda9e; font-variant-numeric:tabular-nums; }
+.roll-counters small { color:#b4ae9f; font-size:12px; }
+.roll-counters button,.sheet-workspace .reroll-btn,.sheet-roll-popup .close-roll { border:1px solid #625744; border-radius:6px; background:#302b24; color:#ffe2ae; min-width:30px; min-height:30px; }
+.sheet-workspace .reroll-btn { padding:6px 12px; background:#284b3b; color:#d8ffea; border-color:#609776; font-weight:600; margin:10px 0; }
+.sheet-workspace .sheet-roll-popup { position:fixed; bottom:18px; right:18px; width:min(360px,calc(100vw - 36px)); z-index:9999; box-shadow:0 12px 32px #0007; max-height:60vh; overflow:auto; }
+.sheet-roll-popup .close-roll { float:right; display:grid; place-items:center; margin:0 0 6px 8px; }
+@container (max-width:470px) {
+  .play-desk>section { grid-template-columns:minmax(0,1fr) minmax(0,27%) minmax(0,28%); gap:6px; }
+  .play-desk>section>.action-kind-picker { grid-column:auto; margin:0; font-size:0; gap:0; }
+  .play-desk>section :is(.action-kind-picker select,select.sheet-section-picker) { width:100%; min-width:0; padding:6px 2px; font-size:13px; }
+}

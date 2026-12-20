@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Roster, defaultFilter, PlayDesk, Portrait, ActionButtons, actionTitle, actionKey, type CastReport, type ActionRef } from './CharacterDesk';
+import { BattleStartDialog, RollCounters } from './BattleStartDialog';
+import { battlePrompts, battleRerolls, endBattleBars, type BattleResources } from '../lib/battleStart';
 import { ActionStudio } from './ActionStudio';
 import { CharacterImport } from './CharacterImport';
 import { ALL_FOLDERS, type FolderScope } from './RosterFolders';
@@ -147,6 +149,12 @@ interface RollResult {
   natural20?: boolean;
 }
 
+const replayRoll = new WeakMap<RollResult, () => RollResult>();
+interface LastRoll {
+  reportId?: string;
+  snapshot: string;
+  repeat: () => void;
+}
 interface CharacterDiceState {
   macros: CharacterDiceMacro[];
   webhookUrl?: string;
@@ -811,6 +819,11 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
   const [castReport, setCastReport] = useState<CastReport | null>(null);
   const [castBusy, setCastBusy] = useState(false);
   const [inCombat, setInCombat] = useState(false);
+  const [battle, setBattle] = useState<BattleResources>();
+  const [bank, setBank] = useState(0);
+  const [startingBattle, setStartingBattle] = useState(false);
+  const [lastRoll, setLastRoll] = useState<LastRoll>();
+  const rerolls = bank + battleRerolls(battle);
   const pendingCast = useRef(false);
   const [lastImport, setLastImport] = useState('');
   const sheetRoot = useRef<HTMLDivElement>(null);
@@ -955,6 +968,9 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
   const [collapsedScriptFolders, setCollapsedScriptFolders] = useState<string[]>([]);
   const [scriptTriggerEvent, setScriptTriggerEvent] = useState<{ trigger: CharacterScriptTrigger; nonce: number } | null>(null);
   const [mainDiceState, setMainDiceState] = useState<UserDiceSettings>(DEFAULT_CHARACTER_DICE_STATE);
+  // A reroll reuses the original inputs, but must respect current sharing settings.
+  const sharing = useRef(mainDiceState);
+  useEffect(() => { sharing.current = mainDiceState; }, [mainDiceState]);
   const [rollResults, setRollResults] = useState<RollResult[]>([]);
   const [rollPopupResult, setRollPopupResult] = useState<RollResult | null>(null);
   const [editingMacroId, setEditingMacroId] = useState<string | null>(null);
@@ -1006,17 +1022,36 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
     }, 10000);
   }, []);
 
-  const addRollResults = useCallback((results: RollResult | RollResult[]) => {
-    const nextResults = Array.isArray(results) ? results : [results];
-    if (nextResults.length === 0) return;
-    if (inCombat && nextResults.some(result => result.natural20)) {
-      setCharStatuses(replenishNatural20);
-      setCharInventory(replenishNatural20);
-    }
-    setRollResults(prev => [...nextResults, ...prev]);
-    showRollPopup(nextResults[0]);
+  const addRollResults = (results: RollResult | RollResult[], initiative = false) => {
+    const originals = Array.isArray(results) ? results : [results];
+    if (!originals.length) return;
+    const rollable = originals.some(r => replayRoll.has(r));
+    const finish = (again: boolean) => {
+      const group = again ? originals.map(original => {
+        const next = replayRoll.get(original)?.() ?? original;
+        return { ...next, macroName: original.macroName, description: original.description };
+      }) : originals;
+      const refresh = (initiative || inCombat) && group.some(r => r.natural20);
+      const items = initiative ? expireFollowUps(charInventory) : charInventory;
+      const inventory = refresh ? replenishNatural20(items) : items;
+      const statuses = refresh ? replenishNatural20(charStatuses) : charStatuses;
+      setCharStatuses(statuses);
+      setCharInventory(inventory);
+      setLastRoll(rollable ? { snapshot:JSON.stringify([inventory,statuses]), repeat:()=>finish(true) } : undefined);
+      setRollResults(prev => [...group, ...prev.slice(again ? group.length : 0)]);
+      if (initiative) setBattle(current => current && ({...current,initiative:group[0].total}));
+      showRollPopup(group[0]);
+      if (again && !initiative) {
+        const dice = sharing.current;
+        if (dice.autoSend) for (const result of group) {
+          void sendToDiscord(dice.webhookUrl || '', selectedCharacter?.name || editName,
+            {...result,macroName:'Reroll · ' + result.macroName}).then(error=>{if(error) setDiceError(error)});
+        }
+      }
+    };
+    finish(false);
     window.setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
-  }, [inCombat, showRollPopup]);
+  };
 
   useEffect(() => () => {
     if (rollPopupTimeoutRef.current) {
@@ -1101,6 +1136,8 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
       return;
     }
     const changed = (key: keyof CharacterData) => JSON.stringify(previous[key]) !== JSON.stringify(embeddedSheet[key]);
+    if (changed('battleResources')) setBattle(embeddedSheet.battleResources);
+    if (changed('rerolls')) setBank(embeddedSheet.rerolls ?? 0);
     if (changed('inCombat')) setInCombat(embeddedSheet.inCombat ?? true);
     if (changed('bars')) setBars(embeddedSheet.bars || []);
     if (changed('statuses')) setCharStatuses(embeddedSheet.statuses || []);
@@ -1171,6 +1208,8 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
       setActiveInventoryCategoryId(null);
       setCollapsedInventoryFolders(selectedCharacter.collapsedInventoryFolderIds || []);
       setCollapsedSheetQuickRoll(selectedCharacter.collapsedSheetQuickRoll ?? false);
+      setBattle(selectedCharacter.battleResources);
+      setBank(selectedCharacter.rerolls ?? 0);
       setInCombat(selectedCharacter.inCombat ?? !!embeddedSheet);
       setCharSpells(selectedCharacter.spells || []);
       setSpellFolders(selectedCharacter.spellFolders || []);
@@ -1226,6 +1265,9 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
     setStudio(null);
     setActionNotice('');
     setCastReport(null);
+    setStartingBattle(false);
+    setLastRoll(undefined);
+    dismissRollPopup();
     setLastImport('');
     setRollResults([]);
     setEditingMacroId(null);
@@ -1777,7 +1819,12 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
     sum + (status.active !== false && Number.isFinite(status.rollModifier) ? status.rollModifier! : 0), 0);
   const executeCharacterMacro = (
     macro: CharacterDiceMacro, context: Record<string, number>, ids: Set<string>, local?: Record<string, number>,
-  ) => evaluateCharacterMacro(macro, context, ids, local, rollModifier);
+  ) => {
+    const run = () => evaluateCharacterMacro(macro, context, ids, local, rollModifier);
+    const result = run();
+    if (result.steps.some(step => step.label.startsWith('🎲 '))) replayRoll.set(result, run);
+    return result;
+  };
 
   const getCharacterReferenceIds = () => {
     const ids = new Set<string>();
@@ -1825,6 +1872,24 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
   const canManageViewAccess = !!selectedCharacter && (isAdmin || isSelectedCharacterOwnedByUser || isSelectedCharacterControlledByUser);
   const isCharacterOwner = !!selectedCharacter && (temporary || isAdmin || isSelectedCharacterOwnedByUser || isSelectedCharacterControlledByUser);
   const canEditInventory = isCharacterOwner;
+  const rerollButton = lastRoll && isCharacterOwner && isViewingSheet ? (
+    <button className="reroll-btn" disabled={rerolls < 1 || castBusy || isSheetSyncing}
+      title="Son zar grubunu yeniden at. AP veya kullanım hakkı tekrar harcanmaz."
+      onClick={() => {
+        if (rerolls < 1 || pendingCast.current) return;
+        if (lastRoll.snapshot !== JSON.stringify([charInventory,charStatuses])) {
+          setLastRoll(undefined);
+          setActionNotice('Ekipman veya statüler değişti. Önceki zar korunuyor, hak harcanmadı.');
+          return;
+        }
+        try {
+          lastRoll.repeat();
+          if (battle && battleRerolls(battle) > 0) setBattle(current => current && ({...current,spent:current.spent+1}));
+          else setBank(n=>n-1);
+          setActionNotice('Zar yenilendi. 1 reroll harcandı. Kaydetmek için Save düğmesine bas.');
+        } catch (e) { setActionNotice(e instanceof Error ? e.message : 'Zar yenilenemedi.'); }
+      }}><Dices size={15}/> Reroll ({rerolls})</button>
+  ) : null;
   const selectedAccessRole = temporary ? 'Battle only' : isAdmin
     ? 'Admin'
     : isSelectedCharacterOwnedByUser
@@ -2385,6 +2450,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
   );
 
   const applyActionReplenish = (triggers: CharacterReplenishTrigger[]) => {
+    setLastRoll(undefined);
     setCharInventory(expireFollowUps);
     setCharGeneralItems(prev => prev.map(item => ({
       ...item,
@@ -2467,8 +2533,16 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
     setScriptTriggerEvent(createScriptTriggerEvent('round-end'));
   };
 
-  const handleEndBattle = () => {
+  const exitCombat = () => {
+    setBars(current => endBattleBars(current, battle));
+    setBattle(undefined);
+    setLastRoll(undefined);
     setInCombat(false);
+    dismissRollPopup();
+  };
+
+  const handleEndBattle = () => {
+    exitCombat();
     applyStatusTimePassage({
       battle: 1,
     });
@@ -2486,7 +2560,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
       return;
     }
 
-    if (minutes > 0) setCharInventory(expireFollowUps);
+    if (minutes > 0) { setLastRoll(undefined); setCharInventory(expireFollowUps); }
     applyStatusTimePassage({
       minute: minutes,
       round: 'deactivate',
@@ -3827,6 +3901,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
 
   const buildImportedInventoryItem = (entry: Partial<CharacterGeneralItem | CharacterInventoryItem>, folderId: string): CharacterInventoryItem => ({
     ...buildImportedGeneralItem(entry),
+    ...('battleStart' in entry && entry.battleStart ? {battleStart: structuredClone(entry.battleStart)} : {}),
     id: `inv_${uid()}`,
     folderId,
   });
@@ -6032,52 +6107,57 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
                     const rollsToKeep = Math.abs(quickAdv) + 1;
                     const context = getCharacterContext();
                     const ids = getCharacterReferenceIds();
-                    const results: RollResult[] = [];
+                    const rollQuick = () => {
+                      const results: RollResult[] = [];
 
-                    for (let i = 0; i < rollsToKeep; i += 1) {
-                      results.push(executeCharacterMacro({ id: 'quick', name: 'Quick Roll', formula: baseFormula }, context, ids));
-                    }
-
-                    let selectedIdx = 0;
-                    let finalResultObj = results[0];
-                    for (let i = 1; i < results.length; i += 1) {
-                      if (quickAdv > 0 && results[i].total > finalResultObj.total) {
-                        finalResultObj = results[i];
-                        selectedIdx = i;
-                      } else if (quickAdv < 0 && results[i].total < finalResultObj.total) {
-                        finalResultObj = results[i];
-                        selectedIdx = i;
+                      for (let i = 0; i < rollsToKeep; i += 1) {
+                        results.push(executeCharacterMacro({ id: 'quick', name: 'Quick Roll', formula: baseFormula }, context, ids));
                       }
-                    }
 
-                    const combinedSteps: RollStep[] = [];
-                    results.forEach((result, idx) => {
-                      combinedSteps.push({
-                        label: `🔄 Attempt ${idx + 1}${idx === selectedIdx ? ' (Kept)' : ''}`,
-                        value: result.total,
-                        detail: result.steps.map(step => `${step.label.replace('🎲 ', '')}: ${step.value}${step.detail ? ` [${step.detail}]` : ''}`).join(', '),
+                      let selectedIdx = 0;
+                      let finalResultObj = results[0];
+                      for (let i = 1; i < results.length; i += 1) {
+                        if (quickAdv > 0 && results[i].total > finalResultObj.total) {
+                          finalResultObj = results[i];
+                          selectedIdx = i;
+                        } else if (quickAdv < 0 && results[i].total < finalResultObj.total) {
+                          finalResultObj = results[i];
+                          selectedIdx = i;
+                        }
+                      }
+
+                      const combinedSteps: RollStep[] = [];
+                      results.forEach((result, idx) => {
+                        combinedSteps.push({
+                          label: `🔄 Attempt ${idx + 1}${idx === selectedIdx ? ' (Kept)' : ''}`,
+                          value: result.total,
+                          detail: result.steps.map(step => `${step.label.replace('🎲 ', '')}: ${step.value}${step.detail ? ` [${step.detail}]` : ''}`).join(', '),
+                        });
                       });
-                    });
 
-                    combinedSteps.push({
-                      label: quickAdv > 0 ? '🏆 Kept Highest' : (quickAdv < 0 ? '💀 Kept Lowest' : '⚡ Final Result'),
-                      value: finalResultObj.total,
-                      detail: `Formula: ${baseFormula}`,
-                    });
+                      combinedSteps.push({
+                        label: quickAdv > 0 ? '🏆 Kept Highest' : (quickAdv < 0 ? '💀 Kept Lowest' : '⚡ Final Result'),
+                        value: finalResultObj.total,
+                        detail: `Formula: ${baseFormula}`,
+                      });
 
-                    const finalResult: RollResult = {
-                      macroName: `Quick Roll${quickAdv > 0 ? ` [Adv x${quickAdv}]` : (quickAdv < 0 ? ` [Dis x${Math.abs(quickAdv)}]` : '')}`,
-                      formula: getQuickRollFormula(true),
-                      steps: combinedSteps,
-                      total: finalResultObj.total,
-                      outcome: finalResultObj.outcome,
-                      dc: finalResultObj.dc,
-                      rollTotal: finalResultObj.rollTotal,
-                      natural20: results.some(result => result.natural20),
-                      timestamp: Date.now(),
-                      description: quickDescription.trim() || undefined,
+                      const finalResult: RollResult = {
+                        macroName: `Quick Roll${quickAdv > 0 ? ` [Adv x${quickAdv}]` : (quickAdv < 0 ? ` [Dis x${Math.abs(quickAdv)}]` : '')}`,
+                        formula: getQuickRollFormula(true),
+                        steps: combinedSteps,
+                        total: finalResultObj.total,
+                        outcome: finalResultObj.outcome,
+                        dc: finalResultObj.dc,
+                        rollTotal: finalResultObj.rollTotal,
+                        natural20: results.some(result => result.natural20),
+                        timestamp: Date.now(),
+                        description: quickDescription.trim() || undefined,
+                      };
+
+                      if (results.some(r => replayRoll.has(r))) replayRoll.set(finalResult, rollQuick);
+                      return finalResult;
                     };
-
+                    const finalResult = rollQuick();
                     addRollResults(finalResult);
 
                     if (activeDiceState.autoSend) {
@@ -6203,7 +6283,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-xl text-amber-300" style={{ fontFamily: "'Cinzel', serif" }}>📜 Roll Results</h3>
               {rollResults.length > 0 && (
-                <button onClick={() => setRollResults([])} className="text-sm text-stone-500 hover:text-stone-300 transition-colors cursor-pointer">
+                <button onClick={() => {setRollResults([]); setLastRoll(undefined);}} className="text-sm text-stone-500 hover:text-stone-300 transition-colors cursor-pointer">
                   Clear All
                 </button>
               )}
@@ -6228,6 +6308,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
                       </span>
                     </div>
                     <div className="px-4 py-2">
+                      {idx === 0 && !lastRoll?.reportId && rerollButton}
                       {result.description && (
                         <p className="text-stone-300 text-sm italic mb-2 px-3 py-1 bg-black/30 border-l-2 border-amber-600/60 rounded">
                           💭 {result.description}
@@ -6734,7 +6815,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
       inventoryFolders,
       collapsedInventoryFolderIds: collapsedInventoryFolders,
       collapsedSheetQuickRoll,
-      inCombat,
+      inCombat, battleResources:battle, rerolls:bank,
       spells: charSpells,
       spellFolders,
       collapsedSpellFolderIds: collapsedSpellFolders,
@@ -7470,6 +7551,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
       };
       const choices = targets(sheet);
       const instrument = instrumentEffects(sheet.inventory);
+      const prompts = battlePrompts(sheet.inventory);
       const editingAction = studio && studio !== 'import'
         ? sheet[studio.source].find(entry => entry.id === studio.entryId)?.actions?.find(a => a.id === studio.actionId)
         : undefined;
@@ -7498,7 +7580,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
         setActionNotice(blueprint.name + ' imported. Save to keep changes.');
       };
       const publishCast = async (report: CastReport) => {
-        const { webhookUrl } = getDiceStateForMode('sheet');
+        const { webhookUrl } = sharing.current;
         setCastReport(current => current?.id === report.id ? { ...current, discord: 'Sending to Discord…' } : current);
         const message = [report.summary, report.title, report.instructions, report.details.join('\n')].filter(Boolean).join('\n\n');
         const error = await sendMessageToDiscord(webhookUrl || '', selectedCharacter.name, message);
@@ -7512,160 +7594,171 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
         pendingCast.current = true;
         setCastBusy(true);
         try {
-          const next = executeAction(sheet, source, entryId, actionId, count);
+          const paid = executeAction(sheet, source, entryId, actionId, count);
           const entry = sheet[source].find(e => e.id === entryId)!;
           const used = entry.actions!.find(a => a.id === actionId)!;
           const resolution = used.rollResolution;
-          const rolls: RollResult[] = [];
           const rolledFormulas = used.macros || [];
           const calculationContext = resolution || !rolledFormulas.length ? {} : await getLocalVariableContextWithInputs(
             entry.localVariables, finalContext, rolledFormulas.map(macro => macro.formula).join(' '), actionTitle(entry, used),
           );
           if (!calculationContext) return;
-          const actionText = used.description?.trim() || '';
-          const entryText = entry.description?.trim() || '';
-          let summary = used.resultText?.trim() || '';
-          let instructions = actionText || entryText;
-          const outcomes: string[] = [];
-          const details: string[] = [];
-          for (const cost of next.paidCosts) {
-            const target = choices.find(choice => choice.kind === cost.kind && choice.id === cost.targetId);
-            details.push('Spent ' + cost.amount + ' ' + (target?.name || cost.name));
-          }
-          for (const gain of used.automation?.gains || []) {
-            const target = choices.find(choice => choice.kind === gain.kind && choice.id === gain.targetId);
-            details.push('Restored ' + gain.amount + ' ' + (target?.name || gain.name));
-          }
-          let rolled: RollResult | undefined;
-          if (resolution) {
-            const ids = getCharacterReferenceIds();
-            if (!ids.has(resolution.modifierId)) throw Error('The roll modifier is missing from this character.');
-            rolled = executeCharacterMacro({
-              id: used.id, name: entry.name + ' · ' + used.name, formula: '1d20 + @' + resolution.modifierId,
-            }, finalContext, ids);
-            const outcome = resolution.outcomes.find(branch => branch.max === undefined || rolled!.total <= branch.max);
-            if (!outcome) throw Error('This roll has no matching outcome.');
-            const description = outcome.healBase === undefined ? outcome.description
-              : outcome.description.replace(/%\d+\+CHA MOD/g, '%' + (outcome.healBase + finalContext[resolution.modifierId]));
-            const [effect, ...rest] = description.split(/\n+/);
-            summary = effect || outcome.label;
-            instructions = rest.join('\n');
-            details.push(outcome.label);
-            rolled.description = description;
-            rolls.push(rolled);
-            if (outcome.curse) {
-              const { key, name, amount } = outcome.curse;
-              const active = next.statuses.find(status => status.rollModifierKey === key);
-              details.push(name + ' · ' + ((active?.rollModifier || 0) + amount) + ' to dice rolls');
-              if (active) {
-                active.rollModifier = (active.rollModifier || 0) + amount;
-                active.active = true;
-              } else next.statuses.push({
-                id: `st_${uid()}`, name, description: outcome.description, active: true,
-                duration: '-', durationType: 'custom', effects: [],
-                rollModifierKey: key, rollModifier: amount,
-              });
-            }
-          }
-          if (!resolution) {
-            const ids = getCharacterReferenceIds();
-            const formulas = next.resonating
-              ? [...rolledFormulas, ...rolledFormulas.filter(m => /\d*d\d+/i.test(m.formula))]
-              : rolledFormulas;
-            for (const [index,macro] of formulas.entries()) {
-              const sequence = next.resonating && /\d*d\d+/i.test(macro.formula)
-                ? (index < rolledFormulas.length ? '1. ' : '2. ') : '';
-              const result = executeCharacterMacro(macro, finalContext, ids, calculationContext);
-              const value = macro.resultFormat === 'percent' ? '%' + result.total : String(result.total);
-              const condition = /^Damage\+/i.test(macro.name) ? ' (combo only)' : '';
-              if (macro.resultFormat === 'percent' && used.category === 'Heal') {
-                const target = count === 1 ? 'Hedef' : count + ' hedefin her biri';
-                summary = target + (next.resonating ? ' iki kez' : '') + ' maksimum HP’sinin %' + result.total + ' kadarını geri kazanır.';
-                instructions = used.automation?.extraTargetAP ? entryText || actionText : actionText || entryText;
-              } else if (used.instrumentAction === 'bonus-damage') {
-                summary = 'Ek ses hasarı +' + value;
-                instructions = 'Toplam hasar ' + (result.total * 3);
-              } else if (instrument.bonus && isBardDamage(entry,macro)) {
-                outcomes.push(sequence + (condition ? 'Kombo' : 'Hasar') + ' ' + bardDamageText(result.total));
-              } else outcomes.push(sequence + macro.name + condition + ' ' + value);
-              details.push(sequence + macro.name + condition + ': ' + value + ' (' + result.formula + ')');
-              result.macroName = actionTitle(entry, used) + ' · ' + sequence + macro.name;
-              rolls.push(result);
-            }
-          }
-          if (rolled) details.push('Roll: ' + rolled.total + ' (' + rolled.formula + ')');
-          for (const status of next.statuses.slice(sheet.statuses.length)) details.push('Applied ' + status.name);
           for (const effect of used.effects || []) {
             if (effect.effectType !== 'status' || effect.active === false || !effect.statusEntry) continue;
-            const existing = source === 'spells' ? next.statuses.find(status =>
+            const existing = source === 'spells' ? paid.statuses.find(status =>
               status.linkedStatusSourceType === 'spell' && status.linkedStatusSourceId === entryId && status.name === effect.statusEntry?.name)
               : undefined;
             if (existing) existing.active = true;
             else {
-              const copies = next.resonating ? 2 : 1;
+              const copies = paid.resonating ? 2 : 1;
               for (let i = 0; i < copies; i++) {
                 const status = buildImportedStatus(effect.statusEntry, effect.statusFolderId || null);
                 if (copies > 1) status.name += ' (' + (i + 1) + ')';
-                next.statuses.push(status);
+                paid.statuses.push(status);
               }
             }
-            details.push('Applied ' + effect.statusEntry.name);
           }
-          const apply = <T extends CustomAttribute,>(attr: T) => {
-            const value = next.attributeChanges.get('attribute:' + attr.id);
-            return value === undefined ? attr : { ...attr, value: String(value) };
+          // Reuse the paid state and original inputs. Only the new roll's consequences survive.
+          const finishCast = (again:boolean) => {
+            const next = structuredClone(paid);
+            const rolls: RollResult[] = [];
+            const actionText = used.description?.trim() || '';
+            const entryText = entry.description?.trim() || '';
+            let summary = used.resultText?.trim() || '';
+            let instructions = actionText || entryText;
+            const outcomes: string[] = [];
+            const details: string[] = [];
+            for (const cost of next.paidCosts) {
+              const target = choices.find(choice => choice.kind === cost.kind && choice.id === cost.targetId);
+              details.push('Spent ' + cost.amount + ' ' + (target?.name || cost.name));
+            }
+            for (const gain of used.automation?.gains || []) {
+              const target = choices.find(choice => choice.kind === gain.kind && choice.id === gain.targetId);
+              details.push('Restored ' + gain.amount + ' ' + (target?.name || gain.name));
+            }
+            let rolled: RollResult | undefined;
+            if (resolution) {
+              const ids = getCharacterReferenceIds();
+              if (!ids.has(resolution.modifierId)) throw Error('The roll modifier is missing from this character.');
+              rolled = executeCharacterMacro({
+                id: used.id, name: entry.name + ' · ' + used.name, formula: '1d20 + @' + resolution.modifierId,
+              }, finalContext, ids);
+              const outcome = resolution.outcomes.find(branch => branch.max === undefined || rolled!.total <= branch.max);
+              if (!outcome) throw Error('This roll has no matching outcome.');
+              const description = outcome.healBase === undefined ? outcome.description
+                : outcome.description.replace(/%\d+\+CHA MOD/g, '%' + (outcome.healBase + finalContext[resolution.modifierId]));
+              const [effect, ...rest] = description.split(/\n+/);
+              summary = effect || outcome.label;
+              instructions = rest.join('\n');
+              details.push(outcome.label);
+              rolled.description = description;
+              rolls.push(rolled);
+              if (outcome.curse) {
+                const { key, name, amount } = outcome.curse;
+                const active = next.statuses.find(status => status.rollModifierKey === key);
+                details.push(name + ' · ' + ((active?.rollModifier || 0) + amount) + ' to dice rolls');
+                if (active) {
+                  active.rollModifier = (active.rollModifier || 0) + amount;
+                  active.active = true;
+                } else next.statuses.push({
+                  id: `st_${uid()}`, name, description: outcome.description, active: true,
+                  duration: '-', durationType: 'custom', effects: [],
+                  rollModifierKey: key, rollModifier: amount,
+                });
+              }
+            }
+            if (!resolution) {
+              const ids = getCharacterReferenceIds();
+              const formulas = next.resonating
+                ? [...rolledFormulas, ...rolledFormulas.filter(m => /\d*d\d+/i.test(m.formula))]
+                : rolledFormulas;
+              for (const [index,macro] of formulas.entries()) {
+                const sequence = next.resonating && /\d*d\d+/i.test(macro.formula)
+                  ? (index < rolledFormulas.length ? '1. ' : '2. ') : '';
+                const result = executeCharacterMacro(macro, finalContext, ids, calculationContext);
+                const value = macro.resultFormat === 'percent' ? '%' + result.total : String(result.total);
+                const condition = /^Damage\+/i.test(macro.name) ? ' (combo only)' : '';
+                if (macro.resultFormat === 'percent' && used.category === 'Heal') {
+                  const target = count === 1 ? 'Hedef' : count + ' hedefin her biri';
+                  summary = target + (next.resonating ? ' iki kez' : '') + ' maksimum HP’sinin %' + result.total + ' kadarını geri kazanır.';
+                  instructions = used.automation?.extraTargetAP ? entryText || actionText : actionText || entryText;
+                } else if (used.instrumentAction === 'bonus-damage') {
+                  summary = 'Ek ses hasarı +' + value;
+                  instructions = 'Toplam hasar ' + (result.total * 3);
+                } else if (instrument.bonus && isBardDamage(entry,macro)) {
+                  outcomes.push(sequence + (condition ? 'Kombo' : 'Hasar') + ' ' + bardDamageText(result.total));
+                } else outcomes.push(sequence + macro.name + condition + ' ' + value);
+                details.push(sequence + macro.name + condition + ': ' + value + ' (' + result.formula + ')');
+                result.macroName = actionTitle(entry, used) + ' · ' + sequence + macro.name;
+                rolls.push(result);
+              }
+            }
+            if (rolled) details.push('Roll: ' + rolled.total + ' (' + rolled.formula + ')');
+            for (const status of next.statuses.slice(sheet.statuses.length)) details.push('Applied ' + status.name);
+            const apply = <T extends CustomAttribute,>(attr: T) => {
+              const value = next.attributeChanges.get('attribute:' + attr.id);
+              return value === undefined ? attr : { ...attr, value: String(value) };
+            };
+            if (!again) {
+              setBars(next.bars);
+              setMainAttrs(mainAttrs.map(apply));
+              setSecondaryAttrs(secondaryAttrs.map(apply));
+              setSkills(skills.map(apply));
+              setOtherAttrs(otherAttrs.map(apply));
+              setResistances(resistances.map(apply));
+              setCharGeneralItems(next.generalItems);
+              setCharSpells(next.spells);
+            }
+            const natural20 = inCombat && rolls.some(result => result.natural20);
+            const inventoryAfterRoll = natural20 ? replenishNatural20(next.inventory) : next.inventory;
+            setCharInventory(inventoryAfterRoll);
+            const statusesAfterRoll = natural20 ? replenishNatural20(next.statuses) : next.statuses;
+            if (statusesAfterRoll !== next.statuses || inventoryAfterRoll !== next.inventory) details.push('Natural 20 · eligible uses restored');
+            setCharStatuses(statusesAfterRoll);
+            if (rolls.length) {
+              setRollResults(prev => [...rolls, ...prev.slice(again ? rolls.length : 0)]);
+            }
+            if (outcomes.length) summary = [summary, ...outcomes].filter(Boolean).join(' · ');
+            if (!summary) {
+              const [first, ...rest] = instructions.split(/\n+/);
+              summary = first || actionTitle(entry, used) + ' kullanıldı.';
+              instructions = rest.join('\n');
+            }
+            if (inventoryAfterRoll !== next.inventory) {
+              const restored = inventoryAfterRoll.flatMap((item,i) => (item.actions || [])
+                .filter((a,j) => a.usageRemaining !== next.inventory[i].actions?.[j].usageRemaining).map(a => a.name));
+              summary += ' · Doğal 20 ile yenilendi · ' + restored.join(', ');
+            }
+            if (next.resonating) {
+              summary = 'Resonant Casting ×2 · ' + summary;
+              details.push('Tek büyü maliyeti · İki etki');
+            }
+            if (used.automation?.extraTargetAPType === 'reaction') {
+              summary = count + ' hedef · ' + summary;
+            }
+            const report: CastReport = {
+              summary: again ? 'Reroll · ' + summary : summary,
+              id: crypto.randomUUID(), key: actionKey(ref), title: actionTitle(entry, used), instructions, details, discord: '',
+            };
+            setLastRoll(rolls.some(r=>replayRoll.has(r)) ? {
+              reportId: report.id, snapshot: JSON.stringify([inventoryAfterRoll,statusesAfterRoll]), repeat: () => finishCast(true),
+            } : undefined);
+            dismissRollPopup();
+            setCastReport(report);
+            const followUps = next.inventory.flatMap(item => (item.actions || [])
+              .filter(a => a.followUpReady && a.automation).map(a => actionTitle(item, a)));
+            setActionNotice(followUps.length ? followUps.join(', ') + ' · Sıradaki eylemde kullanılabilir. Kaydetmek için Save düğmesine bas.'
+              : 'Kaydetmek için Save düğmesine bas.');
+            const dice = sharing.current;
+            if (dice.webhookUrl || dice.autoSend) void publishCast(report);
           };
-          setBars(next.bars);
-          setMainAttrs(mainAttrs.map(apply));
-          setSecondaryAttrs(secondaryAttrs.map(apply));
-          setSkills(skills.map(apply));
-          setOtherAttrs(otherAttrs.map(apply));
-          setResistances(resistances.map(apply));
-          const natural20 = inCombat && rolls.some(result => result.natural20);
-          const inventoryAfterRoll = natural20 ? replenishNatural20(next.inventory) : next.inventory;
-          setCharInventory(inventoryAfterRoll);
-          setCharGeneralItems(next.generalItems);
-          setCharSpells(next.spells);
-          const statusesAfterRoll = natural20 ? replenishNatural20(next.statuses) : next.statuses;
-          if (statusesAfterRoll !== next.statuses || inventoryAfterRoll !== next.inventory) details.push('Natural 20 · eligible uses restored');
-          setCharStatuses(statusesAfterRoll);
-          if (rolls.length) {
-            setRollResults(prev => [...rolls, ...prev]);
-          }
-          if (outcomes.length) summary = [summary, ...outcomes].filter(Boolean).join(' · ');
-          if (!summary) {
-            const [first, ...rest] = instructions.split(/\n+/);
-            summary = first || actionTitle(entry, used) + ' kullanıldı.';
-            instructions = rest.join('\n');
-          }
-          if (inventoryAfterRoll !== next.inventory) {
-            const restored = inventoryAfterRoll.flatMap((item,i) => (item.actions || [])
-              .filter((a,j) => a.usageRemaining !== next.inventory[i].actions?.[j].usageRemaining).map(a => a.name));
-            summary += ' · Doğal 20 ile yenilendi · ' + restored.join(', ');
-          }
-          if (next.resonating) {
-            summary = 'Resonant Casting ×2 · ' + summary;
-            details.push('Tek büyü maliyeti · İki etki');
-          }
-          if (used.automation?.extraTargetAPType === 'reaction') {
-            summary = count + ' hedef · ' + summary;
-          }
-          const report: CastReport = {
-            summary,
-            id: crypto.randomUUID(), key: actionKey(ref), title: actionTitle(entry, used), instructions, details, discord: '',
-          };
-          setCastReport(report);
-          const followUps = next.inventory.flatMap(item => (item.actions || [])
-            .filter(a => a.followUpReady && a.automation).map(a => actionTitle(item, a)));
-          setActionNotice(followUps.length ? followUps.join(', ') + ' · Sıradaki eylemde kullanılabilir. Kaydetmek için Save düğmesine bas.'
-            : 'Kaydetmek için Save düğmesine bas.');
-          const dice = getDiceStateForMode('sheet');
-          if (dice.webhookUrl || dice.autoSend) void publishCast(report);
+          finishCast(false);
         } catch (error) { setActionNotice(error instanceof Error ? error.message : 'Action failed.'); }
         finally { pendingCast.current = false; setCastBusy(false); }
       };
       const actionButtons = (entry: Entry, action: CharacterAction, source: Source) => (
         <ActionButtons instrument={instrument} values={finalContext} modifier={rollModifier} inCombat={inCombat} entry={entry} action={action} source={source} choices={choices} editable={isCharacterOwner && !isSheetSyncing}
+          reroll={lastRoll?.reportId === castReport?.id && castReport ? rerollButton : null}
           edit={setStudio} cast={(ref, count) => void cast(ref, count)} report={castReport} busy={castBusy}
           resend={() => { if (castReport) void publishCast(castReport); }}/>
       );
@@ -9115,6 +9208,19 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
 
     return (
       <div ref={sheetRoot} className={`sheet-workspace w-full text-[15px] ${activeSheetTab === 'bio' && activeBioSubTab === 'sprites' ? 'character-sheet--sprites' : ''}`}>
+        {startingBattle && isCharacterOwner && <BattleStartDialog prompts={prompts} bars={bars} wis={finalContext.wis_mod} modifier={rollModifier}
+          cancel={()=>setStartingBattle(false)} begin={plan=>{
+            if (inCombat || plan.error) return;
+            const initiative = executeCharacterMacro({id:'initiative',name:'Initiative',formula:plan.formula},
+              finalContext,getCharacterReferenceIds());
+            setStartingBattle(false);
+            setBattle({...plan.battle,initiative:initiative.total});
+            setBars(plan.bars);
+            setInCombat(true);
+            setCastReport(null);
+            addRollResults(initiative,true);
+            setActionNotice('Savaş başladı. Kaydetmek için Save düğmesine bas.');
+          }}/>}
         {isCharacterOwner && (studio === 'import' || editingAction) && <ActionStudio choices={choices} action={editingAction}
           close={() => setStudio(null)} onEdit={saveAutomation} onImport={importBlueprint}/>}
         {renderBarTargetResolverModal()}
@@ -9123,49 +9229,15 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
         {renderItemUpdateIdsModal()}
         {renderItemUpdateChoiceModal()}
         {renderScriptValueTargetResolverModal()}
-        {rollPopupResult && (
-          <button
-            type="button"
-            onClick={dismissRollPopup}
-            className="fixed bottom-5 right-5 z-[9999] w-[min(360px,calc(100vw-2.5rem))] overflow-hidden rounded-xl border border-amber-400/55 bg-stone-950/95 text-left shadow-[0_18px_55px_rgba(0,0,0,0.55)] ring-1 ring-amber-200/10 backdrop-blur transition hover:border-amber-300"
-          >
-            <div className="flex items-center justify-between gap-3 border-b border-amber-800/30 bg-amber-900/25 px-4 py-2">
-              <div className="flex min-w-0 items-center gap-2">
-                <Dices size={17} className="shrink-0 text-amber-300" />
-                <span className="truncate text-sm font-bold text-amber-100" style={{ fontFamily: "'Cinzel', serif" }}>
-                  {rollPopupResult.macroName || 'Roll Result'}
-                </span>
-              </div>
-              <span className={`shrink-0 text-3xl font-black ${rollPopupResult.outcome === 'failure' ? 'text-rose-300' : 'text-amber-300'}`} style={{ fontFamily: "'Cinzel', serif" }}>
-                {rollPopupResult.outcome ? (rollPopupResult.outcome === 'success' ? 'Success' : 'Failure') : rollPopupResult.total}
-              </span>
-            </div>
-            <div className="space-y-2 px-4 py-3">
-              <code className="block truncate rounded border border-stone-700/60 bg-black/35 px-2 py-1 text-xs text-stone-300">
-                {rollPopupResult.formula}
-              </code>
-              {rollPopupResult.outcome && (
-                <p className="text-xs font-bold uppercase tracking-[0.18em] text-stone-300">
-                  Roll {rollPopupResult.rollTotal} vs DC {rollPopupResult.dc}
-                </p>
-              )}
-              {rollPopupResult.description && (
-                <p className="line-clamp-2 text-sm italic text-stone-300">{rollPopupResult.description}</p>
-              )}
-              <div className="space-y-1">
-                {rollPopupResult.steps.slice(0, 3).map((step, index) => (
-                  <div key={`${rollPopupResult.timestamp}-${index}`} className="flex items-center gap-2 text-xs">
-                    <span className="min-w-0 flex-1 truncate text-stone-400">{step.label}</span>
-                    <span className="font-mono font-bold text-amber-200">{step.value}</span>
-                  </div>
-                ))}
-                {rollPopupResult.steps.length > 3 && (
-                  <p className="text-xs text-stone-500">+{rollPopupResult.steps.length - 3} more step</p>
-                )}
-              </div>
-            </div>
-          </button>
-        )}
+        {rollPopupResult && <aside className="cast-result sheet-roll-popup" role="status">
+          <button className="close-roll" aria-label="Zar sonucunu kapat" onClick={dismissRollPopup}><X size={16}/></button>
+          <strong>{rollPopupResult.macroName} · {rollPopupResult.total}</strong>
+          {rollPopupResult.outcome && <p>{rollPopupResult.outcome} · {rollPopupResult.rollTotal} / DC {rollPopupResult.dc}</p>}
+          {rollPopupResult.description && <p>{rollPopupResult.description}</p>}
+          <p>{rollPopupResult.formula}</p>
+          {rollPopupResult.steps.slice(0,3).map((step,i)=><small key={i}>{step.label} · {step.detail || step.value}</small>)}
+          {!lastRoll?.reportId && rerollButton}
+        </aside>}
         <input
           ref={attributeImportInputRef}
           type="file"
@@ -9508,6 +9580,8 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
             </button>
           </div>
         </div>
+        <RollCounters battle={battle} bank={bank} setBank={setBank} setBattle={setBattle}
+          disabled={!isCharacterOwner || castBusy || isSheetSyncing}/>
         {actionNotice && <div className="action-notice" role="status">{actionNotice}<button aria-label="Dismiss message" onClick={() => setActionNotice('')}><X size={15}/></button></div>}
         <div className="sheet-navigation">
           <div className="sheet-nav-row">
@@ -9559,8 +9633,14 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
             <button className="combat-mode" aria-pressed={inCombat} disabled={!isCharacterOwner || isSheetSyncing || castBusy}
               title="Savaş dışında AP harcanmaz. Tur ve savaş sonu işlemleri için Time & rests menüsünü kullan."
               onClick={() => {
+                if (!inCombat && prompts.length) {
+                  setStartingBattle(true);
+                  return;
+                }
                 setCharInventory(expireFollowUps);
-                setInCombat(!inCombat);
+                setLastRoll(undefined);
+                if (inCombat) exitCombat();
+                else setInCombat(true);
                 setActionNotice((inCombat ? 'Savaş dışında AP harcanmaz.' : 'Savaşta AP harcanır.') + ' Kaydetmek için Save düğmesine bas.');
               }}>
               {inCombat ? 'Savaşta · AP açık' : 'Savaş dışı · AP yok'}

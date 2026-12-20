@@ -1,0 +1,121 @@
+# Characters ve Play otomasyonu
+
+Bu rehber, bir karakterin kurallarını oynanabilir aksiyonlara dönüştürmek ve eski statüleri taşımak için kullanılır. Julius Vane Copy örneklerindeki katsayılar, okullar ve süreler o karakterin oyun kurallarıdır. Başka karaktere yöntemi taşı, değerleri kendi kaynağından doğrula.
+
+## 1. Önce kapsamı belirle
+
+1. Kaynak ile düzenlenecek hedefi ad, belge kimliği ve sahiplik üzerinden doğrula. Orijinal ile Copy farklı kayıtlardır. Yalnızca yetki verilen hedefi değiştir.
+2. Büyü kitabı, ekipman, genel eşyalar, aktif ve pasif statüler, bağlı efektler, yerel değişkenler, makrolar, scriptler ve barları birlikte oku. Açıklamayı eski otomasyonla karşılaştır. Aynı kimlik yeni bir büyü için kullanılmış olabilir. Eklenen, kaldırılan, değişen ve hedefe özgü kayıtları ayrı listele.
+3. Her mekanik için tetikleyici, oyuncu seçimi, koşul, ödeme, formülün sahibi, sonuç, süre, yenilenme ve DM adımını çıkar. Eldeki açık kararları koru. STAT ile MOD, parantez, eşitlik, yuvarlama, birikme veya iki kez çalışan zarlar belirsizse yalnızca eksik kararı sor.
+4. Yeni karakter için [karakter sözleşmesini](character-blueprints.md), Play → Import JSON için [aksiyon sözleşmesini](action-blueprints.md) izle. İçe aktarımdan sonra bağları kontrol et ve Save ile kaydet. Mevcut aksiyonda kalem veya Automate üzerinden çalışmak yinelenen kayıtları önler.
+
+| Gereksinim | Uygulama yeri |
+|---|---|
+| Karakter şablonu ve puanlar | Karakter blueprint’i |
+| Koşul, sabit ödeme ve kazanım, kullanım sayısı, süreli statü, hedef sayısı, kısa önizleme | Aksiyon v1 ve kaynak bağlama ekranı |
+| Formül, girdi, zar dalı, ekipman zinciri, enstrüman, savaş soruları | Karakter modelindeki ilgili alanlar ve bunları çalıştıran sheet kodu |
+| Rakibin kurtarması, hedef HP değişimi, isabet, kill doğrulama | Oyuncu veya DM. Yapılacak işi sonuçta belirt |
+
+V1 ayrıştırıcısı izin verilen alanları denetler. Aşağıdaki karakter modeli parçalarını Import JSON dosyasına yapıştırma. Özellikle v1 içindeki `type: "item"` genel eşya oluşturur. Kuşanılabilir eşyanın yeri `inventory` dizisidir. Yeni bir kural mevcut alanlara sığmıyorsa eksik adımı açıkça belirt. Kod değişikliği yapılacaksa veri tipi, yürütme, önizleme, kopyalama, kaydetme ve testleri birlikte güncelle.
+
+## 2. Kararları oyuncunun önüne doğru zamanda getir
+
+- Aynı kullanımın miktarını Cast öncesinde sor. Ek hedef için ikinci aksiyon açma. Bağımsız bir tetikleyici daha sonra oluşuyorsa ayrı aksiyon uygundur. Örneğin Vos Can Magicae alanı oluşturma ve alandaki sonraki hasar farklı olaylardır. Sonraki tetikte `isSpellCast: false` kullanarak tekrar büyü zinciri başlatmayı önle.
+- Kartta kısa etki, koşul ve maliyet görülsün. `previewText` yalnızca sabit bilgi verir. Formül ve barlardan hesaplanan değerleri metne sabitleme. Seçim değişince hedef sayısı, toplam maliyet ve hedef başına sonuç aynı anda güncellensin. `1d20 * 100` için 100–2000 göster. Önizleme zar atmamalı. Değeri henüz bilinmeyen girdiyi sıfır sayma.
+- Yeşil sonuç ile Discord mesajında ilk satır sonucu ve önemli alternatifleri birlikte söylesin. Örneğin “3 hedef · Sonraki saldırı verdiği hasar kadar iyileştirir. Tam HP’de saldırı 2 AP ucuza yapılabilir.” Ayrıntılar, maliyet dökümü ve DM talimatı sonra gelsin. Aynı açıklamayı iki kez ekleme.
+- `conditions` uygunluğu denetler. `costs` harcar. Aynı kaynağın bütün maliyetlerini topla. `gains`, kullanım hakkı ve statüleri tek başarılı işlemde uygula. İptal, eksik bağ, yetersiz kaynak veya geçersiz girdi hiçbir şey tüketmemeli. Aynı bedeli script veya manuel efektte tekrar düşme. Eski `cost` metni tek başına ödeme yapmaz.
+- Savaş dışında Play, Combat, Reaction ve Movement AP bar koşulları ile harcamalarını kaldırır. Stok, kullanım hakkı, AP dışı maliyetler ve kazanımlar geçerlidir. Yalnız savaşta kullanılabilen yeteneklerin ayrı koşulunu koru.
+- Kaynakları tür ve karaktere ait kimlikle bağla. Aynı adlı iki bar varsa kullanıcı seçimi gerekir. Kendini tüketen eşyalarda v1 sözleşmesindeki `$self` bağını kullan. Aktarılan kopyanın orijinal stoğu eksiltmediğini doğrula.
+
+## 3. Büyü örnekleri ve beklenen sonuçlar
+
+Formüller eylemin çalıştığı karakterin bağlamını kullanır. `@cha_mod` karakterin etkin CHA MOD değeri, `@@bonus` o kaydın yerel değişkenidir. Yalnızca hedef sayısı seçmek başka bir sheet üzerinde değişiklik yapmaz.
+
+| Örnek | Kurulum ve kabul testi |
+|---|---|
+| Heal | 2 Combat AP, `extraTargetAP: 1`. Makro `30 + 2 * @cha_mod`, `resultFormat: 'percent'`. CHA MOD 12 ve üç hedefte savaşta toplam 4 AP, her hedef maksimum HP’sinin %54’ünü geri kazanır. |
+| Encouriging Speech | 2 Combat AP, `extraTargetAP: 1`, `extraTargetAPType: 'reaction'`. Seçilen 0 veya 2 Reaction AP sırasıyla 1 veya 3 hedef verir. İlk hedef için ayrıca Reaction ödeme. Tam HP alternatifini ilk satırda göster. |
+| Vos Can Magicae | İlk kullanım 3 Combat AP. Alan hasarı ücretsiz ve tetiği oluşturan rakibin değerinden bağımsızdır. `100 * (@int_mod + 1)` için INT MOD 0, 1 ve 3 sırasıyla 100, 200 ve 400 verir. |
+| Magical Melodies | Her modda `1d20 + @cha_mod` sonucunu WIS DC olarak bildir. Rakip DC’yi geçmeli. Eşitlik başarısızdır. |
+| Revân-ı Hayranân | `rollResolution` ile tek zardan bir dal seç. Artan üst sınırları ve son sınırsız dalı dene. Aynı `curse.key` ile gelen −1 cezaları tek statüde birikir. Reroll eski dalı geri alır. |
+| Tritone | Cast üç turluk Si, Re ve Fa haklarını verir. Her nota bir kez kullanılır. Maliyetler sırasıyla 0, 1 ve 1 AP. Kombinasyon ve normal hasarı ayrı belirt. |
+| Sing the Pain Away | Divert daha sonra gerçekleşir. Yönlendirilen miktarı oyuncudan al. 1 Reaction AP öde ve bunu yeni bir Cast sayma. |
+
+## 4. Ekipman ve bağlı statüler
+
+Kuşanıldığı sürece geçerli zırh ve stat bonuslarını eşyanın pasif efektlerinde tut. Oyuncunun başlattığı eylemi eşyanın `actions` dizisine koy. Eski bir statüyü taşırken hem kaynaktaki statü efektini hem `linkedStatusSourceId` ve `linkedStatusSourceEffectId` ile bağlı mevcut örneği incele. Sadece kanıtlanmış eşleşmeyi kaldır. Kalan kullanım hakkı ve sayaçları aktar. İlişkisiz aynı adlı bir statüyü silme. Eski kaynak kalırsa yeniden kuşanma statüyü geri getirebilir.
+
+### Arşe Bıçağı
+
+Aynı ekipmandaki `category: 'Attack'` aksiyonları Play’de tek kartta, ayrı düğmelerle gösterilir. Normal saldırı 2 Combat AP ve DEX ile kesme hasarı verir. Performative Fighter 1 Combat AP ve CHA ile ses hasarı verir. İsabette Silence DC 10 kontrolü oyuncuya aittir.
+
+İkinci eylemde `requiresSpellSchool: 'Bard'` kullan. `followUpReady` çalışma zamanı bilgisidir. Başarılı Bard Cast sonrasında tek hak açılır. Araya başka bir sıradan başarılı eylem girdiğinde, tur veya savaş modu değiştiğinde ya da eşya çıkarıldığında hakkı kontrol et. Başarısız deneme hakkı tüketmemeli. Sonraki Bard Cast ikinci bir hak biriktirmemeli.
+
+### Crystal Violin
+
+Kuşanma bonusu +2 CHA MOD pasif kalır. Aynı eşyanın aşağıdaki `instrumentAction` değerleri bir kartta gruplanır. Her birinin kendi `automation` alanı vardır. Alanları yalnızca bu özel davranışlar gerektiğinde kullan.
+
+| Değer | Çalışma biçimi |
+|---|---|
+| `resonance` | 1 Combat AP ile `resonanceReady` açılır. Sonraki uygun Bard büyüsü bedel ve kullanım hakkını bir kez öder, iki bağımsız zar grubu üretir. Sabit etkiler ×2 gösterilir. Seviye 5, `isSpellCast: false` ve `rollResolution` hariçtir. Tritone için iki ayrı nota seti gerekir. Birikmeyen bağlı efektleri iki kez oluşturma. |
+| `countermelody` | Savaşta 0 Reaction AP, 1/1 kullanım, `1d20 + max(@int_mod, @wis_mod, @cha_mod)`. `replenishOnNatural20: true` savaşta doğal 20 ile yeniler. Bonustan sonra toplamın 20 olması yeterli değildir. |
+| `bonus-damage` | Kuşanılmış ve stokta bulunan enstrüman, Bard hasarına otomatik %50 ek ses hasarı verir. 455 taban hasar 227,5 ses ile 682,5 olur. Harici hasar için hesaplayıcıyı kullan. Otomatik hesaplanan sonuca tekrar ekleme. |
+
+Bard büyüsünde hasar makrosunu `bardDamage: true` ile işaretle. Sistem ayrıca Bard okulunda Damage veya Hasar ile başlayan makro adlarını tanır. Notalar bir statüde yaşadığı için işareti açıkça ekle. Saldırı zarı, iyileştirme ve DC makrolarına hasar işareti koyma.
+
+## 5. Savaş başlangıcı ve reroll
+
+Soruları stokta bulunan, kuşanılmış ekipmanın `battleStart` dizisine yaz. Her soruya eşya içinde benzersiz ve kalıcı bir kimlik ver. Aşağıdaki parça karakter modelindeki diziye örnektir. Sayı sorusu başka bir eşyanın nasıl kurulabileceğini gösterir.
+
+```ts
+import type { StartQuestion } from '../../src/lib/battleStart'
+
+const tunic: StartQuestion[] = [{
+  id: 'mithral', kind: 'choice', label: 'Savaş nerede ve ne zaman başlıyor?',
+  options: [
+    { label: 'Akşam veya gece, dışarıda', bonus: { advantage: true, reaction: 2, perKill: 1 } },
+    { label: 'Gündüz veya kapalı alanda', bonus: { initiative: 2, reaction: 1 } }
+  ]
+}]
+
+const ring: StartQuestion[] = [{
+  id: 'charges', kind: 'number', label: 'Kaç yük etkin?', max: 3,
+  perUnit: { rerolls: 1 }
+}]
+```
+
+- Soru yoksa savaş düğmesi doğrudan çalışır. Sorular varsa tek pencerede toplanır. Eksik seçim ve aralık dışı değerle başlatma. Vazgeç veya Escape durumunda zar ve kaynak değişmemeli.
+- Sayısal cevap 0 ile `max` arasında tam sayıdır. `perUnit` cevaba göre çarpılır. Örnekteki yük sayısı otomatik stok tüketmez. Bonuslar toplanır, avantaj bir kez uygulanır. Gerekli WIS MOD ile Reaction AP barını kontrol et. Bar için `bar_rap` veya Reaction AP adı kullanılır.
+- Onayda Initiative normalde `1d20 + @wis_mod`, avantajda `2d20kh1 + @wis_mod` ile atılır. Sabit Initiative bonusu ve etkin zar değiştiricileri ayrıca eklenir. Reaction başlangıçta artar. Savaştan çıkışta başlangıç öncesi miktarın üstündeki fazlalık kaldırılır. Harcanmış puan geri verilmez. End Battle ayrıca savaş sürelerini ve yenilenmeleri işler.
+- `rerolls` genel haktır. `battleResources` seçimler, Initiative ve savaşa özel sayaçları saklar. Kullanılabilir geçici hak `max(0, initial + kills * perKill - spent)` kadardır. Kill elle eklenir. Geri alma harcanmış hakkı geçersiz kılamaz. Önce geçici hakkı tüket. Savaş bitince genel hakları koru. Save ve yeniden yüklemeyle sayaçları doğrula.
+- Reroll son zar grubunu aynı girdilerle yeniler. AP, stok ve kullanımlar tekrar düşmez. Önceki zarın lanet veya doğal 20 yenilemesi geri alınır. Yeni sonuç rapor ve geçmişte eskisinin yerini alır. Sabit hesapta, hak yokken veya geçersizleşmiş eski sonuçta yeni zar atılmamalı. Ekipman veya statüler sonradan değiştiyse eski anlık görüntüyle bu düzenlemeleri ezme.
+- Son zarın tekrarlanabilmesi oturuma özeldir. Sayfa yenileme sonrasında eski zarı geri oynatma. Discord’a daha önce gönderilen mesaj kalır. Yeni paylaşım Reroll olarak işaretlenir. Başka karakterlere elle uygulanmış hasar veya iyileştirmeyi DM düzeltir.
+
+## 6. Değişikliği doğrula ve taşı
+
+1. Yerel veride veya izin verilen kopyada çalış. Gerçek webhook’u testte engelle. Belge yedeğini, erişim bilgilerini, ekran görüntülerini ve gerçek oyuncu verilerini repoya ekleme.
+2. Önizleme, uygula ve rapor aynı kurala dayanmalı. Savaş içi ve dışı, sıfır ve yetersiz kaynak, son kullanım, iptal, aynı adlı iki kaynak, ekipmanı çıkarıp takma ve Save → Load senaryolarını dene. Mobilde ilk aksiyona erişimi ve sonuç kutusunu kontrol et.
+3. Doğal 20 → düşük zar ve düşük zar → doğal 20 yönlerini dene. Reroll sonrasında yalnızca yeni dal kalmalı. Kill, genel hak, geçici hak, Initiative, tur ve savaş sonu kontrollerini birlikte çalıştır.
+4. Kod yayını gerekiyorsa yetkili yayın akışında yeni sürümü doğruladıktan sonra canlı veriyi taşı. Güncel kaydı tekrar oku. Yalnızca hedef alanları yaz. Firestore doğrudan güncellemesinde son okumanın `updateTime` önkoşulunu kullan. Çakışmada tekrar oku ve farkı yeniden değerlendir. Dizilerde diğer kayıtların sırası, kimliği, klasörü ve kullanımları korunmalı.
+5. Yazılan belgeyi geri oku ve beklenen sonuçla karşılaştır. Taşıma ikinci kez çalıştığında yeni kopyalar veya ek harcama üretmemeli. Kullanıcıya değişen karakteri, elle kalan adımları ve test sınırlarını bildir.
+
+### Kod ve test haritası
+
+| Sorumluluk | Dosya |
+|---|---|
+| Karakter modeli ve yerel alanlar | [character.ts](../../src/types/character.ts) |
+| V1 ayrıştırma, bağlar, ödeme ve takip hakları | [actionBlueprint.ts](../../src/lib/actionBlueprint.ts) |
+| Formül aralıkları ve kart özetleri | [actionPreview.ts](../../src/lib/actionPreview.ts), [CharacterDesk.tsx](../../src/components/CharacterDesk.tsx) |
+| Girdi, Cast, tekrar, kaydetme ve Discord | [Characters.tsx](../../src/components/Characters.tsx) |
+| Savaş planı ve sayaçlar | [battleStart.ts](../../src/lib/battleStart.ts), [BattleStartDialog.tsx](../../src/components/BattleStartDialog.tsx) |
+| Zaman ve yenilenme | [characterTime.ts](../../src/lib/characterTime.ts) |
+
+Repo kökünde çalıştır.
+
+```sh
+npx vitest run src/lib/actionBlueprint.test.ts src/lib/actionPreview.test.ts src/lib/battleStart.test.ts
+npx playwright test --config playwright.demo-game.config.ts character-desk.spec.ts
+npm run build
+```
+
+[Tarayıcı testleri](../../tests/demo-game/character-desk.spec.ts) aksiyon sözleşmesindeki ilk iki JSON örneğini kullanır. Sözleşmeyi güncellerken bu örneklerin sırasını ve çalışabilirliğini koru.

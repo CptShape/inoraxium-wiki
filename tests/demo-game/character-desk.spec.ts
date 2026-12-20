@@ -373,3 +373,71 @@ test('Reaction AP adds targets without increasing the Combat AP cost and reports
   await expect(meters.first()).toContainText('0 / 4');
   await expect(meters.last()).toContainText('0 / 2');
 });
+
+test('start choices, kill credits, and rerolls replace curses without repaying', async ({page}) => {
+  await page.evaluate(() => {
+    const data = JSON.parse(localStorage.getItem('battleTrackerLocalCharacters')!);
+    const c=data[0];
+    c.inCombat=false;
+    c.rerolls=1;
+    c.bars.push({id:'bar_rap',name:'Reaction AP',currentValue:'2',maxValue:'2',mode:'resource'});
+    c.mainAttributes.push({id:'wis',name:'Wisdom',value:'0'});
+    c.inventory=[{id:'coat',name:'Coat',equipped:true,quantity:1,actions:[],macros:[],effects:[],
+      battleStart:[{id:'light',kind:'choice',label:'Lighting',options:[
+        {label:'Moonlight',bonus:{advantage:true,reaction:2,perKill:1}},
+        {label:'Sunlight',bonus:{initiative:2,reaction:1}},
+      ]}]}];
+    Object.assign(c.spells[0].actions[0],{
+      name:'Cast',usageRemaining:'2',maxUsage:'2',
+      automation:{conditions:[],costs:[{kind:'bar',name:'AP',amount:1}],gains:[],statuses:[]},
+      rollResolution:{modifierId:'wis_mod',outcomes:[
+        {max:5,label:'Failure',description:'Cursed',curse:{key:'bad',name:'Bad luck',amount:-1}},
+        {label:'Success',description:'Safe'},
+      ]},
+    });
+    localStorage.setItem('battleTrackerLocalCharacters',JSON.stringify(data));
+  });
+  await page.reload();
+  await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  await page.locator('.combat-mode').click();
+  const begin=page.getByText('Initiative at ve başla');
+  await expect(begin).toBeDisabled();
+  await page.getByText('Moonlight').click();
+  await begin.click();
+  await expect(page.locator('.desk-meter').last()).toContainText('4');
+  await page.getByLabel('Kill ekle').click();
+  await page.evaluate(()=>{ Math.random=()=>0; });
+  await page.locator('.play-action').getByText('Cast',{exact:true}).click();
+  await expect(page.locator('.desk-condition')).toContainText('Bad luck');
+  await page.evaluate(()=>{ Math.random=()=>0.95; });
+  await page.locator('.cast-result .reroll-btn').click();
+  await expect(page.locator('.desk-condition')).toHaveCount(0);
+  await expect(page.locator('.cast-result strong')).toContainText('Safe');
+  await expect(page.locator('.desk-meter').first()).toContainText('2 / 4');
+  await expect(page.locator('.action-summary')).toContainText('1 / 2 uses');
+  await expect(page.locator('.roll-counters')).toContainText('0 savaşa özel · 1 genel');
+  await page.getByRole('button',{name:'Save',exact:true}).click();
+  await page.reload();
+  await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  await expect(page.locator('.roll-counters')).toContainText('Kill 1');
+  await page.getByText('Time & rests').click();
+  await page.getByRole('button',{name:'End Battle',exact:true}).click();
+  await expect(page.getByLabel('Kill ekle')).toHaveCount(0);
+  await expect(page.locator('.desk-meter').last()).toContainText('2');
+  await expect(page.locator('.roll-counters')).toContainText('Reroll 1');
+});
+
+test('quick roll can be repeated using a general reroll',async ({page})=>{
+  await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  await page.getByLabel('Genel reroll ekle').click();
+  await page.getByRole('button',{name:'Macros',exact:true}).first().click();
+  await page.getByRole('button',{name:'d20',exact:true}).first().click();
+  await page.evaluate(()=>{ Math.random=()=>0; });
+  await page.getByRole('button',{name:'Roll',exact:true}).first().click();
+  const popup=page.locator('.sheet-roll-popup');
+  await expect(popup.locator('strong')).toContainText('Quick Roll · 1');
+  await page.evaluate(()=>{ Math.random=()=>0.99; });
+  await popup.locator('.reroll-btn').click();
+  await expect(popup.locator('strong')).toContainText('Quick Roll · 20');
+  await expect(popup.locator('.reroll-btn')).toBeDisabled();
+});
