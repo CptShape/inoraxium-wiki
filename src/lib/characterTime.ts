@@ -1,3 +1,4 @@
+import { expireFollowUps } from './actionBlueprint';
 import {
   CharacterAction,
   CharacterBar,
@@ -447,6 +448,9 @@ export const applyCharacterTimeProgression = (
   options: CharacterTimeProgressionOptions = {},
 ): CharacterData => {
   let nextCharacter = character;
+  if (character.inventory && (action !== 'skip-minute' || (options.minutes ?? 1) > 0)) {
+    nextCharacter = { ...character, inventory: expireFollowUps(character.inventory) };
+  }
   let replenishTriggers: CharacterReplenishTrigger[] = [];
   let resetTrigger: NonNullable<CharacterBar['resetTrigger']> | null = null;
   let scriptTrigger: CharacterScriptTrigger | null = null;

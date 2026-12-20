@@ -171,6 +171,7 @@
 .desk-condition { margin:8px 0; font-size:13px; color:#c4b6e2; }
 .desk-tabs { gap:6px; margin:12px 0; }
 .play-action { padding:16px 18px; margin-bottom:12px; overflow-wrap:anywhere; }
+.play-mode + .play-mode { margin-top:14px; padding-top:14px; border-top:1px solid var(--edge); }
 .play-title { justify-content:space-between; }
 .play-title small,.studio-dialog h3 { color:var(--gold); font-size:12px; }
 .play-title h4 { font-size:19px; font-weight:650; }

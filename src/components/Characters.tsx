@@ -6,7 +6,7 @@ import { ALL_FOLDERS, type FolderScope } from './RosterFolders';
 import { ALIGNMENTS, type CharacterBlueprint } from '../lib/characterBlueprint';
 import { useCharacterRoster } from '../lib/useCharacterRoster';
 import { CHARACTER_CATEGORIES, type CharacterCategory } from '../types/character';
-import { targets, executeAction, replenishNatural20, rules, isAutomation, type Automation, type Blueprint, type Sheet, type Entry, type Source } from '../lib/actionBlueprint';
+import { targets, executeAction, expireFollowUps, updateFollowUps, replenishNatural20, rules, isAutomation, type Automation, type Blueprint, type Sheet, type Entry, type Source } from '../lib/actionBlueprint';
 import BattleSettingsEditor from './BattleSettingsEditor';
 import { remapBattleSettings } from '../lib/battleSettings';
 import CharacterSpritesEditor from './CharacterSpritesEditor';
@@ -2382,6 +2382,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
   );
 
   const applyActionReplenish = (triggers: CharacterReplenishTrigger[]) => {
+    setCharInventory(expireFollowUps);
     setCharGeneralItems(prev => prev.map(item => ({
       ...item,
       actions: replenishActions(item.actions, triggers),
@@ -2482,6 +2483,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
       return;
     }
 
+    if (minutes > 0) setCharInventory(expireFollowUps);
     applyStatusTimePassage({
       minute: minutes,
       round: 'deactivate',
@@ -2631,7 +2633,11 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
   };
 
   const updateInventoryItem = (itemId: string, updater: (item: CharacterInventoryItem) => CharacterInventoryItem) => {
-    setCharInventory(prev => prev.map(item => item.id === itemId ? updater(item) : item));
+    setCharInventory(prev => prev.map(item => {
+      if (item.id !== itemId) return item;
+      const updated = updater(item);
+      return updated.equipped && updated.quantity > 0 ? updated : updateFollowUps(updated);
+    }));
   };
 
   const removeInventoryItem = (itemId: string) => {
@@ -3578,6 +3584,8 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
   const cloneActionForImport = (action: Partial<CharacterAction> = {}): CharacterAction => {
     const effects = Array.isArray(action.effects) ? action.effects.map(cloneEffectForImport) : [];
     return {
+      ...(action.requiresSpellSchool ? { requiresSpellSchool: action.requiresSpellSchool } : {}),
+      ...(action.isSpellCast === false ? { isSpellCast: false } : {}),
       ...(action.previewText ? { previewText: action.previewText } : {}),
       ...(action.resultText ? { resultText: action.resultText } : {}),
       ...(action.automation ? { automation: structuredClone(action.automation) } : {}),
@@ -7613,7 +7621,10 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
             id: crypto.randomUUID(), key: actionKey(ref), title: actionTitle(entry, used), instructions, details, discord: '',
           };
           setCastReport(report);
-          setActionNotice('Kaydetmek için Save düğmesine bas.');
+          const followUps = next.inventory.flatMap(item => (item.actions || [])
+            .filter(a => a.followUpReady && a.automation).map(a => actionTitle(item, a)));
+          setActionNotice(followUps.length ? followUps.join(', ') + ' · Sıradaki eylemde kullanılabilir. Kaydetmek için Save düğmesine bas.'
+            : 'Kaydetmek için Save düğmesine bas.');
           const dice = getDiceStateForMode('sheet');
           if (dice.webhookUrl || dice.autoSend) void publishCast(report);
         } catch (error) { setActionNotice(error instanceof Error ? error.message : 'Action failed.'); }
@@ -9514,6 +9525,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
             <button className="combat-mode" aria-pressed={inCombat} disabled={!isCharacterOwner || isSheetSyncing || castBusy}
               title="Savaş dışında AP harcanmaz. Tur ve savaş sonu işlemleri için Time & rests menüsünü kullan."
               onClick={() => {
+                setCharInventory(expireFollowUps);
                 setInCombat(!inCombat);
                 setActionNotice((inCombat ? 'Savaş dışında AP harcanmaz.' : 'Savaşta AP harcanır.') + ' Kaydetmek için Save düğmesine bas.');
               }}>

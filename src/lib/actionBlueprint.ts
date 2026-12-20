@@ -274,6 +274,21 @@ export function castPlan(plan: Automation, choices: Target[], inCombat: boolean,
   return { ...plan, conditions: plan.conditions.filter(required), costs };
 }
 
+// Only the immediately preceding successful cast can enable an equipment follow-up.
+export function updateFollowUps(item: CharacterInventoryItem, school = ''): CharacterInventoryItem {
+  if (!item.actions?.some(a => a.requiresSpellSchool || a.followUpReady)) return item;
+  return { ...item, actions: item.actions.map(action => {
+    if (!action.requiresSpellSchool && !action.followUpReady) return action;
+    const ready = !!school && !!item.equipped && item.quantity > 0 &&
+      fold(action.requiresSpellSchool || '') === fold(school);
+    return { ...action, followUpReady: ready };
+  }) };
+}
+
+export function expireFollowUps(items: CharacterInventoryItem[]) {
+  return items.map(item => updateFollowUps(item));
+}
+
 export function previewAction(entry: Entry, action: CharacterAction, choices: Target[], inCombat = true, count = 1) {
   const changes = new Map<string, number>();
   const blocked = (reason: string) => ({ reason, changes: new Map<string, number>() });
@@ -287,6 +302,10 @@ export function previewAction(entry: Entry, action: CharacterAction, choices: Ta
   const plan = castPlan(saved, choices, inCombat, count);
   if ('active' in entry && entry.active === false) return blocked('Status is inactive');
   if ('quantity' in entry && !(entry.quantity > 0)) return blocked('Item out of stock');
+  if (action.requiresSpellSchool) {
+    if (!('equipped' in entry && entry.equipped)) return blocked('Önce ekipmanı kuşan.');
+    if (!action.followUpReady) return blocked('Önce bir ' + action.requiresSpellSchool + ' büyüsü kullan.');
+  }
   if (!(usesLeft(action.usageRemaining, action.maxUsage) >= 1)) return blocked('No action uses left');
   if ('totalUsage' in entry && !(usesLeft(entry.usageRemaining, entry.totalUsage) >= 1)) return blocked('No spell uses left');
   for (const rule of plan.conditions) {
@@ -317,6 +336,8 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
   const choices = targets(sheet);
   const { reason, changes } = previewAction(entry, action, choices, sheet.inCombat, count);
   if (reason) throw Error(reason);
+  const school = source === 'spells' && 'magicSchool' in entry && action.isSpellCast !== false
+    ? entry.magicSchool : '';
   const spendUse = (value: string) => value ? String(Number(value) - 1) : value;
   function update<T extends Entry>(item: T, collection: Source): T {
     const next = { ...item };
@@ -338,7 +359,7 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
     bars: sheet.bars.map(b => ({ ...b, currentValue: String(changes.get('bar:' + b.id) ?? b.currentValue) })),
     paidCosts: castPlan(action.automation, choices, sheet.inCombat ?? true, count).costs,
     attributeChanges: changes,
-    inventory: sheet.inventory.map(i => update(i, 'inventory')),
+    inventory: sheet.inventory.map(i => updateFollowUps(update(i, 'inventory'), school)),
     generalItems: sheet.generalItems.map(i => update(i, 'generalItems')),
     spells: sheet.spells.map(s => update(s, 'spells')),
     statuses: [...sheet.statuses.map(s => update(s, 'statuses')), ...applied],

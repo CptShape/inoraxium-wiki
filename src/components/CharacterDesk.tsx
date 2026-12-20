@@ -268,6 +268,8 @@ export function ActionButtons({ values, modifier, inCombat, action, entry, sourc
       </> : action.cost && <span>{action.cost}</span>}
       {effects.map((text,i) => <span className="gain" key={'effect'+i}>{text}</span>)}
       {(action.maxUsage || action.usageRemaining) && <span>{action.usageRemaining || '0'}{action.maxUsage && ' / ' + action.maxUsage} uses</span>}
+      {plan && action.requiresSpellSchool && action.followUpReady && !reason &&
+        <span className="gain">{action.requiresSpellSchool} büyüsü kullanıldı · 1 saldırı hazır</span>}
       {action.automation && reason && <small><LockKeyhole size={13}/> {reason}</small>}
     </div>
     {editable && <div className="desk-tools">
@@ -307,6 +309,16 @@ export function PlayDesk({ reportKey, sheet, choices, renderAction, openImport, 
       ? reportKey === actionKey({source,entryId:entry.id,actionId:action.id}) || !previewAction(entry,action,choices,sheet.inCombat).reason : sourceLabels[source] === filter))
     && (kind === 'All' || actionKind(entry,action) === kind)
     && fold([entry.name,action.name,action.description,entry.description].join(' ')).includes(fold(search)));
+  // Keep separate action IDs, costs and reports while presenting attacks on one weapon together.
+  const cards = new Map<string, typeof shown>();
+  for (const row of shown) {
+    const {source,entry,action} = row;
+    const group = source === 'inventory' && actionKind(entry,action) === 'Attack';
+    const key = JSON.stringify([source,entry.id,group ? null : action.id]);
+    const card = cards.get(key);
+    if (card) card.push(row);
+    else cards.set(key, [row]);
+  }
   return <div className="play-desk">
     <aside>
       <header><h3><HeartPulse/> Resources</h3><button aria-label="Edit resources" onClick={() => openTab('attributes')}><Pencil size={15}/></button></header>
@@ -333,14 +345,19 @@ export function PlayDesk({ reportKey, sheet, choices, renderAction, openImport, 
           {actionKinds.map(type => <option key={type}>{type}</option>)}
         </select>
       </label>
-      {shown.map(({ entry,action,source }) => <article className="play-action" key={source + entry.id + action.id}>
-        <div className="play-title"><div><small>{sourceLabels[source]} · {actionKind(entry,action)}{!action.automation && ' · Manual'}</small><h4>{actionTitle(entry,action)}</h4></div>
+      {Array.from(cards, ([key,rows]) => <article className="play-action" key={key}>
+        {rows.map(({entry,action,source}, index) => <div className="play-mode" key={action.id} role="group" aria-label={actionTitle(entry,action)}>
+        <div className="play-title"><div>
+          {index === 0 && <small>{sourceLabels[source]} · {actionKind(entry,action)}</small>}
+          <h4>{index === 0 ? actionTitle(entry,action) : action.name}{!action.automation && <small> · Manual</small>}</h4>
+        </div>
           {!action.automation && (action.macros || []).map((macro,i) => <button key={macro.id} onClick={() => roll(entry,action,source,i)}><Dices size={15}/>{macro.name || macro.formula}</button>)}
         </div>
         {(action.description || entry.description) && <p>{action.description || entry.description}</p>}
         {action.description && entry.description && !action.description.includes(entry.description) &&
           <details className="action-background"><summary>Detaylar</summary><p>{entry.description}</p></details>}
         {renderAction(entry,action,source)}
+        </div>)}
       </article>)}
       {!shown.length && <div className="desk-empty"><BookOpen/><h3>{entries.length ? 'No matching actions' : 'No actions yet'}</h3>
         {entries.length ? <button onClick={() => { setFilter('All'); setKind('All'); setSearch(''); }}>Show all actions</button> :

@@ -50,6 +50,9 @@ export interface CharacterEntryFolder {
 }
 
 export interface CharacterAction {
+  requiresSpellSchool?: string;
+  followUpReady?: boolean;
+  isSpellCast?: boolean;
   previewText?: string;
   resultText?: string;
   category?: 'Attack' | 'Heal' | 'Defense' | 'Control' | 'Utility';
