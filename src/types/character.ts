@@ -32,6 +32,7 @@ export interface SkillAttribute extends CustomAttribute {
 }
 
 export interface CharacterDiceMacro {
+  bardDamage?: boolean;
   id: string;
   name: string;
   formula: string;
@@ -50,6 +51,8 @@ export interface CharacterEntryFolder {
 }
 
 export interface CharacterAction {
+  instrumentAction?: 'resonance' | 'countermelody' | 'bonus-damage';
+  resonanceReady?: boolean;
   requiresSpellSchool?: string;
   followUpReady?: boolean;
   isSpellCast?: boolean;

@@ -124,7 +124,7 @@ export function ActionStudio({ choices, action, onEdit, onImport, close }: {
   const issue = plans.map((p,i) => {
     const a = draft?.actions[i] || action;
     return validatePlan(p, available, !!(a?.maxUsage || a?.usageRemaining),
-      !!a?.rollResolution || !!a?.effects?.some(effect => effect.effectType === 'status' && effect.statusEntry && effect.active !== false));
+      !!a?.rollResolution || !!a?.macros?.some(m => m.bardDamage || a.instrumentAction === 'bonus-damage') || !!a?.effects?.some(effect => effect.effectType === 'status' && effect.statusEntry && effect.active !== false));
   }).find(Boolean);
   const missing = new Map<string, Rule>();
   if (draft) for (const p of plans) for (const rule of rules(p)) {

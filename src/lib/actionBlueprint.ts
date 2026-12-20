@@ -1,5 +1,5 @@
 import type {
-  CharacterAction, CharacterBar, CharacterGeneralItem, CharacterInventoryItem, CharacterSpell,
+  CharacterAction, CharacterDiceMacro, CharacterBar, CharacterGeneralItem, CharacterInventoryItem, CharacterSpell,
   CharacterStatus, CustomAttribute, CharacterReplenishTrigger, CharacterStatusDurationType,
 } from '../types/character';
 
@@ -54,10 +54,10 @@ export type Target = {
 };
 export const freshId = () => crypto.randomUUID();
 export const emptyAutomation = (): Automation => ({ conditions: [], costs: [], gains: [], statuses: [] });
-export function replenishNatural20(statuses: CharacterStatus[]) {
+export function replenishNatural20<T extends CharacterStatus | CharacterInventoryItem>(entries: T[]): T[] {
   let changed = false;
-  const next = statuses.map(status => {
-    if (status.active === false) return status;
+  const next = entries.map(status => {
+    if ('quantity' in status ? !status.equipped || status.quantity <= 0 : status.active === false) return status;
     let refreshed = false;
     const actions = status.actions?.map(action => {
       const max = Number(action.maxUsage);
@@ -69,7 +69,7 @@ export function replenishNatural20(statuses: CharacterStatus[]) {
     changed = true;
     return { ...status, actions };
   });
-  return changed ? next : statuses;
+  return changed ? next : entries;
 }
 const numberValue = (v: string) => String(v ?? '').trim() ? Number(v) : NaN;
 
@@ -274,6 +274,36 @@ export function castPlan(plan: Automation, choices: Target[], inCombat: boolean,
   return { ...plan, conditions: plan.conditions.filter(required), costs };
 }
 
+export function isBardDamage(entry: Entry, macro: CharacterDiceMacro) {
+  // Notes granted by a Bard spell live on a status, so they carry an explicit marker.
+  if ('magicSchool' in entry) return fold(entry.magicSchool || '') === 'bard' &&
+    (macro.bardDamage || /^(damage|hasar)\b/i.test(macro.name));
+  return !!macro.bardDamage;
+}
+
+export function bardDamageText(base: number) {
+  const bonus = Math.round(base * 100) / 200;
+  return base + ' + ' + bonus + ' ses = ' + Math.round((base + bonus) * 1000) / 1000;
+}
+
+export function instrumentEffects(inventory: CharacterInventoryItem[]) {
+  const actions = inventory.filter(i => i.equipped && i.quantity > 0).flatMap(i => i.actions || []);
+  return {
+    resonance: actions.some(a => a.instrumentAction === 'resonance' && a.resonanceReady && a.automation),
+    bonus: actions.some(a => a.instrumentAction === 'bonus-damage' && a.automation),
+  };
+}
+
+export function canResonate(entry: Entry, action: CharacterAction) {
+  return 'magicSchool' in entry && fold(entry.magicSchool || '') === 'bard' &&
+    action.isSpellCast !== false && !action.rollResolution && !/\b5\b/.test(entry.level || '');
+}
+
+export function clearResonance(item: CharacterInventoryItem): CharacterInventoryItem {
+  if (!item.actions?.some(a => a.resonanceReady)) return item;
+  return { ...item, actions: item.actions.map(a => a.resonanceReady ? { ...a, resonanceReady: false } : a) };
+}
+
 // Only the immediately preceding successful cast can enable an equipment follow-up.
 export function updateFollowUps(item: CharacterInventoryItem, school = ''): CharacterInventoryItem {
   if (!item.actions?.some(a => a.requiresSpellSchool || a.followUpReady)) return item;
@@ -295,13 +325,16 @@ export function previewAction(entry: Entry, action: CharacterAction, choices: Ta
   const saved = action.automation;
   if (!saved) return blocked('Manual action');
   const problem = validatePlan(saved, choices, !!(action.maxUsage || action.usageRemaining),
-    !!action.rollResolution || !!action.effects?.some(e => e.effectType === 'status' && e.statusEntry && e.active !== false));
+    !!action.rollResolution || !!action.macros?.some(m => m.bardDamage || action.instrumentAction === 'bonus-damage') || !!action.effects?.some(e => e.effectType === 'status' && e.statusEntry && e.active !== false));
   if (problem) return blocked(problem);
   if (!Number.isSafeInteger(count) || count < 1 || count > 1000000 || (count !== 1 && !saved.extraTargetAP))
     return blocked('Geçerli bir hedef sayısı gir.');
   const plan = castPlan(saved, choices, inCombat, count);
   if ('active' in entry && entry.active === false) return blocked('Status is inactive');
   if ('quantity' in entry && !(entry.quantity > 0)) return blocked('Item out of stock');
+  if (action.instrumentAction && !('equipped' in entry && entry.equipped)) return blocked('Önce ekipmanı kuşan.');
+  if (action.instrumentAction === 'countermelody' && !inCombat) return blocked('Yalnızca savaşta kullanılır.');
+  if (action.instrumentAction === 'resonance' && action.resonanceReady) return blocked('Sonraki uygun Bard büyüsü için hazır.');
   if (action.requiresSpellSchool) {
     if (!('equipped' in entry && entry.equipped)) return blocked('Önce ekipmanı kuşan.');
     if (!action.followUpReady) return blocked('Önce bir ' + action.requiresSpellSchool + ' büyüsü kullan.');
@@ -338,6 +371,8 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
   if (reason) throw Error(reason);
   const school = source === 'spells' && 'magicSchool' in entry && action.isSpellCast !== false
     ? entry.magicSchool : '';
+  const instrument = instrumentEffects(sheet.inventory);
+  const resonating = instrument.resonance && canResonate(entry, action);
   const spendUse = (value: string) => value ? String(Number(value) - 1) : value;
   function update<T extends Entry>(item: T, collection: Source): T {
     const next = { ...item };
@@ -348,7 +383,8 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
     }
     return next;
   }
-  const applied: CharacterStatus[] = action.automation.statuses.map(status => ({
+  const statuses = action.automation.statuses;
+  const applied: CharacterStatus[] = (resonating ? statuses.concat(statuses) : statuses).map(status => ({
     id: freshId(), name: status.name, description: status.description, active: true, folderId: null,
     durationType: status.unit, duration: String(status.duration), maxDuration: String(status.duration),
     durationEndBehavior: 'delete', effects: status.modifiers.map(r => ({
@@ -356,10 +392,18 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
     })),
   }));
   return {
+    resonating,
     bars: sheet.bars.map(b => ({ ...b, currentValue: String(changes.get('bar:' + b.id) ?? b.currentValue) })),
     paidCosts: castPlan(action.automation, choices, sheet.inCombat ?? true, count).costs,
     attributeChanges: changes,
-    inventory: sheet.inventory.map(i => updateFollowUps(update(i, 'inventory'), school)),
+    inventory: sheet.inventory.map(item => {
+      let next = update(item, 'inventory');
+      if (resonating || !next.equipped || next.quantity <= 0) next = clearResonance(next);
+      if (source === 'inventory' && item.id === entryId && action.instrumentAction === 'resonance') {
+        next.actions = next.actions?.map(a => a.id === actionId ? { ...a, resonanceReady: true } : a);
+      }
+      return action.instrumentAction === 'bonus-damage' ? next : updateFollowUps(next, school);
+    }),
     generalItems: sheet.generalItems.map(i => update(i, 'generalItems')),
     spells: sheet.spells.map(s => update(s, 'spells')),
     statuses: [...sheet.statuses.map(s => update(s, 'statuses')), ...applied],

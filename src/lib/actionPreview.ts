@@ -1,6 +1,6 @@
 import jsep from 'jsep';
 import type { CharacterAction } from '../types/character';
-import type { Entry } from './actionBlueprint';
+import { bardDamageText, isBardDamage, type Entry } from './actionBlueprint';
 
 type Range = [number, number];
 const fixed = (value: number): Range => [value, value];
@@ -78,7 +78,7 @@ function display([lo, hi]: Range) {
   return lo === hi ? String(lo) : lo + '–' + hi;
 }
 
-export function actionPreview(entry: Entry, action: CharacterAction, values: Record<string, number>, modifier: number) {
+export function actionPreview(entry: Entry, action: CharacterAction, values: Record<string, number>, modifier: number, bonus = false) {
   const effects: string[] = [];
   const local: Record<string, number> = {};
   for (const variable of entry.localVariables || []) {
@@ -93,10 +93,14 @@ export function actionPreview(entry: Entry, action: CharacterAction, values: Rec
   } else for (const macro of action.macros || []) {
     const range = formulaRange(macro.formula, values, local, modifier);
     if (!range) {
-      if (!action.previewText) effects.push(macro.name + (macro.formula.includes('@@') ? ' · Girdi gerekli' : ' · ' + macro.formula));
+      if (bonus && isBardDamage(entry,macro)) effects.push('+%50 ses hasarı');
+      else if (!action.previewText) effects.push(macro.name + (macro.formula.includes('@@') ? ' · Girdi gerekli' : ' · ' + macro.formula));
       continue;
     }
-    if (macro.resultFormat === 'percent' && action.category === 'Heal') {
+    if (bonus && isBardDamage(entry,macro)) {
+      const label = /^Damage\+/i.test(macro.name) ? 'Kombo ' : 'Hasar ';
+      effects.push(label + (range[0] === range[1] ? bardDamageText(range[0]) : display(range) + ' + %50 ses'));
+    } else if (macro.resultFormat === 'percent' && action.category === 'Heal') {
       effects.push('Hedef başına +%' + display(range) + ' HP');
     } else {
       const label = macro.name.replace(/^Damage\+/i,'Kombo').replace(/^Damage/i,'Hasar').replace(/^Attack$/i,'Saldırı');

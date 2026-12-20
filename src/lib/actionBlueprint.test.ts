@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { executeAction, expireFollowUps, previewAction, readBlueprint, targets, type Sheet } from './actionBlueprint';
+import { instrumentEffects, bardDamageText, replenishNatural20, executeAction, expireFollowUps, previewAction, readBlueprint, targets, type Sheet } from './actionBlueprint';
 
 function fixture(inCombat: boolean) {
   const bars = ['Combat AP', 'Movement AP', 'Reaction AP', 'Mana'].map((name, i) => ({
@@ -103,5 +103,54 @@ describe('equipment attacks after a spell', () => {
     expect(() => use(use(s,'normal'),'special')).toThrow(/Bard/);
     expect(() => use({...s,inventory:expireFollowUps(s.inventory)},'special')).toThrow(/Bard/);
     expect(s.inventory[0].actions?.[1].followUpReady).toBe(true);
+  });
+});
+
+describe('equipped instrument', () => {
+  const makeSheet = () => {
+    const {sheet} = fixture(true);
+    sheet.bars[0].currentValue = '4';
+    const action = (id:string) => ({
+      id,name:id,cost:'',description:'',usageRemaining:'',
+      automation:{conditions:[],statuses:[],gains:[],costs:[{kind:'bar' as const,name:'Combat AP',amount:1}]},
+    });
+    sheet.inventory = [{id:'violin',name:'Violin',equipped:true,quantity:1,status:'equipped',description:'',macros:[],
+      actions:[
+        {...action('prepare'),instrumentAction:'resonance'},
+        {...action('counter'),instrumentAction:'countermelody',maxUsage:'1',usageRemaining:'0',replenishOnNatural20:true},
+        {...action('bonus'),instrumentAction:'bonus-damage'},
+      ]}];
+    sheet.spells = [{id:'song',name:'Song',magicSchool:'Bard',macros:[],description:'',resourceCost:'',
+      usageRemaining:'',totalUsage:'',level:'Level 3',color:'',actions:[action('cast'),{...action('redirect'),isSpellCast:false}]}];
+    return sheet;
+  };
+  it('holds resonance for one eligible cast without charging twice', () => {
+    const s = makeSheet();
+    const ready = {...s,...executeAction(s,'inventory','violin','prepare')};
+    expect(() => executeAction(ready,'inventory','violin','prepare')).toThrow(/hazır/);
+    const cast = () => executeAction(ready,'spells','song','cast');
+    expect(executeAction(ready,'spells','song','redirect').resonating).toBe(false);
+    ready.spells[0].level = 'Level 5';
+    expect(cast().resonating).toBe(false);
+    ready.spells[0].level = '2';
+    ready.spells[0].magicSchool = 'Other';
+    expect(cast().resonating).toBe(false);
+    ready.spells[0].magicSchool = 'Bard';
+    const result = cast();
+    expect(result.resonating).toBe(true);
+    expect(result.bars[0].currentValue).toBe('2');
+    expect(instrumentEffects(result.inventory).resonance).toBe(false);
+  });
+  it('requires equipped gear for the passive and natural 20 refill', () => {
+    const s = makeSheet();
+    expect(bardDamageText(455)).toBe('455 + 227.5 ses = 682.5');
+    expect(instrumentEffects(s.inventory).bonus).toBe(true);
+    const inventory = replenishNatural20(s.inventory);
+    expect(inventory[0].actions?.[1].usageRemaining).toBe('1');
+    expect(() => executeAction({...s,inventory,inCombat:false},'inventory','violin','counter')).toThrow(/savaşta/);
+    s.inventory[0].equipped = false;
+    expect(instrumentEffects(s.inventory).bonus).toBe(false);
+    expect(replenishNatural20(s.inventory)).toBe(s.inventory);
+    expect(() => executeAction(s,'inventory','violin','prepare')).toThrow(/kuşan/);
   });
 });

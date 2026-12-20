@@ -7,7 +7,7 @@ import { CHARACTER_CATEGORIES, type CharacterAction, type CharacterCategory, typ
 import { ALL_FOLDERS, dragCharacter, folderLabel, RosterFolders, type FolderScope } from './RosterFolders';
 import { type RosterChange, type RosterLayout } from '../lib/characterRoster';
 import { actionPreview } from '../lib/actionPreview';
-import { apType, reactionBar, castPlan, isAutomation, previewAction, resolve, type Entry, type Sheet, type Source, type Target } from '../lib/actionBlueprint';
+import { canResonate, type instrumentEffects, apType, reactionBar, castPlan, isAutomation, previewAction, resolve, type Entry, type Sheet, type Source, type Target } from '../lib/actionBlueprint';
 import './characterDesk.css';
 
 const fold = (s: string) => s.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/ı/g, 'i').trim();
@@ -246,14 +246,15 @@ function TargetDialog({ effects, entry, action, choices, inCombat, cancel, confi
   </dialog>;
 }
 
-export function ActionButtons({ values, modifier, inCombat, action, entry, source, choices, editable, edit, cast, report, resend, busy }: {
-  values: Record<string, number>; modifier: number;
+export function ActionButtons({ instrument, values, modifier, inCombat, action, entry, source, choices, editable, edit, cast, report, resend, busy }: {
+  instrument: ReturnType<typeof instrumentEffects>; values: Record<string, number>; modifier: number;
   inCombat: boolean; action: CharacterAction; entry: Entry; source: Source; choices: Target[]; editable: boolean;
   edit: (ref: ActionRef) => void; cast: (ref: ActionRef, count: number) => void;
   report?: CastReport | null; resend: () => void; busy: boolean;
 }) {
   const ref = { source, entryId: entry.id, actionId: action.id };
-  const effects = actionPreview(entry, action, values, modifier);
+  const effects = actionPreview(entry, action, values, modifier, instrument.bonus);
+  if (instrument.resonance && canResonate(entry,action)) effects.unshift('Resonant Casting · ×2');
   const [selecting, setSelecting] = useState(false);
   const plan = isAutomation(action.automation) ? castPlan(action.automation, choices, inCombat) : undefined;
   const { reason } = previewAction(entry, action, choices, inCombat);
@@ -270,11 +271,12 @@ export function ActionButtons({ values, modifier, inCombat, action, entry, sourc
       {(action.maxUsage || action.usageRemaining) && <span>{action.usageRemaining || '0'}{action.maxUsage && ' / ' + action.maxUsage} uses</span>}
       {plan && action.requiresSpellSchool && action.followUpReady && !reason &&
         <span className="gain">{action.requiresSpellSchool} büyüsü kullanıldı · 1 saldırı hazır</span>}
+      {action.instrumentAction === 'resonance' && action.resonanceReady && <span className="gain">Hazır · ×2</span>}
       {action.automation && reason && <small><LockKeyhole size={13}/> {reason}</small>}
     </div>
     {editable && <div className="desk-tools">
       <button title="Edit automation" aria-label={'Edit automation for ' + action.name} onClick={() => edit(ref)}><Pencil size={14}/>{!plan && 'Automate'}</button>
-      {plan && <button className="hero-btn" disabled={!!reason || busy} onClick={() => plan.extraTargetAP ? setSelecting(true) : cast(ref, 1)}><Sparkles size={14}/>{source === 'spells' ? 'Cast' : 'Use'}</button>}
+      {plan && <button className="hero-btn" disabled={!!reason || busy} onClick={() => plan.extraTargetAP ? setSelecting(true) : cast(ref, 1)}><Sparkles size={14}/>{action.instrumentAction === 'bonus-damage' ? 'Hesapla' : source === 'spells' ? 'Cast' : 'Use'}</button>}
     </div>}
     {selecting && editable && plan?.extraTargetAP && <TargetDialog effects={effects} entry={entry} action={action} choices={choices} inCombat={inCombat}
       cancel={() => setSelecting(false)} confirm={count => { setSelecting(false); cast(ref, count); }}/>}
@@ -309,12 +311,12 @@ export function PlayDesk({ reportKey, sheet, choices, renderAction, openImport, 
       ? reportKey === actionKey({source,entryId:entry.id,actionId:action.id}) || !previewAction(entry,action,choices,sheet.inCombat).reason : sourceLabels[source] === filter))
     && (kind === 'All' || actionKind(entry,action) === kind)
     && fold([entry.name,action.name,action.description,entry.description].join(' ')).includes(fold(search)));
-  // Keep separate action IDs, costs and reports while presenting attacks on one weapon together.
+  // Group related equipment actions without merging their costs or reports.
   const cards = new Map<string, typeof shown>();
   for (const row of shown) {
     const {source,entry,action} = row;
-    const group = source === 'inventory' && actionKind(entry,action) === 'Attack';
-    const key = JSON.stringify([source,entry.id,group ? null : action.id]);
+    const group = source === 'inventory' && (action.instrumentAction ? 'instrument' : actionKind(entry,action) === 'Attack' && 'attack');
+    const key = JSON.stringify([source,entry.id,group || null,group ? null : action.id]);
     const card = cards.get(key);
     if (card) card.push(row);
     else cards.set(key, [row]);
@@ -348,13 +350,13 @@ export function PlayDesk({ reportKey, sheet, choices, renderAction, openImport, 
       {Array.from(cards, ([key,rows]) => <article className="play-action" key={key}>
         {rows.map(({entry,action,source}, index) => <div className="play-mode" key={action.id} role="group" aria-label={actionTitle(entry,action)}>
         <div className="play-title"><div>
-          {index === 0 && <small>{sourceLabels[source]} · {actionKind(entry,action)}</small>}
+          {index === 0 && <small>{sourceLabels[source]} · {action.instrumentAction ? 'Instrument' : actionKind(entry,action)}</small>}
           <h4>{index === 0 ? actionTitle(entry,action) : action.name}{!action.automation && <small> · Manual</small>}</h4>
         </div>
           {!action.automation && (action.macros || []).map((macro,i) => <button key={macro.id} onClick={() => roll(entry,action,source,i)}><Dices size={15}/>{macro.name || macro.formula}</button>)}
         </div>
         {(action.description || entry.description) && <p>{action.description || entry.description}</p>}
-        {action.description && entry.description && !action.description.includes(entry.description) &&
+        {index === 0 && action.description && entry.description && !action.description.includes(entry.description) &&
           <details className="action-background"><summary>Detaylar</summary><p>{entry.description}</p></details>}
         {renderAction(entry,action,source)}
         </div>)}

@@ -6,7 +6,7 @@ import { ALL_FOLDERS, type FolderScope } from './RosterFolders';
 import { ALIGNMENTS, type CharacterBlueprint } from '../lib/characterBlueprint';
 import { useCharacterRoster } from '../lib/useCharacterRoster';
 import { CHARACTER_CATEGORIES, type CharacterCategory } from '../types/character';
-import { targets, executeAction, expireFollowUps, updateFollowUps, replenishNatural20, rules, isAutomation, type Automation, type Blueprint, type Sheet, type Entry, type Source } from '../lib/actionBlueprint';
+import { targets, bardDamageText, isBardDamage, instrumentEffects, clearResonance, executeAction, expireFollowUps, updateFollowUps, replenishNatural20, rules, isAutomation, type Automation, type Blueprint, type Sheet, type Entry, type Source } from '../lib/actionBlueprint';
 import BattleSettingsEditor from './BattleSettingsEditor';
 import { remapBattleSettings } from '../lib/battleSettings';
 import CharacterSpritesEditor from './CharacterSpritesEditor';
@@ -1009,7 +1009,10 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
   const addRollResults = useCallback((results: RollResult | RollResult[]) => {
     const nextResults = Array.isArray(results) ? results : [results];
     if (nextResults.length === 0) return;
-    if (inCombat && nextResults.some(result => result.natural20)) setCharStatuses(replenishNatural20);
+    if (inCombat && nextResults.some(result => result.natural20)) {
+      setCharStatuses(replenishNatural20);
+      setCharInventory(replenishNatural20);
+    }
     setRollResults(prev => [...nextResults, ...prev]);
     showRollPopup(nextResults[0]);
     window.setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
@@ -2636,7 +2639,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
     setCharInventory(prev => prev.map(item => {
       if (item.id !== itemId) return item;
       const updated = updater(item);
-      return updated.equipped && updated.quantity > 0 ? updated : updateFollowUps(updated);
+      return updated.equipped && updated.quantity > 0 ? updated : clearResonance(updateFollowUps(updated));
     }));
   };
 
@@ -3547,9 +3550,10 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
   );
 
   const cloneMacroForImport = (macro: Partial<CharacterDiceMacro> = {}): CharacterDiceMacro => ({
-    id: `macro_${uid()}`,
+    id: `macro_${crypto.randomUUID()}`,
     name: typeof macro.name === 'string' ? macro.name : 'New Macro',
     formula: typeof macro.formula === 'string' ? macro.formula : '1d20',
+    ...(macro.bardDamage ? { bardDamage:true } : {}),
     ...(macro.resultFormat === 'percent' ? { resultFormat: 'percent' as const } : {}),
   });
 
@@ -3584,6 +3588,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
   const cloneActionForImport = (action: Partial<CharacterAction> = {}): CharacterAction => {
     const effects = Array.isArray(action.effects) ? action.effects.map(cloneEffectForImport) : [];
     return {
+      ...(action.instrumentAction ? { instrumentAction: action.instrumentAction } : {}),
       ...(action.requiresSpellSchool ? { requiresSpellSchool: action.requiresSpellSchool } : {}),
       ...(action.isSpellCast === false ? { isSpellCast: false } : {}),
       ...(action.previewText ? { previewText: action.previewText } : {}),
@@ -3592,7 +3597,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
       ...(action.rollResolution ? { rollResolution: structuredClone(action.rollResolution) } : {}),
       ...(action.category ? { category: action.category } : {}),
       ...(action.replenishOnNatural20 ? { replenishOnNatural20: true } : {}),
-      id: `act_${uid()}`,
+      id: `act_${crypto.randomUUID()}`,
       name: typeof action.name === 'string' ? action.name : 'New Action',
       description: typeof action.description === 'string' ? action.description : '',
       cost: typeof action.cost === 'string' ? action.cost : '',
@@ -3852,7 +3857,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
     folderId: string | null,
     source?: Pick<CharacterStatus, 'linkedStatusSourceType' | 'linkedStatusSourceId' | 'linkedStatusSourceEffectId'>,
   ): CharacterStatus => ({
-    id: `st_${uid()}`,
+    id: `st_${crypto.randomUUID()}`,
     ...(typeof entry.rollModifier === 'number' && Number.isFinite(entry.rollModifier) ? { rollModifier: entry.rollModifier } : {}),
     ...(typeof entry.rollModifierKey === 'string' ? { rollModifierKey: entry.rollModifierKey } : {}),
     name: typeof entry.name === 'string' ? entry.name : 'Imported Status',
@@ -7464,6 +7469,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
         spells: charSpells, inventory: charInventory, generalItems: charGeneralItems, statuses: charStatuses,
       };
       const choices = targets(sheet);
+      const instrument = instrumentEffects(sheet.inventory);
       const editingAction = studio && studio !== 'import'
         ? sheet[studio.source].find(entry => entry.id === studio.entryId)?.actions?.find(a => a.id === studio.actionId)
         : undefined;
@@ -7563,16 +7569,27 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
           }
           if (!resolution) {
             const ids = getCharacterReferenceIds();
-            for (const macro of rolledFormulas) {
+            const formulas = next.resonating
+              ? [...rolledFormulas, ...rolledFormulas.filter(m => /\d*d\d+/i.test(m.formula))]
+              : rolledFormulas;
+            for (const [index,macro] of formulas.entries()) {
+              const sequence = next.resonating && /\d*d\d+/i.test(macro.formula)
+                ? (index < rolledFormulas.length ? '1. ' : '2. ') : '';
               const result = executeCharacterMacro(macro, finalContext, ids, calculationContext);
               const value = macro.resultFormat === 'percent' ? '%' + result.total : String(result.total);
               const condition = /^Damage\+/i.test(macro.name) ? ' (combo only)' : '';
               if (macro.resultFormat === 'percent' && used.category === 'Heal') {
-                summary = (count === 1 ? 'Hedef' : count + ' hedefin her biri') + ' maksimum HP’sinin %' + result.total + ' kadarını geri kazanır.';
+                const target = count === 1 ? 'Hedef' : count + ' hedefin her biri';
+                summary = target + (next.resonating ? ' iki kez' : '') + ' maksimum HP’sinin %' + result.total + ' kadarını geri kazanır.';
                 instructions = used.automation?.extraTargetAP ? entryText || actionText : actionText || entryText;
-              } else outcomes.push(macro.name + condition + ' ' + value);
-              details.push(macro.name + condition + ': ' + value + ' (' + result.formula + ')');
-              result.macroName = actionTitle(entry, used) + ' · ' + macro.name;
+              } else if (used.instrumentAction === 'bonus-damage') {
+                summary = 'Ek ses hasarı +' + value;
+                instructions = 'Toplam hasar ' + (result.total * 3);
+              } else if (instrument.bonus && isBardDamage(entry,macro)) {
+                outcomes.push(sequence + (condition ? 'Kombo' : 'Hasar') + ' ' + bardDamageText(result.total));
+              } else outcomes.push(sequence + macro.name + condition + ' ' + value);
+              details.push(sequence + macro.name + condition + ': ' + value + ' (' + result.formula + ')');
+              result.macroName = actionTitle(entry, used) + ' · ' + sequence + macro.name;
               rolls.push(result);
             }
           }
@@ -7584,7 +7601,14 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
               status.linkedStatusSourceType === 'spell' && status.linkedStatusSourceId === entryId && status.name === effect.statusEntry?.name)
               : undefined;
             if (existing) existing.active = true;
-            else next.statuses.push(buildImportedStatus(effect.statusEntry, effect.statusFolderId || null));
+            else {
+              const copies = next.resonating ? 2 : 1;
+              for (let i = 0; i < copies; i++) {
+                const status = buildImportedStatus(effect.statusEntry, effect.statusFolderId || null);
+                if (copies > 1) status.name += ' (' + (i + 1) + ')';
+                next.statuses.push(status);
+              }
+            }
             details.push('Applied ' + effect.statusEntry.name);
           }
           const apply = <T extends CustomAttribute,>(attr: T) => {
@@ -7597,12 +7621,13 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
           setSkills(skills.map(apply));
           setOtherAttrs(otherAttrs.map(apply));
           setResistances(resistances.map(apply));
-          setCharInventory(next.inventory);
+          const natural20 = inCombat && rolls.some(result => result.natural20);
+          const inventoryAfterRoll = natural20 ? replenishNatural20(next.inventory) : next.inventory;
+          setCharInventory(inventoryAfterRoll);
           setCharGeneralItems(next.generalItems);
           setCharSpells(next.spells);
-          const statusesAfterRoll = inCombat && rolls.some(result => result.natural20)
-            ? replenishNatural20(next.statuses) : next.statuses;
-          if (statusesAfterRoll !== next.statuses) details.push('Natural 20 · eligible uses restored');
+          const statusesAfterRoll = natural20 ? replenishNatural20(next.statuses) : next.statuses;
+          if (statusesAfterRoll !== next.statuses || inventoryAfterRoll !== next.inventory) details.push('Natural 20 · eligible uses restored');
           setCharStatuses(statusesAfterRoll);
           if (rolls.length) {
             setRollResults(prev => [...rolls, ...prev]);
@@ -7612,6 +7637,15 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
             const [first, ...rest] = instructions.split(/\n+/);
             summary = first || actionTitle(entry, used) + ' kullanıldı.';
             instructions = rest.join('\n');
+          }
+          if (inventoryAfterRoll !== next.inventory) {
+            const restored = inventoryAfterRoll.flatMap((item,i) => (item.actions || [])
+              .filter((a,j) => a.usageRemaining !== next.inventory[i].actions?.[j].usageRemaining).map(a => a.name));
+            summary += ' · Doğal 20 ile yenilendi · ' + restored.join(', ');
+          }
+          if (next.resonating) {
+            summary = 'Resonant Casting ×2 · ' + summary;
+            details.push('Tek büyü maliyeti · İki etki');
           }
           if (used.automation?.extraTargetAPType === 'reaction') {
             summary = count + ' hedef · ' + summary;
@@ -7631,7 +7665,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
         finally { pendingCast.current = false; setCastBusy(false); }
       };
       const actionButtons = (entry: Entry, action: CharacterAction, source: Source) => (
-        <ActionButtons values={finalContext} modifier={rollModifier} inCombat={inCombat} entry={entry} action={action} source={source} choices={choices} editable={isCharacterOwner && !isSheetSyncing}
+        <ActionButtons instrument={instrument} values={finalContext} modifier={rollModifier} inCombat={inCombat} entry={entry} action={action} source={source} choices={choices} editable={isCharacterOwner && !isSheetSyncing}
           edit={setStudio} cast={(ref, count) => void cast(ref, count)} report={castReport} busy={castBusy}
           resend={() => { if (castReport) void publishCast(castReport); }}/>
       );
