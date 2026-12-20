@@ -313,6 +313,7 @@
 .resistance-list output { color:#ffda9e; overflow-wrap:anywhere; }
 .spell-heading { border-bottom:1px solid var(--edge); padding-bottom:12px; margin-bottom:12px; }
 .spell-heading small { color:var(--gold); }
+.spell-heading h4 { font-size:clamp(22px,2.5cqw,25px); font-weight:700; line-height:1.25; overflow-wrap:anywhere; }
 .sheet-live { font-size:12px; color:#b4dec7; padding:5px; }
 .sheet-live[data-sync="Kaydedilemedi"],.sheet-live[data-sync="Bağlantı kesildi"],.sheet-live[data-sync="Kayıt erişilemiyor"] { color:#ffad99; }
 .sheet-live button { margin-left:6px; }
