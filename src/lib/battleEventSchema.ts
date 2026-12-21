@@ -1,8 +1,12 @@
 import {STATS} from './battleEncounter';
 export type Stat = typeof STATS[number];
-export type TargetStatus = {speech?:boolean; upgrade?:string; capture?:'store'|'throw';forceHeavy?:boolean;armorSuppressedUntilTurn?:boolean; name:string; description?:string; rounds?:number; modifiers?:Record<string,number>; rollModifier?:number};
+export type TargetStatus = {tags?:string[];speech?:boolean; upgrade?:string; capture?:'store'|'throw';forceHeavy?:boolean;armorSuppressedUntilTurn?:boolean; name:string; description?:string; rounds?:number; modifiers?:Record<string,number>; rollModifier?:number};
 export type Operation = {
   kind:'drainMovement'|'gainMovement'|'bleed'|'damage'|'heal'|'healPercent'|'armorPercent'|'currentHpDamage'|'armor'|'setArmor'|'restoreArmor'|'status';
+  mechanic?:string;
+  spell?:boolean; level?:number; weapon?:boolean; projectile?:boolean;dexAttack?:boolean;
+  actorMod?:number; actorTags?:string[]; advantageRoll?:number; disadvantageRoll?:number;
+  redirect?:boolean; protectorStamp?:number; ignoreAC?:boolean;
   leech?:boolean; amount?:number; type?:string; soundBonus?:number; status?:TargetStatus;
   attack?:number; natural?:number; onHit?:boolean;
   save?:{stat:Stat;dc:number;half?:boolean};
@@ -11,13 +15,17 @@ export type EventGroup = {label:string;alternative?:string;limit?:number;effects
 export type EventTemplate = Omit<EventGroup,'effects'|'combo'> & {effects:TemplateOp[];combo?:TemplateOp[]};
 export type TemplateOp = Operation & {amountRoll?:number;attackRoll?:number;dcRoll?:number};
 export type BattleMessage = {title:string;text:string;groups?:EventGroup[]};
-export type Selection = {stored?:number;targets:string[];combo:boolean};
+export type Selection = {age?:number;extreme?:boolean;willing?:boolean;stored?:number;targets:string[];combo:boolean};
 export type Proposal = {author:string; choices:Selection[]};
 export type CastRoll = {dc?:number;name:string;value:number;natural?:number;type?:string;healPercent?:boolean;bonus?:boolean};
 const number = (v:unknown)=>typeof v==='number' && Number.isSafeInteger(v) && Math.abs(v)<=1e9;
 const short = (v:unknown,n=120)=>typeof v==='string' && v.length>0 && v.length<=n;
 function validOp(op:Operation) {
   if (!op || (op.leech!==undefined&&typeof op.leech!=='boolean') || !['drainMovement','gainMovement','bleed','damage','heal','healPercent','armorPercent','currentHpDamage','armor','setArmor','restoreArmor','status'].includes(op.kind)) return false;
+  if(op.mechanic!==undefined&&!short(op.mechanic,60))return false;
+  if([op.spell,op.weapon,op.projectile,op.dexAttack,op.redirect,op.ignoreAC].some(v=>v!==undefined&&typeof v!=='boolean'))return false;
+  if([op.level,op.actorMod,op.advantageRoll,op.disadvantageRoll,op.protectorStamp].some(v=>v!==undefined&&!Number.isSafeInteger(v)))return false;
+  for(const tags of [op.actorTags,op.status?.tags])if(tags!==undefined&&(!Array.isArray(tags)||!tags.every(t=>short(t))))return false;
   if (op.natural!==undefined&&!number(op.natural) || op.attack!==undefined && !number(op.attack) || op.type!==undefined && !short(op.type,50)) return false;
   if (op.save && (!STATS.includes(op.save.stat)||!number(op.save.dc))) return false;
   if (op.soundBonus!==undefined && (op.kind!=='damage'||!number(op.soundBonus)||op.soundBonus<0||op.soundBonus>(op.amount??0))) return false;
@@ -41,7 +49,7 @@ export function validSelection(groups:EventGroup[],choices:Selection[]) {
   const seen=new Set<string>();
   return groups.every((g,i)=>{
     const c=choices[i];
-    return c && Array.isArray(c.targets) && typeof c.combo==='boolean' && (!c.combo || !!g.combo)
+    return c && (c.age===undefined||number(c.age)&&c.age>=0) && [c.extreme,c.willing].every(x=>x===undefined||typeof x==='boolean') && Array.isArray(c.targets) && typeof c.combo==='boolean' && (!c.combo || !!g.combo)
       && c.targets.length<=(g.limit??Infinity) && c.targets.every(id=>{
         if (!short(id,500)||id.includes('/')||seen.has(id)) return false;
         seen.add(id); return true;

@@ -1,3 +1,4 @@
+import {traits,tagsOf} from '../lib/combatRules';
 import {Plus, Trash2} from 'lucide-react';
 import {STATS} from '../lib/battleEncounter';
 import type {EventTemplate,TemplateOp,Stat} from '../lib/battleEventSchema';
@@ -41,6 +42,11 @@ export function EventEditor({action,groups,change,manual=false}:{manual?:boolean
                   <button aria-label="Etkiyi kaldır" onClick={()=>patch({[key]:list.length===1&&key==='combo'?undefined:list.filter((_,k)=>k!==j)})}><Trash2 size={15}/></button>
                 </div>
                 {s&&<>
+                  <details><summary>Statü etiketleri · {tagsOf(s).join(', ')||'Seç'}</summary>
+                    {traits.map(tag=><button className="rule-tag m-1" type="button" key={tag} aria-pressed={tagsOf(s).includes(tag)} onClick={()=>{
+                      const tags=tagsOf(s);set({status:{...s,tags:tags.includes(tag)?tags.filter(t=>t!==tag):[...tags,tag]}});
+                    }}>{tag}</button>)}
+                  </details>
                   <div className="studio-line"><input aria-label="Statü adı" value={s.name} onChange={e=>set({status:{...s,name:e.target.value}})}/>
                     <input placeholder="Tur (boş = savaş)" type="number" min={1} value={s.rounds??''} onChange={e=>set({status:{...s,rounds:e.target.value?Number(e.target.value):undefined}})}/>
                     <input placeholder="Açıklama" value={s.description||''} onChange={e=>set({status:{...s,description:e.target.value}})}/></div>

@@ -38,8 +38,8 @@ Formüller eylemin çalıştığı karakterin bağlamını kullanır. `@cha_mod`
 | Vos Can Magicae | İlk kullanım 3 Combat AP. Alan hasarı ücretsiz ve tetiği oluşturan rakibin değerinden bağımsızdır. `100 * (@int_mod + 1)` için INT MOD 0, 1 ve 3 sırasıyla 100, 200 ve 400 verir. |
 | Magical Melodies | Her modda `1d20 + @cha_mod` sonucunu WIS DC olarak bildir. Rakip DC’yi geçmeli. Eşitlik başarısızdır. |
 | Revân-ı Hayranân | `rollResolution` ile tek zardan bir dal seç. Artan üst sınırları ve son sınırsız dalı dene. Aynı `curse.key` ile gelen −1 cezaları tek statüde birikir. Reroll eski dalı geri alır. |
-| Tritone | Cast üç turluk Si, Re ve Fa haklarını verir. Her nota bir kez kullanılır. Maliyetler sırasıyla 0, 1 ve 1 AP. Kombinasyon ve normal hasarı ayrı belirt. |
-| Sing the Pain Away | Divert daha sonra gerçekleşir. Yönlendirilen miktarı oyuncudan al. 1 Reaction AP öde ve bunu yeni bir Cast sayma. |
+| Tritone | Kalıcı Si, Re ve Fa modlarını 0 hakla başlat. Her Cast üç tur geçerli birer hak, Resonant Casting ikişer hak verir. Sırayla Si → Re → Fa kullanıldığında kombo hasarını seç. Yalnız itme AC’den bağımsızdır. |
+| Sing the Pain Away | Koruma statüsünü hedefe uygula. Divert sohbet kaydı hasarla birlikte doğar. Koruyucu ücretsiz üstlenir, başkasına aktarırsa koruyucudan 1 Reaction AP düşer. |
 
 ## 4. Ekipman ve bağlı statüler
 
@@ -57,7 +57,7 @@ Kuşanma bonusu +2 CHA MOD pasif kalır. Aynı eşyanın aşağıdaki `instrumen
 
 | Değer | Çalışma biçimi |
 |---|---|
-| `resonance` | 1 Combat AP ile `resonanceReady` açılır. Sonraki uygun Bard büyüsü bedel ve kullanım hakkını bir kez öder, iki bağımsız zar grubu üretir. Sabit etkiler ×2 gösterilir. Seviye 5, `isSpellCast: false` ve `rollResolution` hariçtir. Tritone için iki ayrı nota seti gerekir. Birikmeyen bağlı efektleri iki kez oluşturma. |
+| `resonance` | 1 Combat AP ile `resonanceReady` açılır. Sonraki uygun Bard büyüsü bedel ve kullanım hakkını bir kez öder, iki bağımsız zar grubu üretir. Sabit etkiler ×2 gösterilir. Seviye 5, `isSpellCast: false` ve `rollResolution` hariçtir. Tritone için her notaya iki ayrı süre ekle. Birikmeyen bağlı efektleri iki kez oluşturma. |
 | `countermelody` | Savaşta 0 Reaction AP, 1/1 kullanım, `1d20 + max(@int_mod, @wis_mod, @cha_mod)`. `replenishOnNatural20: true` savaşta doğal 20 ile yeniler. Bonustan sonra toplamın 20 olması yeterli değildir. |
 | `bonus-damage` | Kuşanılmış ve stokta bulunan enstrüman, Bard hasarına otomatik %50 ek ses hasarı verir. 455 taban hasar 227 ses ile 682 olur. Küsuratı aşağı yuvarla. Fa kombo 1885 Psychic ve 942 Ses içerir. İki direnci ayrı uygula, tam sayı sonuçlarını topla, sonra zırh ve HP düş. Performative Fighter isabetinde Silence DC 10 kontrolü DM’de kalır. Harici hasar için hesaplayıcıyı kullan. Otomatik hesaplanan sonuca tekrar ekleme. |
 
@@ -93,7 +93,7 @@ const ring: StartQuestion[] = [{
 
 ## 6. Kartlar, direnç ve canlı kayıt
 
-- Bir büyünün modlarını aynı büyü kaydının `actions` dizisine koy. Play bunları tek kartta ayrı bölümler olarak gösterir. Magical Melodies dört bölüm, Sing the Pain Away ile Divert iki bölüm, Vos Can Magicae ile alan hasarı iki bölümdür. Ortak ilk satırı izleyen satırlar varsa ortak kural bir kez gösterilir. Her modun açıklaması tek başına Discord’da da anlaşılmalı.
+- Bir büyünün modlarını aynı büyü kaydının `actions` dizisine koy. Play bunları tek kartta ayrı bölümler olarak gösterir. Magical Melodies dört bölüm, Sing the Pain Away tek bölüm, Vos Can Magicae ile alan hasarı iki bölümdür. Ortak ilk satırı izleyen satırlar varsa ortak kural bir kez gösterilir. Her modun açıklaması tek başına Discord’da da anlaşılmalı.
 - `resistances` içinde doğrudan değer veya o kimliği hedefleyen etkin nitelik efektinde `immune` ya da `immunity` kullan. Büyük küçük harf fark etmez. Etkin bağışıklık diğer yüzdeleri geçersiz kılar. Formüller 100 görür, oyuncu IMMUNE görür. Sayısal 100 ise yüzde olarak kalır. Eski yüksek değerleri yalnız açıklama açıkça bağışıklık tanımlıyorsa dönüştür. Kaynak şablonunu ve bağlı statüyü birlikte kontrol et.
 - Play’de bir dirence tıklayıp gelen hasarı gir. Sonuç `max(0, hasar × (100 − direnç) / 100)` olur ve HP değişmez. 100 hasar için %50, −%25 ve bağışıklık sırasıyla 50, 125 ve 0 verir.
 - Sheet’teki değişiklikler otomatik kaydolur. Play ve Battle Tracker aynı düzenleyiciyi kullanır. Bağlı karakter için karakter belgesi, geçici savaş kopyası için yalnız karşılaşmadaki kopya güncellenir. Konuk verileri cihazda kalır. Kaydetme hatasında göstergeyi ve tekrar deneme seçeneğini kontrol et.
@@ -156,7 +156,7 @@ Battle Tracker ve çoklu ekran testleri için `demo-tracked-battles` Firestore e
 - Lumen benzeri haznede equipment.magazine içinde capacity ve loaded haritası vardır. load ve fire aksiyonlarındaki seçenekler aynı kalıcı doseId değerini kullanır. load seçenek masrafı doz başınadır. Ortak AP bir kez düşer. fire sadece o dozun stokunu azaltır. Karma yük, tam kapasite, yanlış doz, yeniden yükleme, Test Mode ve yetersiz kaynak senaryolarını dene.
 - Hedefe bağlı yüzdelerde armorPercent maksimum zırha, currentHpDamage güncel HP’ye uygulanır. Chat, Discord ve önizlemede aynı zar sırasını doğrula. Bir yetenek için yeni otomasyon eklerken oyuncu kararı gerektiren kısmı kartta belirt.
 - Aynı ekipmanın başka bir aksiyonunu doldurmak için rechargeActionId alanına hedef aksiyonun kimliğini yaz. Hedef doluysa veya bulunamıyorsa malzeme düşmez. Başarılı kullanımda hedef maxUsage değerine döner.
-- Tritone gibi geçici statülerde combo adımı önce tam kimlikle aranır. Statü bittiyse tanımlı aksiyonun statü ve mod adı eşleştiğinde ön koşul gösterilir. Tekrar kullanımda yeni haklara bağlanır. Birden fazla eşleşme varsa oyuncu seçer.
+- Geçici hak taşıyan bir büyüde aksiyon kimlikleri kalıcı olsun. Eski geçici statüden taşırken combo ve favori referanslarını düzelt. Kazanılmış süreli hakları kalan süreleriyle birlikte taşı.
 
 ### Koşullu savaş etkileri
 
@@ -164,3 +164,20 @@ Battle Tracker ve çoklu ekran testleri için `demo-tracked-battles` Firestore e
 - mixture ile count kadar farklı effects metni seçilir ve üretimde yeni bir özel statüye yazılır. upToPercentMax maliyeti maksimumun belirtilen yüzdesini aşağı yuvarlar ve mevcut miktarı aşmaz.
 - drainMovement başarısız kurtarmada en fazla 1 MAP aktarır. bleed iki tur başında normal zırh ve HP sırasıyla çalışır. forceHeavy statüsü kaldırılınca önceki zırh tipi döner. Sonraki saldırı tetikleyicileri Play içindeki Attack kategorisi veya Attack/Saldırı zarı olan aksiyonları kullanır.
 - Speech HP durumuna göre ödemeyi azaltır veya hedef çözümünde net hasarı saldırana iyileşme olarak döndürür. Aktarım ve hedef etkisi aynı sohbet makbuzuyla geri alınır. Cast ödemesi ve kullanılan hak ayrı işlemdir. Arcane Catcher için DM başarısızlıkta depolanan hasarı onay ekranına girer. Yakalanan büyünün kaynağını DM belirler.
+
+## Etiket, koşul ve savaş olayı seçimi
+
+1. Bir koşul aktörün kalıcı bir özelliğiyse karakter etiketini kullan. `Tags` sayfasında varsayılan kapalıdır. Irk veya isimden otomatik Kanıbozuk çıkarımı yapma. Mevcut arama etiketlerini koru. Harita üyeliğini oyuncu ve DM belirler.
+2. Süreli etkide kaynağın şablonuna `tags` ekle. Hem `automation.statuses[]` hem `battleEvent[].effects[].status` desteklenir. Örneğin Silence etiketi özel ad taşıyan tüm susturmalarda kullanılabilir. Açıkça boş liste, ada göre otomatik tahmini kapatır. Etiketler sınıflandırma sağlar. Mekanik sonuç için ayrıca bir tüketici gerekir.
+3. `disabledBy` bir statünün nitelik bonusunu başka bir aktif statü veya karakter etiketi varken durdurur. Rhythm of Evasion için Silence ve Su altında kullanılır. Durum bittiğinde bonus döner. Vos Can Magicae alanında yalnızca `magical` olarak işaretlenmiş ekipman askıya alınır. Alanı terk eden kişi Koşullu etkilerden çıkar.
+4. Olayı sistem gözlemleyebiliyorsa `castMessage` ile tipli etki üret, `applyEffects` ve `battleEncounterStore.resolve` içinde DM onayıyla çöz. AP, hasar türü, kaynak kişi ve sonuçları aynı işlemde geri alınabilir tut. İkinci bir reaction penceresi açma. Harita teması gibi görülemeyen koşulları savaş sohbetinin altındaki Koşullu etkiler listesine açık bir koşul ve tek işlemle ekle.
+5. Açıklamada formülü tekrarlamak yeterli olmaz. Birikim, yenileme, tur sonu ve kaldırmayı tasarla. Örneğin `grantNotes`, `note`, `noteTurns` ve `sequence` bir büyünün sabit modlarına hak verir. Süreler hem sheet tur sonunda hem tracker ilerlerken azalır. Başka bir Play aksiyonu zinciri keser.
+6. Bar maliyetini Cast öncesi hesapla. Eşik aşağı geçilirse etkilenecek tüm kademeleri tek onayda göster. Vazgeçince zar atılmamalı ve kaynak harcanmamalı. Test Mode ile önce maliyeti ve sonucu, ardından gerçek işlem yerine emülatörde bağlantıları sına.
+
+### Regresyon kontrolü
+
+- Happy ve Sad mental d4 etkisini INT, WIS ve CHA ile kontrol et. İkinci aynı etki Friend veya Hopeless olduğunda d4 kalkmalı, avantaj veya dezavantaj kalmalı. Temizlik kararı DM’dedir.
+- Forced Therianthropy için ilk CON 12+, sonraki tur başı CON 12+, en az iki hedef bağlıyken sahibinde INT 13+ dene. Son hedef kurtulunca bağlantı kalmamalı. Age Manipulation çocuk veya yaşlıysa WIS hariç beş MOD −3 olur.
+- Stat Exchange manuel zar öncesi tahmini aralıkları karşılaştırır. Body Elasticity maksimum uzunlukta 4,5 m için +1, 6 m için +2 verir. Bonus koşullu listeden hazırlanır. Kullanımın başka bir makroda yinelenmediğini kontrol et.
+- Infecto Parabellum için üç farklı parça seç. Hazırlanan karışımı ilk isabete kadar sakla. Iska, kalkan ve geri almayı ayrıca sına. Anti-projectile alanında yakalanan mühimmatın tek seçim hakkı vardır.
+- Sinomorph alt dallarının sahne kararları ve Eccessive Evolution cezası DM’dedir. Haritada menzil, konum, temas, itme ve alan dışına çıkma elle izlenir.

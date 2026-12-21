@@ -1,3 +1,4 @@
+import {expireNotes} from './combatRules';
 import { endBattleBars } from './battleStart';
 import { expireFollowUps } from './actionBlueprint';
 import {
@@ -184,6 +185,7 @@ const buildScriptAppliedStatus = (
 ): CharacterStatus => ({
   id: `st_${uid()}`,
   name: template.name || 'Script Status',
+  tags:template.tags,disabledBy:template.disabledBy,
   duration: template.duration || 'Script',
   durationType: template.durationType || 'custom',
   durationEndBehavior: template.durationEndBehavior || 'delete',
@@ -438,6 +440,7 @@ const applyScriptTrigger = (
     };
   }
 
+
   return nextCharacter;
 };
 
@@ -531,5 +534,6 @@ export const applyCharacterTimeProgression = (
     nextCharacter = applyScriptTrigger(nextCharacter, scriptTrigger);
   }
 
+  if((action==='end-turn'||action==='end-battle')&&nextCharacter.spells)nextCharacter.spells=expireNotes(nextCharacter.spells,action==='end-battle');
   return nextCharacter;
 };

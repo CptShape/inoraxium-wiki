@@ -1,3 +1,4 @@
+import {bestStat,mentalMode,tagged} from '../lib/combatRules';
 import { useEffect, useState } from 'react';
 import { STATS, VITALS, type BattleVitals, type Vital } from '../lib/battleEncounter';
 import { AP_LABELS, AP_TYPES, ARMOR_TYPES, rollInitiative, type ApType, type BattleCombatant,
@@ -116,13 +117,15 @@ export function QuickCharacterForm({busy,add}: {busy:boolean; add:(input:QuickCh
   </form>;
 }
 
-export function AttributeRollForm({character,close,log}: {log:(text:import('../lib/battleEvents').BattleMessage)=>void; character:CharacterData; close:()=>void}) {
+export function AttributeRollForm({character,close,log,consume}: {consume?:(ids:string[])=>Promise<void>;log:(text:import('../lib/battleEvents').BattleMessage)=>void; character:CharacterData; close:()=>void}) {
   const context = buildCharacterFormulaContext(character);
   const attributes = [
     ...(character.mainAttributes || []).map(a => ({...a,bonus:context[a.id+'_mod'] ?? 0})),
     ...[...(character.secondaryAttributes || []),...(character.skills || []),...(character.otherAttributes || []),
       ...(character.resistances || [])].map(a => ({...a,bonus:context[a.id] ?? 0})),
   ];
+  const [pending,setPending]=useState(false);
+  const [problem,setProblem]=useState('');
   const [attributeId,setAttributeId] = useState(attributes[0]?.id || '');
   const [mode,setMode] = useState<InitiativeMode>('normal');
   const [extra,setExtra] = useState('0');
@@ -132,14 +135,31 @@ export function AttributeRollForm({character,close,log}: {log:(text:import('../l
   const statusModifier = (character.statuses || []).reduce((sum,status) =>
     sum + (status.active !== false && Number.isFinite(status.rollModifier) ? status.rollModifier! : 0),0);
   const signed = (number:number) => number < 0 ? ' − '+Math.abs(number) : ' + '+number;
-  return <form onSubmit={e => {
+  return <form onSubmit={async e => {
     e.preventDefault();
-    if (!attribute || !eligibleExtra) return;
+    if (!attribute || !eligibleExtra||pending) return;
     const modifier = Number(extra);
-    const rolled = rollInitiative({wis:attribute.bonus,initiativeBonus:modifier+statusModifier},mode);
+    let rule=mentalMode(character.statuses,attribute.id,character.bars,mode);
+    const spent=(character.statuses||[]).filter(s=>s.active!==false&&(s.armedMode||s.armedBonus)).map(s=>s.id);
+    let bonus=attribute.bonus;
+    const exchange=character.statuses?.find(s=>tagged(s,'Stat Exchange'));
+    const best=bestStat(context),alt=context[best+'_mod']||0;
+    const offset=modifier+statusModifier+rule.bonus;
+    const alternative=mentalMode(character.statuses,best,character.bars,mode);
+    const range=(x:number,{sides}=rule)=>(1+x+offset+(sides<0?-4:sides>0?1:0))+'–'+(20+x+offset+(sides>0?4:sides<0?-1:0));
+    if(consume&&exchange&&window.confirm('Stat Exchange · '+attribute.name+' '+range(bonus)+' → '+best.toUpperCase()+' '+range(alt,alternative)+'\nKullanılsın mı?')){
+      rule=alternative;bonus=alt;spent.push(exchange.id);
+    }
+    if(spent.length){
+      if(!consume)return;
+      setPending(true);
+      try{await consume(spent)}catch(e){setProblem(String(e));return}finally{setPending(false)}
+    }
+    const extraDie=Math.sign(rule.sides)*(1+Math.floor(Math.random()*4));
+    const rolled = rollInitiative({wis:bonus,initiativeBonus:offset+extraDie},rule.mode);
     log({title:attribute.name,text:String(Math.floor(rolled.total))});
     setResult({label:attribute.name,text:'d20 ['+rolled.dice.join(', ')+'] · kept '+rolled.kept +
-      signed(attribute.bonus)+signed(modifier)+(statusModifier ? signed(statusModifier)+' (status)' : ''),total:rolled.total});
+      signed(bonus)+signed(modifier)+signed(rule.bonus+extraDie)+(statusModifier ? signed(statusModifier)+' (status)' : ''),total:rolled.total});
   }}>
     <div className="battle-dialog-body battle-roll-form">
       {!attributes.length && <p>This character has no attributes to roll.</p>}
@@ -150,8 +170,9 @@ export function AttributeRollForm({character,close,log}: {log:(text:import('../l
         <option value="normal">Normal</option><option value="adv">Advantage</option><option value="disadv">Disadvantage</option>
       </select></label>
       <label>Extra modifier<input type="number" step={1} min={-100000} max={100000} value={extra} onChange={e=>setExtra(e.target.value)}/></label>
-      {result && <output className="battle-roll-result" aria-live="polite"><strong>{result.total}</strong><span><b>{result.label}</b><br/>{result.text}</span></output>}
+      {problem&&<p role="alert">{problem}</p>}
+{result && <output className="battle-roll-result" aria-live="polite"><strong>{result.total}</strong><span><b>{result.label}</b><br/>{result.text}</span></output>}
     </div>
-    <footer><button type="button" onClick={close}>Close</button><button className="battle-primary" disabled={!attribute || !eligibleExtra}>Roll d20</button></footer>
+    <footer><button type="button" onClick={close}>Close</button><button className="battle-primary" disabled={pending||!attribute || !eligibleExtra}>Roll d20</button></footer>
   </form>;
 }

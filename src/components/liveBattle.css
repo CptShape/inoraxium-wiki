@@ -314,3 +314,7 @@
 .battle-table .battle-combatant .bt-relation { grid-area:1 / 1; min-width:24px; padding:3px; border:0; background:none; font-size:14px; }
 .battle-table .bt-relation:disabled { opacity:1; }
 .battle-table .bt-relation:enabled:hover { outline:1px solid #e6bb76; }
+
+.battle-toolbox .pending-effects{max-height:280px;overflow:auto;flex-shrink:0}
+.pending-effects button{display:flex;align-items:flex-start;flex-direction:column;gap:4px;white-space:normal;width:100%;text-align:left}
+.pending-effects small{color:#e0c597}

@@ -65,3 +65,13 @@ An attack must beat AC. A failed attack deals zero against light armor and half 
 ## Downed
 
 HP changes never set a battle status. Selecting Downed opens a setup dialog. Confirm starting successes and failures, bonus, DC and mode. When the turn reaches the character, a d20 plus modifiers at or above DC 10 succeeds. A natural 1 adds two failures and a natural 20 adds two successes. Automatic modes grant one result. At three successes or failures rolls stop until the DM changes the counters. Only the DM changes the roster status. Click the counters to adjust them.
+
+## Linked effects
+
+Resolve battle effects on DM approval. Source links contain the encounter, row and creation time. A player can propose targets. No interrupt dialog is needed for an active shield. Commit all touched sheets and derived results together, with reads before writes. Reverse an applied Divert before undoing the original hit.
+
+Protection splits damage after the attack check and before typed resistance. Odd points remain with the protected target. Redirected damage cannot create another Divert. For a protected character, a negative manual HP or armor adjustment offers the same split as untyped damage. Absolute corrections and healing never split. Turn damage also produces a Divert message.
+
+Start-of-turn saves run during Next Turn. A failed transformation save skips the incoming turn, runs its end-of-turn effects, and advances again. Visit each row at most once per advance. Resolve map-only conditions under the selected character’s chat. The OBS map has no automatic position feed.
+
+Run the linked transaction test with the local Firestore emulator on port 8087 and BATTLE_TEST_EMULATOR=1 using `npx vitest run tests/linked-combat.test.ts`. Keep private character exports outside source control.

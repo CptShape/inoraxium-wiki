@@ -1,0 +1,85 @@
+import type {CharacterStatus as Status,CharacterData,CharacterSpell,CharacterBar} from '../types/character';
+export const races=['Humanoid','Kanıbozuk','Kadim','Vampir','Kurtadam','Cadı','Ölümcül hasta','Zehir taşıyıcı','Hastalık taşıyıcı','Legendary Armor','Su altında','İmparatorluk toprakları','Büyülü alan','Şekil değiştiren','Yaşlanmaz','Metal','Cüce metali','Işığa hassas','PNEUMA Core','Poxmaster yemini bozuk'];
+export const traits=['Buff','Debuff','Mental','Physical','Magic','Silence','Poison','Disease','Curse','Acid','Scared','Mad','Bleed','Stun','Invisible','Sleep','Unconscious','Advantage','Disadvantage','Passive','Transformation','Spell Shield','Anti Projectile','Risk Analysis','Project Analysis','Kinetic','Rebalance','Tools of Banishment','Disguise','Stat Exchange','Protection','Anti Magic','Body Elasticity','Concentration','Reroll','Immune','Resource','Equipment','Vision','Skill','Knowledge','Social','Control','Inspiration','Stamina','Pain','Blurred Vision','Decay','Infection','Trapped Projectile','Darkvision','Breath','Polymorph','Shield Owner','Disruptor','Flash','Obscura','Smoke','Cage','Disarmed','Retry','Next Attack','Pox-Seer','Cleansed'];
+const defaults:[RegExp,string][]=[
+ [/silence|sustur|sessizlik/i,'Silence Debuff'],[/poison|zehir/i,'Poison Debuff'],[/disease|hastalık/i,'Disease Debuff'],[/curse|lanet/i,'Curse Debuff'],[/acid|asit/i,'Acid'],[/stun|sersem/i,'Stun Debuff'],[/scared|korku/i,'Scared Mental Debuff'],[/^mad$|delilik/i,'Mad Mental Debuff'],[/kanama|bleed/i,'Bleed Physical Debuff'],[/^sleep$|uyku/i,'Sleep Mental Control'],[/unconscious|baygın/i,'Unconscious Debuff'],[/melody|^taunt$|^friend$|^hopeless$/i,'Mental Magic'],[/exhaustion|blood level|hipoksi|zayıflık/i,'Debuff Physical'],[/immunity/i,'Immune'],[/disguise/i,'Invisible Buff Disguise'],[/^react|inspiration/i,'Inspiration Buff'],[/reroll/i,'Reroll'],[/invisible|görünmez/i,'Invisible'],[/therianthropy/i,'Transformation Control Magic'],[/^spell shield$/i,'Magic Buff']
+];
+export function infer(name:string){
+ const tags=defaults.flatMap(([p,t])=>p.test(name)?t.split(' '):[]);
+ if(traits.includes(name))tags.push(name);
+ return [...new Set(tags)];
+}
+export const tagsOf=(s:Partial<Status>)=>Array.isArray(s.tags)?s.tags.filter(t=>typeof t==='string'):infer(s.name||'');
+export const tagged=(s:Status,key:string)=>s.active!==false&&tagsOf(s).includes(key);
+export const has=(ss:Status[]|undefined,key:string)=>!!ss?.some(s=>tagged(s,key));
+export function suppressed(s:Status,ss:Status[],tags:string[]=[],inventory:CharacterData['inventory']=[]){
+ return s.active===false||s.disabledBy?.some(t=>tags.includes(t)||has(ss,t))||
+   (s.linkedStatusSourceId&&has(ss,'Anti Magic')&&inventory.some(i=>i.id===s.linkedStatusSourceId&&i.magical));
+}
+export const stats=['str','dex','con','int','wis','cha'];
+export function oxygen(bars:CharacterBar[]=[]){return Number(bars.find(b=>b.id==='bar_oxygen')?.currentValue??Infinity)}
+export function oxygenContext(v:Record<string,number>,bars:CharacterBar[]){
+ if(oxygen(bars)<=400) for(const s of stats)if(s+'_mod' in v)v[s+'_mod']--;
+}
+export function mentalMode(ss:Status[]=[],stat:string,bars:CharacterBar[]=[],initial='normal'){
+ const mental=['wis','int','cha'].includes(stat);
+ let plus=initial==='adv',minus=initial==='disadv'||oxygen(bars)<=300;
+ let sides=0,bonus=0;
+ for(const s of ss)if(s.active!==false){
+   plus ||= s.armedMode==='adv'||(mental&&s.mental==='adv');
+   minus ||= s.armedMode==='disadv'||(mental&&s.mental==='disadv');
+   if(stat&&stats.includes(stat)&&tagged(s,'Disadvantage')&&tagged(s,mental?'Mental':'Physical'))minus=true;
+   bonus+=s.armedBonus||0;
+   if(mental)sides+=s.mental==='plus'?1:s.mental==='minus'?-1:0;
+ }
+ return {mode:plus===minus?'normal' as const:plus?'adv' as const:'disadv' as const,sides,bonus};
+}
+export function d20Check(c:CharacterData,stat:string,modifier:number,die:()=>number,initial='normal'){
+ const {mode,sides,bonus}=mentalMode(c.statuses,stat,c.bars,initial);
+ const first=die();
+ return (mode==='adv'?Math.max(first,die()):mode==='disadv'?Math.min(first,die()):first)+modifier+bonus+
+ (sides?Math.sign(sides)*Math.ceil(die()/5):0)+(c.statuses||[]).reduce((n,s)=>n+(s.active!==false?s.rollModifier||0:0),0);
+}
+export function bestStat(values:Record<string,number>){
+ return stats.reduce((a,b)=>(values[b+'_mod']??-Infinity)>(values[a+'_mod']??-Infinity)?b:a);
+}
+export function expireNotes(spells:CharacterSpell[],all=false){
+ return spells.map(s=>!s.actions?.some(a=>a.note)?s:{...s,actions:s.actions.map(a=>{
+  if(!a.note)return a.grantNotes&&all?{...a,sequence:[]}:a;
+  const turns=all?[]:(a.noteTurns||[]).map(t=>t-1).filter(t=>t>0);
+  return {...a,noteTurns:turns,usageRemaining:String(turns.length)};
+ })});
+}
+export const thresholds:Record<string,[number,string][]>={
+ bar_oxygen:[[400,'Tüm MOD değerleri −1'],[300,'Tüm zarlarda dezavantaj'],[200,'Yalnızca nefes alabilirsin'],[100,'Baygınlık ve beyin hasarı riski']],
+ bar_blood:[[31,'Tüm MOD değerleri −1'],[22,'MAP −¼, AP −1'],[15,'MAP −½, AP −2 ve MOD −2'],[8,'Aşırı zayıflık'],[0,'Baygınlık']]
+};
+export function warning(before:CharacterBar[],after:CharacterBar[]){
+ return before.flatMap(b=>{
+   const next=Number(after.find(x=>x.id===b.id)?.currentValue);
+   return (thresholds[b.id]||[]).filter(([n])=>Number(b.currentValue)>n&&next<=n).map(([n,title])=>b.name+' '+b.currentValue+' → '+next+' · '+n+' · '+title);
+ });
+}
+
+
+export function consumeArmed(c:CharacterData,exchangeId?:string){
+ const statuses=c.statuses?.filter(s=>s.active===false||!(s.armedMode||s.armedBonus||exchangeId&&exchangeId===s.id));
+ return statuses?.length===c.statuses?.length?c:{...c,statuses};
+}
+
+// Offer the choice only on a user-initiated check. A transaction retry reuses the answer.
+export function prepareCheck(sheet:CharacterData,values:Record<string,number>,stat:string,offset:number,initial:string,ask?:(message:string)=>boolean){
+ const exchange=sheet.statuses?.find(s=>tagged(s,'Stat Exchange'));
+ const choice=(key:string)=>{
+   const rule=mentalMode(sheet.statuses,key,sheet.bars,initial);
+   const attribute=values[key+'_mod']||0,mod=attribute+offset+rule.bonus;
+   const low=1+mod+(rule.sides<0?-4:rule.sides>0?1:0);
+   const high=20+mod+(rule.sides<0?-1:rule.sides>0?4:0);
+   return {key,attribute,rule,label:key.toUpperCase()+' '+low+'–'+high+' ('+rule.mode+')'};
+ };
+ const original=choice(stat),alternative=choice(bestStat(values));
+ if(exchange&&ask?.('Stat Exchange · '+original.label+' → '+alternative.label+'\nTek hakkı kullan?')){
+   return {...alternative,sheet:consumeArmed(sheet,exchange.id)};
+ }
+ return {...original,sheet:consumeArmed(sheet)};
+}

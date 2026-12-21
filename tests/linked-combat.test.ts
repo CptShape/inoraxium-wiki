@@ -1,0 +1,64 @@
+import {it,expect,vi} from 'vitest';
+import {initializeApp,deleteApp} from 'firebase/app';
+import {getFirestore,connectFirestoreEmulator,getDocs,getDoc,collection,doc} from 'firebase/firestore';
+import {openEncounterStore} from '../src/lib/battleEncounterStore';
+import {combatSnapshot,type BattleCombatant} from '../src/lib/battleEncounter';
+import type {Operation} from '../src/lib/battleEvents';
+
+it.skipIf(process.env.BATTLE_TEST_EMULATOR!=='1')('links shields, Divert payment, nested undo and transformation saves', async()=>{
+ const uid='dm-test';
+ const app=initializeApp({projectId:'demo-tracked-battles'},crypto.randomUUID());
+ const db=getFirestore(app);
+ connectFirestoreEmulator(db,'127.0.0.1',8087,{mockUserToken:{sub:uid}});
+ try{
+ const store=await openEncounterStore(db);
+ const id=await store.create('Link test',{uid,name:'DM'});
+ const root=doc(db,'trackedBattles',id);
+ for(const name of ['Singer','Protected','Third'])await store.addQuick(id,uid,{name,hp:1000,ac:14,armor:0,armorType:1,ap:{reaction:1,movement:5,combat:5},initiative:0});
+ const rows=(await getDocs(collection(root,'combatants'))).docs.map(d=>({...d.data(),id:d.id,status:'fighting'} as BattleCombatant)).sort((a,b)=>a.createdAt-b.createdAt);
+ const [one,two,three]=rows;
+ for(const r of rows)await store.status(id,uid,r.id,'fighting');
+ const read=async(r:BattleCombatant)=>(await getDoc(doc(root,'combatants',r.id,'details','sheet'))).data()!.character;
+ const stats=async(r:BattleCombatant)=>combatSnapshot(await read(r));
+ const apply=async(key:string,target:BattleCombatant,revision=0,undo=false)=>store.resolve(id,uid,{name:'Test',title:'Test',id:key,private:false,revision},undo?'undo':'apply',[{targets:[target.id],combo:false}]);
+ const cast=async(r:BattleCombatant,target:BattleCombatant,op:Operation)=>{
+  const key=await store.post(id,uid,r,{title:'Effect',text:'Test',groups:[{label:'Test',effects:[op],limit:1}]});
+  await apply(key,target);return key;
+ };
+ await cast(one,two,{kind:'status',mechanic:'protect',spell:true,status:{name:'Sing the Pain Away'}});
+ await store.updateVital(id,uid,two.id,{field:'hp',input:'-41'});
+ expect((await stats(two)).vitals.hp.current).toBe(979);
+ const manual=(await getDocs(collection(root,'results'))).docs.find(d=>d.data().title==='Divert')!;
+ expect(manual.data().groups[0].effects[0].amount).toBe(20);
+ await store.updateVital(id,uid,two.id,{field:'hp',input:'1000'});
+ const damage=await cast(three,two,{kind:'damage',type:'Fire',amount:100});
+ expect((await stats(two)).vitals.hp.current).toBe(950);
+ const note=(await getDocs(collection(root,'results'))).docs.find(d=>d.data().title==='Divert'&&d.id!==manual.id)!;
+ expect(note.data().row).toBe(one.id);
+ await apply(note.id,three);
+ expect((await stats(three)).vitals.hp.current).toBe(950);
+ expect((await stats(one)).ap.reaction.current).toBe(0);
+ await expect(apply(damage,two,1,true)).rejects.toThrow(/Divert/);
+ await apply(note.id,three,1,true);
+ expect((await stats(one)).ap.reaction.current).toBe(1);
+ await apply(note.id,one,2);
+ expect((await stats(one)).vitals.hp.current).toBe(950);
+ expect((await stats(one)).ap.reaction.current).toBe(1);
+ await apply(note.id,one,3,true);
+ await apply(damage,two,1,true);
+ expect((await stats(two)).vitals.hp.current).toBe(1000);
+ expect((await getDoc(note.ref)).exists()).toBe(false);
+ await cast(one,two,{kind:'status',mechanic:'shield',spell:true,status:{name:'Spell Shield'}});
+ await cast(three,two,{kind:'damage',amount:120,spell:true});
+ expect((await stats(two)).vitals.hp.current).toBe(1000);
+ const random=vi.spyOn(Math,'random').mockReturnValue(0.01);
+ await cast(one,two,{kind:'status',mechanic:'transform',save:{stat:'con',dc:11},status:{name:'Transform'}});
+ const advance=async()=>{const current=(await getDoc(root)).data()!;await store.advance(id,uid,rows.map(r=>r.id),{turnId:current.turnId,round:current.round});return (await getDoc(root)).data()!.turnId};
+ expect(await advance()).toBe(one.id);
+ expect(await advance()).toBe(three.id);
+ random.mockReturnValue(0.99);
+ expect(await advance()).toBe(one.id);
+ expect(await advance()).toBe(two.id);
+ expect((await read(one)).statuses.some((s:any)=>s.linkedRows?.includes(two.id)&&s.tags.includes('Concentration'))).toBe(false);
+ }finally{vi.restoreAllMocks();await deleteApp(app)}
+},45000);

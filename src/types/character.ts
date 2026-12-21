@@ -51,6 +51,7 @@ export interface CharacterEntryFolder {
 }
 
 export interface ActionOption {
+  creates?:string;
   doseId?:string;
   statusEffects?:StatusEffect[];
   label:string;
@@ -67,6 +68,13 @@ export interface CharacterAction {
   speech?:'discount'|'heal';
   storedBonus?:number;
   arcaneCatcher?:boolean;
+  note?:'Si'|'Re'|'Fa';
+  noteTurns?:number[];
+  sequence?:string[];
+  chained?:boolean;
+  grantNotes?:boolean;
+  mechanic?:string;
+  creates?:string;
   mixture?:{count:number;effects:string[]};
   requireCheck?:boolean;
   rechargeActionId?:string;
@@ -205,6 +213,7 @@ export interface CharacterSpell {
 }
 
 export interface CharacterGeneralItem {
+  magical?:boolean;
   magazine?:{capacity:number;loaded:Record<string,number>};
   deathSave?: import('../lib/deathSave').DeathRule;
   id: string;
@@ -225,6 +234,7 @@ export interface CharacterGeneralItem {
 }
 
 export interface CharacterInventoryItem {
+  magical?:boolean;
   magazine?:{capacity:number;loaded:Record<string,number>};
   deathSave?: import('../lib/deathSave').DeathRule;
   battleStart?: import('../lib/battleStart').StartQuestion[];
@@ -329,6 +339,21 @@ export type CharacterStatusDurationType = 'custom' | 'round' | 'battle' | 'short
 export type CharacterStatusDurationEndBehavior = 'delete' | 'deactivate';
 
 export interface CharacterStatus {
+  tags?:string[];
+  disabledBy?:string[];
+  sourceRow?:string;
+  sourceStamp?:number;
+  linkedRows?:string[];
+  battleId?:string;
+  spellLevel?:number;
+  pending?:string;
+  armedBonus?:number;
+  armedMode?:'adv'|'disadv';
+  mixtureParts?:number[];
+  mixtureReady?:boolean;
+  damageType?:string;
+  chargeBonus?:number;
+  mental?:'adv'|'disadv'|'plus'|'minus';
   nextAttackSpeech?:boolean;
   storedDamage?:number;
   turnDamage?:number;

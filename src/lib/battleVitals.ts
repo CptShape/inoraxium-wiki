@@ -1,9 +1,17 @@
+import {tagged} from './combatRules';
 import type { CharacterData } from '../types/character';
 import { combatSnapshot, type Vital } from './battleEncounter';
 import { buildCharacterFormulaContext, evalCharacterFormula } from './characterContext';
 
 export type EditableVital = Exclude<Vital,'armorType'>;
-export type VitalEdit = {field:EditableVital; input:string; label?:string} | {remove:string};
+export type VitalEdit = {field:EditableVital; input:string; label?:string; direct?:boolean} | {remove:string};
+
+export function manualDivert(sheet:CharacterData,edit:VitalEdit){
+ if('remove' in edit||edit.direct||edit.field==='ac'||!/^-[0-9]+$/.test(edit.input.trim()))return;
+ const guard=sheet.statuses?.find(s=>tagged(s,'Protection')&&s.sourceRow&&s.battleId);
+ const amount=Math.floor(-Number(edit.input)/2);
+ if(guard&&amount>0&&amount<=1e9)return {guard,amount};
+}
 
 export function adjustedValue(current:number, input:string) {
   const text = input.trim();

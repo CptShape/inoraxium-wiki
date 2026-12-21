@@ -1,0 +1,31 @@
+import {useState} from 'react';
+import {races,traits,tagsOf,suppressed,thresholds} from '../lib/combatRules';
+import type {CharacterStatus,CharacterInventoryItem} from '../types/character';
+import type {Target} from '../lib/actionBlueprint';
+export function CombatTags(p:{tags:string[];change:(v:string[])=>void;statuses:CharacterStatus[];update:(v:CharacterStatus[])=>void;inventory:CharacterInventoryItem[];gear:(v:CharacterInventoryItem[])=>void;editable:boolean}){
+ const [q,search]=useState('');
+ const matches=(v:string)=>v.toLocaleLowerCase('tr').includes(q.trim().toLocaleLowerCase('tr'));
+ const buttons=(options:string[],active:string[],save:(next:string[])=>void)=><div className="flex flex-wrap gap-2 my-3">
+ {options.map(t=><button type="button" key={t} disabled={!p.editable} aria-pressed={active.includes(t)} className="rule-tag"
+ onClick={()=>save(active.includes(t)?active.filter(x=>x!==t):[...active,t])}>{active.includes(t)?'✓ ':'+ '}{t}</button>)}</div>;
+ return <section className="play-action"><h3>Tags</h3>
+ <input className="desk-search w-full p-3" type="search" placeholder="Etiket, statü veya ekipman ara…" value={q} onChange={e=>search(e.target.value)}/>
+ <h4>Karakter</h4>{buttons(races.filter(matches),p.tags,p.change)}
+ <h4>Statüler</h4>
+ {p.statuses.filter(s=>matches(s.name)||tagsOf(s).some(matches)||traits.some(matches)).map(s=>{
+ const patch=(x:Partial<CharacterStatus>)=>p.update(p.statuses.map(v=>v===s?{...s,...x}:v));
+ return <details className="py-2" key={s.id}><summary className="cursor-pointer">{s.name} · {tagsOf(s).join(', ')||'Etiket ekle'} {suppressed(s,p.statuses,p.tags,p.inventory)?' · Devre dışı':''}</summary>
+ {buttons(traits,tagsOf(s),tags=>patch({tags}))}
+ <details><summary>Şu etiketlerden biri varken etkisini durdur</summary>{buttons([...traits,...races],s.disabledBy||[],disabledBy=>patch({disabledBy}))}</details>
+ </details>})}
+ <h4 className="mt-4">Büyülü ekipman</h4><p>Vos Can Magicae alanında bu eşyaların bonus ve eylemleri durur. Kuşanma durumu korunur.</p>
+ {p.inventory.filter(i=>matches(i.name)||matches('Magic')).map(i=><button key={i.id} className="rule-tag m-1" disabled={!p.editable} aria-pressed={!!i.magical} onClick={()=>p.gear(p.inventory.map(v=>v===i?{...v,magical:!v.magical}:v))}>{i.name}</button>)}
+ </section>
+}
+export function ResourceTrack({bar}:{bar:Target}){
+ const max=bar.max|| (bar.id==='bar_blood'?40:500);
+ return <div className="risk-track"><strong>{bar.name} · {bar.value} / {max}</strong>
+ <div><span style={{width:Math.max(0,Math.min(100,100*bar.value/max))+'%'}}/>
+ {thresholds[bar.id].map(([n,title])=><i key={n} style={{left:n*100/max+'%'}} title={title}>{n}</i>)}</div>
+ <small>{[...thresholds[bar.id]].reverse().find(([n])=>bar.value<=n)?.[1]||'Normal'}</small></div>
+}

@@ -177,3 +177,49 @@ it('catches on 18, otherwise stores the DM amount',()=>{
   expect(applyEffects(actor(),[cast(18)]).sheet.statuses?.[0].actions?.[0].usageRemaining).toBe('1');
   expect(applyEffects(actor(),[{...cast(17),amount:230}]).sheet.statuses?.[0].storedDamage).toBe(230);
 });
+
+describe('status-driven combat',()=>{
+  const buff=(tag:string):CharacterStatus=>({...entry,id:tag,name:tag,tags:[tag],active:true,sourceRow:'A',battleId:'battle',sourceStamp:10});
+  it('splits before resistance, preserves damage types and prevents recursion',()=>{
+    const target={...actor(),statuses:[buff('Protection')]};
+    const op:Operation={kind:'damage',amount:151,type:'Psychic',soundBonus:51};
+    const first=applyEffects(target,[op],()=>10,{battle:'battle'});
+    expect(first.redirects[0]).toMatchObject({amount:75,type:'Psychic',soundBonus:25,protectorStamp:10});
+    expect(combatSnapshot(first.sheet).vitals.armor.current).toBe(24);
+    expect(applyEffects(target,first.redirects,()=>10,{battle:'battle'}).redirects).toEqual([]);
+    expect(applyEffects(target,[op],()=>10,{battle:'other'}).redirects).toEqual([]);
+  });
+  it('replaces mental dice on upgrade, and reduces five modifiers for age',()=>{
+    const op:Operation={kind:'status',status:{name:'Happy Melody',upgrade:'FRIEND'}};
+    const first=applyEffects(actor(),[op]).sheet;
+    expect(first.statuses?.at(-1)?.mental).toBe('plus');
+    const second=applyEffects(first,[op]).sheet;
+    expect(second.statuses?.map(s=>s.mental)).toEqual(['adv']);
+    const aged=applyEffects(second,[{kind:'status',mechanic:'ageOutside',amount:9}],()=>20,{age:7,willing:true,extreme:true}).sheet;
+    expect(aged.statuses?.at(-1)?.effects.map(e=>e.targetId)).toEqual(['str_mod','dex_mod','con_mod','int_mod','cha_mod']);
+    const adult=applyEffects(aged,[{kind:'status',mechanic:'ageOutside',amount:9}],()=>20,{age:30,willing:true}).sheet;
+    expect(adult.statuses).toHaveLength(2);
+    expect(adult.statuses?.at(-1)?.effects).toHaveLength(0);
+  });
+  it('awards a prepared infection on a hit only and keeps its damage separate',()=>{
+    const origin={actorStatuses:[{...buff('Infection'),mixtureParts:[0,3,6],mixtureReady:true}],actorLevel:5};
+    expect(applyEffects(actor(),[hit],()=>10,origin).usedMixture).toBeUndefined();
+    const result=applyEffects(actor(),[{...hit,attack:21}],()=>10,origin);
+    expect(result.usedMixture).toBe('Infection');
+    expect(result.vision).toBe(true);
+    expect(combatSnapshot(result.sheet).vitals.hp.current).toBe(546);
+    expect(result.sheet.statuses?.at(-1)).toMatchObject({turnDamage:50,duration:'2'});
+  });
+  it('checks Risk Analysis on the attacker, and intercepts physical projectiles with a pickup choice',()=>{
+    const origin={actorStatuses:[buff('Risk Analysis')],target:'A',battle:'battle'};
+    expect(applyEffects(actor(),[{...hit,attack:9}],()=>20,origin).riskWon).toBe(true);
+    expect(applyEffects(actor(),[hit],()=>20,{...origin,target:'B'}).riskWon).toBe(false);
+    const target={...actor(),statuses:[buff('Anti Projectile')]};
+    const projectile:Operation={kind:'damage',projectile:true,amount:200};
+    const result=applyEffects(target,[projectile]);
+    expect(result.sheet.statuses?.at(-1)?.actions?.[0].options).toHaveLength(2);
+    expect(combatSnapshot(result.sheet).vitals.armor.current).toBe(100);
+    expect(combatSnapshot(applyEffects(target,[{...projectile,spell:true,level:3}]).sheet).vitals.armor.current).toBe(0);
+    expect(combatSnapshot(applyEffects(target,[{...projectile,spell:true,level:4}]).sheet).vitals.hp.current).toBe(901);
+  });
+});

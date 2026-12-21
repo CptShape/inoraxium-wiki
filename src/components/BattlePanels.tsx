@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { MessagesSquare, LockKeyhole, Trash2 } from 'lucide-react';
 import { AP_VISIBILITY, combatSnapshot, VITALS, type ApVisibility, type BattleCombatant, type Vital } from '../lib/battleEncounter';
-import { acStatuses, adjustedValue, type EditableVital, type VitalEdit } from '../lib/battleVitals';
+import { acStatuses, manualDivert, adjustedValue, type EditableVital, type VitalEdit } from '../lib/battleVitals';
 import type { BattleResult, EncounterStore } from '../lib/battleEncounterStore';
 import type { CharacterData } from '../types/character';
 
@@ -33,7 +33,10 @@ export function VitalPanel({sheet,field,apply,close}:{
   const [confirm,setConfirm]=useState('');
   const stat=combatSnapshot(sheet).vitals[field];
   const current=typeof stat==='number'?stat:stat.current;
-  const next=adjustedValue(current,input);
+  const [direct,bypass]=useState(false);
+  const diverted=manualDivert(sheet,{field,input});
+  const raw=adjustedValue(current,input);
+  const next=raw===undefined?undefined:raw+(direct?0:diverted?.amount??0);
   const save=async(edit:VitalEdit)=>{
     setPending(true); setError('');
     try { await apply(edit); if ('remove' in edit) setConfirm(''); else close(); }
@@ -41,8 +44,9 @@ export function VitalPanel({sheet,field,apply,close}:{
     finally { setPending(false); }
   };
   const statuses=field==='ac'?acStatuses(sheet):[];
-  return <form onSubmit={e=>{e.preventDefault();if (!pending && next!==undefined) void save({field,input,label});}}>
+  return <form onSubmit={e=>{e.preventDefault();if (!pending && next!==undefined) void save({field,input,label,direct});}}>
     <div className="battle-dialog-body bt-adjust">
+      {diverted&&<label><input type="checkbox" checked={!direct} onChange={e=>bypass(!e.target.checked)}/> Sing the Pain Away · {diverted.amount} hasarı Divert ile ayır</label>}
       <output>{labels[field]} <strong>{current}</strong> → <strong>{next??'…'}</strong></output>
       <label>−5 subtracts, +5 adds, 5 sets the value
         <input autoFocus autoComplete="off" aria-label="New value or change" placeholder="−5, +5, 5" value={input}

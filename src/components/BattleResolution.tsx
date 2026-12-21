@@ -39,17 +39,20 @@ export function DeathPanel({sheet,current,save,cancel}:{
   </form>;
 }
 
-export function ResolvePanel({rows,entry,dm,submit,cancel}:{
+export function ResolvePanel({rows,entry,dm,submit,cancel,reaction}:{reaction?:number;
   rows:BattleCombatant[];entry:BattleResult;dm:boolean;
   submit:(action:Parameters<EncounterStore['resolve']>[3],choices:Selection[])=>Promise<void>;cancel:()=>void;
 }) {
   const groups=entry.groups!;
-  const [choices,set]=useState<Selection[]>(()=>entry.proposal?.choices.map(c=>({targets:c.targets,combo:c.combo}))??groups.map(()=>({targets:[],combo:false})));
-  const [step,go]=useState(entry.proposal?groups.length:0);
+  const fixedTarget=groups.length===1&&groups[0].effects[0].mechanic==='fieldHit';
+  const [choices,set]=useState<Selection[]>(()=>entry.proposal?.choices.map(c=>({targets:c.targets,combo:c.combo,age:c.age,willing:c.willing,extreme:c.extreme}))??groups.map(()=>({targets:fixedTarget?[entry.row]:[],combo:false})));
+  const [step,go]=useState(entry.proposal||fixedTarget?groups.length:0);
   const [search,find]=useState('');
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const group=groups[step],choice=choices[step];
+  const redirect=!!group?.effects[0]?.redirect;
+  const blocked=dm&&reaction===undefined||reaction!==undefined&&reaction<1;
   const names=(c:Selection)=>c.targets.map(id=>rows.find(r=>r.id===id)?.name??'Hedef ayrıldı').join(', ');
   const update=(index:number,value:Selection)=>set(choices.map((c,i)=>i===index?value:c));
   const send=async(action:Parameters<typeof submit>[0])=>{
@@ -57,7 +60,8 @@ export function ResolvePanel({rows,entry,dm,submit,cancel}:{
     setBusy(true);setError('');
     try {await submit(action,choices);cancel();} catch(e){setError(String(e));setBusy(false);}
   };
-  const valid=validSelection(groups,choices)&&choices.every(c=>c.targets.every(id=>rows.some(row=>row.id===id)));
+  const valid=choices.every((c,i)=>(!groups[i].effects.some(o=>o.mechanic==='age'||o.mechanic==='ageOutside')||Number.isSafeInteger(c.age)&&c.age!>=0)&&
+    (!groups[i].effects[0].redirect||!blocked||c.targets[0]===entry.row))&&validSelection(groups,choices)&&choices.every(c=>c.targets.every(id=>rows.some(row=>row.id===id)));
   return <>
     <div className="battle-dialog-body bt-adjust">
       <strong>{entry.name} · {entry.title}</strong>
@@ -67,10 +71,20 @@ export function ResolvePanel({rows,entry,dm,submit,cancel}:{
         <h3>{groups.length>1?(step+1)+' / '+groups.length+' · ':''}{group.label} seç {group.limit?'('+choice.targets.length+'/'+group.limit+')':'('+choice.targets.length+')'}</h3>
         <p>{group.effects.map(op=>describeOp(op,true)).join(' · ')}</p>
         {rows.length>5&&<input placeholder="Karakter ara" value={search} onChange={e=>find(e.target.value)}/>}
-        <div className="bt-targets">{rows.filter(r=>fold(r.name).includes(fold(search))).map(r=>{
+        {redirect&&<>
+          <h4>Protector · Ücretsiz</h4>
+          <button aria-pressed={choice.targets.includes(entry.row)} onClick={()=>update(step,{...choice,targets:[entry.row]})}>{entry.name}</button>
+          <h4>Diğer hedefler · 1 Reaction AP {reaction!==undefined?' · Mevcut '+reaction:''}</h4>
+        </>}
+        {group.effects.some(o=>o.mechanic==='age'||o.mechanic==='ageOutside')&&<>
+          {group.effects.some(o=>o.mechanic==='ageOutside')&&<label><input type="checkbox" checked={!!choice.willing} onChange={e=>update(step,{...choice,willing:e.target.checked})}/> İstekli · INT 9+</label>}
+          <label>Yeni yaş<input type="number" min="0" value={choice.age??''} onChange={e=>update(step,{...choice,age:e.target.value===''?undefined:e.target.valueAsNumber})}/></label>
+          <label><input type="checkbox" checked={!!choice.extreme} onChange={e=>update(step,{...choice,extreme:e.target.checked})}/> Çocuk veya yaşlı · WIS hariç MOD −3</label>
+        </>}
+        <div className="bt-targets">{rows.filter(r=>(!redirect||r.id!==entry.row)&&fold(r.name).includes(fold(search))).map(r=>{
           const selected=choice.targets.includes(r.id);
           const other=choices.some((c,i)=>i!==step&&c.targets.includes(r.id));
-          return <button key={r.id} aria-pressed={selected} disabled={other||(!selected&&group.limit!==1&&choice.targets.length===(group.limit??Infinity))}
+          return <button key={r.id} aria-pressed={selected} disabled={redirect&&blocked||other||(!selected&&group.limit!==1&&choice.targets.length===(group.limit??Infinity))}
             onClick={()=>update(step,{...choice,targets:selected?choice.targets.filter(id=>id!==r.id):group.limit===1?[r.id]:[...choice.targets,r.id]})}>
             {r.name}{r.status==='unknown'?' · DM':''}{selected&&<Check size={16}/>}</button>;
         })}</div>
@@ -83,6 +97,7 @@ export function ResolvePanel({rows,entry,dm,submit,cancel}:{
             {dm&&g.effects.some(op=>op.status?.capture==='store')&&<label>Depolanacak hasar (DM)
               <input type="number" min={0} max={1000000} value={c.stored??''}
                 onChange={e=>update(i,{...c,stored:e.target.value===''?undefined:e.target.valueAsNumber})}/></label>}
+            {g.effects.some(o=>o.mechanic==='age'||o.mechanic==='ageOutside')&&<p>{c.willing?'İstekli · ':''}Yaş {c.age??'girilmedi'} · {c.extreme?'WIS hariç MOD −3':'Normal'}</p>}
             {!!c.targets.length&&(g.combo?<fieldset className="bt-options"><legend>{g.alternative?'Hangi etki uygulansın?':'Hangi hasar uygulansın?'}</legend>
               {[g.effects,g.combo].map((ops,k)=><button key={k} aria-pressed={c.combo===!!k} onClick={()=>update(i,{...c,combo:!!k})}>
                 {k?g.alternative||'Kombo':'Normal'} · {ops.map(op=>describeOp(op,true)).join(' · ')}</button>)}</fieldset>
@@ -95,7 +110,7 @@ export function ResolvePanel({rows,entry,dm,submit,cancel}:{
     </div>
     <footer>
       {entry.proposal&&dm&&<button disabled={busy} onClick={()=>send('reject')}>Reddet</button>}
-      <button onClick={()=>{find('');if(step&&!entry.applied)go(step-1);else cancel();}}>{step&&!entry.applied?'Geri':'Vazgeç'}</button>
+      <button onClick={()=>{find('');if(step&&!fixedTarget&&!entry.applied)go(step-1);else cancel();}}>{step&&!fixedTarget&&!entry.applied?'Geri':'Vazgeç'}</button>
       {entry.applied?<button className="battle-primary" disabled={busy} onClick={()=>send('undo')}><Undo2 size={16}/>Geri al</button>:
       group?<button className="battle-primary" disabled={step===groups.length-1&&!valid} onClick={()=>{find('');go(step+1);}}>
         {!choice.targets.length&&groups.length>1?'Atla':group.limit===1?'Devam':'Seçimim bitti'}<ChevronRight size={16}/></button>:

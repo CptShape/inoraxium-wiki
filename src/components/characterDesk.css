@@ -352,3 +352,11 @@
   .play-desk .play-mode p { margin:2px 0; }
   .play-desk .action-controls { margin-top:4px; }
 }
+
+.sheet-workspace .rule-tag{border:1px solid #92413e;color:#fecaca;background:#431f21;border-radius:8px;padding:7px 11px;font-size:14px}
+.sheet-workspace .rule-tag[aria-pressed=true]{background:#143d32;color:#baffdc;border-color:#398e66}
+.risk-track{width:min(100%,440px);margin:10px 0 14px;padding:10px 15px;background:#100f0e;border-radius:9px;font-size:14px}
+.risk-track>div{height:11px;background:#45282a;position:relative;margin:26px 4px 5px}
+.risk-track span{display:block;background:#3b947d;height:100%}
+.risk-track i{position:absolute;top:-21px;color:#ffcd7d;font-size:12px;transform:translateX(-50%);font-style:normal}
+.risk-track i:after{content:'';height:13px;width:2px;background:#ffcd7d;display:block;margin:2px auto}

@@ -1,3 +1,7 @@
+import {prepareCheck,tagged,d20Check} from '../lib/combatRules';
+import {buildCharacterFormulaContext} from '../lib/characterContext';
+import {combatSnapshot,setBattleAp} from '../lib/battleEncounter';
+import {commitSheetEdit} from '../lib/firestore';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {DeathPanel,ResolvePanel,DefineEvent} from './BattleResolution';
 import type {BattleMessage} from '../lib/battleEvents';
@@ -183,6 +187,17 @@ function EncounterView({ store,id,uid,name,back,start }: {
   const selected = rows.find(row => row.id === selectedId);
   const sheet = useBattleSheet(store,id,selected,uid,isDm);
   const [event,setEvent]=useState<BattleResult>();
+  const protector=useBattleSheet(store,id,event?.groups?.[0]?.effects[0]?.redirect?rows.find(r=>r.id===event.row):undefined,uid,isDm);
+  const canManage=!!uid&&(isDm||sheet.character?.userId===uid||!!sheet.character?.controlUserIds?.includes(uid));
+  const updateSelected=async(patch:Partial<CharacterData>)=>{
+    const c=sheet.character;
+    if(!c||!uid||!selected||!canManage)throw Error('Karakteri düzenleme izni gerekli.');
+    const edit={before:Object.fromEntries(Object.keys(patch).map(k=>[k,c[k as keyof CharacterData]])),after:patch};
+    if(sheet.temporary)await store.saveTemporary(id,uid,selected.id,edit);
+    else if(isDm)await store.saveLinked(id,uid,selected.id,edit);
+    else await commitSheetEdit(c,uid,edit);
+  };
+  const pendingEffects=sheet.character?.statuses?.filter(s=>s.active!==false&&(s.pending||tagged(s,'Cage')||tagged(s,'Disruptor')||tagged(s,'Disarmed')||tagged(s,'Anti Magic')||tagged(s,'Disguise')||tagged(s,'Rebalance')||tagged(s,'Tools of Banishment')))||[];
   const [panel,setPanel]=useState<{id:string;key:EditableVital|'settings'|'death'}>();
   const target=isDm && panel ? rows.find(row=>row.id===panel.id) : undefined;
   const editing=useBattleSheet(store,id,panel?.key==='settings'?undefined:target,uid,isDm);
@@ -211,7 +226,7 @@ function EncounterView({ store,id,uid,name,back,start }: {
   if (!battle) return <><button onClick={() => back()}><ArrowLeft size={16}/> Battles</button>
     <p role={error?'alert':undefined}>{error || (battle===null ? 'Battle unavailable.' : 'Opening battle…')}</p></>;
   const roll=(row:string,mode:InitiativeMode|'auto',answers?:Record<string,string>)=>void run(async()=>{
-    const plan=await store.initiative(id,uid!,row,mode,answers);
+    const plan=await store.initiative(id,uid!,row,mode,answers,message=>window.confirm(message));
     setSetup(plan?{plan,row,mode}:undefined);
   });
   const post=(text:BattleMessage)=>{
@@ -333,6 +348,54 @@ function EncounterView({ store,id,uid,name,back,start }: {
           {selected && <p>{selected.name}</p>}
         </div>
         <BattleChat open={setEvent} uid={uid} key={[id,isDm,uid].join('/')} store={store} id={id} isDm={isDm}/>
+        {selected&&sheet.character&&<section className="battle-toolbox-inner pending-effects">
+          <h3>Koşullu etkiler · {selected.name}</h3>
+          {!pendingEffects.length&&<small>Bekleyen etki yok.</small>}
+          {pendingEffects.map(s=><button key={s.id} disabled={!canManage||busy||!!s.armedBonus||!!s.armedMode} onClick={()=>void run(async()=>{
+            if(tagged(s,'Disguise')){
+              const msg:BattleMessage={title:'Disguise',text:'Saldırı veya temas · DEX karşılaştır',groups:[{label:'Temas edilen kişi',limit:1,effects:[{kind:'status',mechanic:'disguise',status:{name:'DEX karşılaştır'}}]}]};
+              const key=await store.post(id,uid!,selected,msg);
+              setEvent({...msg,id:key,row:selected.id,name:selected.name,revision:0,time:Date.now(),private:selected.status==='unknown'});
+              return;
+            }
+            const original=sheet.character!;
+            const attempt=(attr:string)=>{
+              const offset=original.statuses?.reduce((n,x)=>n+(x.active!==false?x.rollModifier||0:0),0)||0;
+              const check=prepareCheck(original,buildCharacterFormulaContext(original),attr,offset,'normal',message=>window.confirm(message));
+              return {statuses:check.sheet.statuses,total:d20Check(original,check.key,check.attribute,()=>1+Math.floor(Math.random()*20))};
+            };
+            if(tagged(s,'Cage')||tagged(s,'Disruptor')){
+              const cage=tagged(s,'Cage'),attr=cage?'str':'dex',dc=cage?16:17;
+              const {total,statuses}=attempt(attr);
+              if(cage&&total>=dc||statuses!==original.statuses)await updateSelected({statuses:statuses?.filter(x=>!cage||total<dc||x.id!==s.id)});
+              post({title:s.name,text:attr.toUpperCase()+' '+total+' / '+dc+(total>=dc?' · Başarılı':cage?' · Kafeste kaldı':' · Yere düştü, turu bitir')});return;
+            }
+            if(tagged(s,'Disarmed')){
+              const ap=combatSnapshot(original).ap.combat.current;
+              if(ap<1)throw Error('1 Combat AP gerekli.');
+              await updateSelected({bars:setBattleAp(original,'combat',ap-1).bars,statuses:original.statuses?.filter(x=>x.id!==s.id)});
+              post({title:s.name,text:'Silah geri alındı · 1 AP'});return;
+            }
+            if(tagged(s,'Anti Magic')){
+              await updateSelected({statuses:original.statuses?.filter(x=>x.id!==s.id)});
+              post({title:s.name,text:'Alandan çıkıldı. Büyülü eşyalar tekrar aktif.'});return;
+            }
+            if(s.mixtureParts){
+              await updateSelected({statuses:original.statuses?.map(v=>v.mixtureParts?{...v,mixtureReady:v.id===s.id&&!s.mixtureReady}:v)});
+              return;
+            }
+            let replacement={...s,armedBonus:s.chargeBonus,armedMode:s.chargeBonus?undefined:'adv' as const};
+            if(tagged(s,'Tools of Banishment'))replacement={...s,armedBonus:undefined,armedMode:undefined,duration:'3'};
+            if(tagged(s,'Rebalance')){
+              const ap=combatSnapshot(original).ap.combat.current;
+              if(ap<1)throw Error('1 Combat AP gerekli.');
+              const {total,statuses}=attempt('str');
+              await updateSelected({bars:setBattleAp(original,'combat',ap-1).bars,statuses:statuses?.filter(v=>v.id!==s.id||total<17)});
+              post({title:s.name,text:'STR '+total+' / 17 · '+(total>=17?'Çıkarıldı':'Başarısız')});return;
+            }
+            await updateSelected({statuses:original.statuses?.map(v=>v.id===s.id?replacement:v)});
+          })}><b>{s.name}</b>{s.mixtureParts&&<small>{s.description}</small>}<small>{s.mixtureReady?'Hazır · Hazırlığı iptal et':s.armedBonus||s.armedMode?'Sıradaki zara hazır':s.pending||(tagged(s,'Cage')?'Kaçmayı dene · STR 16+':tagged(s,'Disruptor')?'Yürümeyi dene · DEX 17+':tagged(s,'Disarmed')?'Silahı geri al · 1 AP':tagged(s,'Anti Magic')?'Alandan çıktım · Etkiyi kaldır':tagged(s,'Disguise')?'Saldırı veya temas sonrası · Hedef seç':tagged(s,'Rebalance')?'Çıkarmayı dene · 1 AP · STR 17+':'Kanıbozuk öldürdüm · 3 tura yenile')}</small></button>)}
+        </section>}
       </aside>
     </div>
     {dialog==='history' && isDm && uid && <BattleHistory store={store} id={id} uid={uid} close={()=>setDialog(undefined)}/>}
@@ -344,7 +407,7 @@ function EncounterView({ store,id,uid,name,back,start }: {
       {!event.groups&&isDm?<DefineEvent entry={event} save={async groups=>{
         await store.define(id,uid,event,groups);
         setEvent({...event,groups,revision:event.revision+1});
-      }}/> : <ResolvePanel entry={event} rows={ordered} dm={isDm} cancel={()=>setEvent(undefined)}
+      }}/> : <ResolvePanel reaction={protector.character?combatSnapshot(protector.character).ap.reaction.current:undefined} entry={event} rows={ordered} dm={isDm} cancel={()=>setEvent(undefined)}
         submit={async(action,choices)=>{const result=await store.resolve(id,uid,event,action,choices);setNotice(result);}}/>}
     </BattleDialog>}
     {setup && isDm && <BattleStartDialog {...setup.plan} cancel={()=>setSetup(undefined)}
@@ -363,7 +426,7 @@ function EncounterView({ store,id,uid,name,back,start }: {
       <footer><button onClick={() => setDialog(undefined)}>Cancel</button><button onClick={deleteBattle}>Confirm deletion</button></footer>
     </BattleDialog>}
     {dialog==='attribute' && sheet.character && <BattleDialog title={'Attribute roll · '+sheet.character.name} close={() => setDialog(undefined)}>
-      <AttributeRollForm log={post} key={sheet.character.id} character={sheet.character} close={() => setDialog(undefined)}/>
+      <AttributeRollForm consume={canManage?async ids=>updateSelected({statuses:sheet.character?.statuses?.filter(s=>!ids.includes(s.id))}):undefined} log={post} key={sheet.character.id} character={sheet.character} close={() => setDialog(undefined)}/>
     </BattleDialog>}
     {dialog==='add' && uid && <AddCombatant key={String(isDm)} store={store} id={id} isDm={isDm} uid={uid} start={start} close={() => setDialog(undefined)}
       add={async (character,count) => {

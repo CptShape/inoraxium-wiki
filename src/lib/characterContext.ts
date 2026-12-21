@@ -1,3 +1,4 @@
+import {suppressed,has,oxygenContext} from './combatRules';
 import {applyArmorSuppression} from './battleStart';
 import { immune } from './resistance';
 import {
@@ -259,7 +260,7 @@ export const buildCharacterFormulaContext = (character: CharacterData | null | u
     const effectBuckets: Record<string, number[]> = {};
 
     charStatuses.forEach(status => {
-      if ((status.active ?? true) === false) return;
+      if (suppressed(status,charStatuses,character.tags,charInventory)) return;
       const statusLocalContext = buildLocalVariableContext(status.localVariables, sourceContext);
       (status.effects || []).forEach(effect => {
         if (effect.effectType && effect.effectType !== 'attribute') return;
@@ -300,7 +301,7 @@ export const buildCharacterFormulaContext = (character: CharacterData | null | u
     const effectBuckets: Record<string, number[]> = {};
 
     charInventory.forEach(item => {
-      if (!item.equipped) return;
+      if (!item.equipped||item.magical&&has(charStatuses,'Anti Magic')) return;
       const itemLocalContext = buildLocalVariableContext(item.localVariables, sourceContext);
 
       (item.effects || []).forEach(effect => {
@@ -512,6 +513,7 @@ export const buildCharacterFormulaContext = (character: CharacterData | null | u
       ));
     }
 
+    oxygenContext(allValuesWithEffects,bars||[]);
     applyArmorSuppression(allValuesWithEffects,bars||[],charStatuses);
     const nextKeys = new Set([...Object.keys(context), ...Object.keys(allValuesWithEffects)]);
     let hasChanged = false;

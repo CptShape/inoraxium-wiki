@@ -1,3 +1,6 @@
+import {ResourceTrack} from './CombatTags';
+import {thresholds} from '../lib/combatRules';
+import {weaponChoices} from '../lib/actionBlueprint';
 import { ComboWorkspace, type ComboDialog, type SetCombos } from './ComboWorkspace';
 import { actionKey, actionTitle, fold, sourceLabels, sources, stepTitle, type ActionCombo, type ActionRef, type ActionRow } from '../lib/actionCombos';
 import React, { useState } from 'react';
@@ -245,6 +248,7 @@ export function ActionButtons({ reroll, instrument, values, modifier, inCombat, 
   edit: (ref: ActionRef) => void; cast: (ref: ActionRef, count: number,index:number,units:number,ingredients:number[]) => void;
   report?: CastReport | null; resend: () => void; busy: boolean;
 }) {
+  base=weaponChoices(base,choices);
   const pool='magazine' in entry?entry.magazine:undefined;
   const [selected,pick]=useState<number>();
   const [ingredients,choose]=useState<number[]>([]);
@@ -261,6 +265,8 @@ export function ActionButtons({ reroll, instrument, values, modifier, inCombat, 
   const mixture=base.mixture;
   const reason=blocked||(mixture&&ingredients.length!==mixture.count?mixture.count+' farklı etki seç.':'');
   return <div className="action-controls">
+    {choices.filter(b=>thresholds[b.id]&&([...(action.automation?.costs||[]),...(action.automation?.gains||[])].some(r=>r.targetId===b.id)||base.mechanic==='gas'&&b.id==='bar_oxygen'||base.mechanic==='blood'&&b.id==='bar_blood')).map(b=><ResourceTrack key={b.id} bar={b}/>)}
+    {base.note&&<span>{action.chained?'Kombo hazır · ':''}{base.noteTurns?.length?base.noteTurns.join(' / ')+' tur kaldı':'Önce Tritone kullan'}</span>}
     {pool&&base.magazine&&<small>Lumen · {Object.values(pool.loaded).reduce((n,x)=>n+x,0)} / {pool.capacity}
       {base.options?.filter(o=>o.doseId&&pool.loaded[o.doseId]).map(o=>' · '+o.label+' ×'+pool.loaded[o.doseId!])}</small>}
     {mixture&&<fieldset className="my-2 space-y-1"><legend>Karışım · {ingredients.length}/{mixture.count}</legend>
@@ -271,7 +277,8 @@ export function ActionButtons({ reroll, instrument, values, modifier, inCombat, 
     {!!base.options?.length&&<label className="cast-choice">Seçenek
       <select value={index} onChange={e=>pick(Number(e.target.value))}>{base.options.map((o,i)=>{
         const item=o.costs?.find(r=>r.kind==='item');
-        return <option key={i} value={i}>{o.label}{pool&&o.doseId?' · '+(pool.loaded[o.doseId]??0)+' doz':''}{item?' · Stok '+(resolve(item,choices)?.base??'—'):''}</option>;
+        const preview=base.mechanic==='stab'?actionPreview(entry,prepareAction(base,choices,i),values,modifier,false).join(' · '):'';
+        return <option key={i} value={i}>{o.label}{preview&&' · '+preview}{pool&&o.doseId?' · '+(pool.loaded[o.doseId]??0)+' doz':''}{item?' · Stok '+(resolve(item,choices)?.base??'—'):''}</option>;
       })}</select>
       <small>{base.options[index]?.description}</small></label>}
     {base.spend&&<label className="cast-choice">{base.spend.label}<input type="number" min={base.spend.min} max={base.magazine==='load'?pool?.capacity:undefined} value={amount} onChange={e=>change(e.target.value)}/></label>}

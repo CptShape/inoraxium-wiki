@@ -1,3 +1,6 @@
+import {CombatTags} from './CombatTags';
+import {expireNotes,has,suppressed,oxygenContext,mentalMode,tagsOf,bestStat,warning} from '../lib/combatRules';
+import {formulaRange} from '../lib/actionPreview';
 import {applyArmorSuppression} from '../lib/battleStart';
 import {DeathRuleEditor} from './EventEditor';
 import { copyCombos, copyPins, type ActionCombo } from '../lib/actionCombos';
@@ -209,7 +212,7 @@ interface CharacterEntryExportPayload {
 
 type AttributeCalculationType = NonNullable<CustomAttribute['calculationType']>;
 type CharacterSheetTab = 'bio' | 'attributes' | 'macros' | 'scripts' | 'inventory' | 'spells' | 'statuses';
-type BioSheetSubTab = 'play' | 'main' | 'overview' | 'gallery' | 'sprites' | 'model3d';
+type BioSheetSubTab = 'tags' | 'play' | 'main' | 'overview' | 'gallery' | 'sprites' | 'model3d';
 type AttributeSheetSubTab = 'bars' | 'main' | 'secondary' | 'skills' | 'other' | 'resistances' | 'unassigned';
 type MacroSheetSubTab = 'main' | 'rolls' | string;
 type ScriptSheetSubTab = 'main' | string;
@@ -1045,7 +1048,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
       const refresh = (initiative || inCombat) && group.some(r => r.natural20);
       const items = initiative ? expireFollowUps(charInventory) : charInventory;
       const inventory = refresh ? replenishNatural20(items) : items;
-      const statuses = refresh ? replenishNatural20(charStatuses) : charStatuses;
+      const statuses = (refresh ? replenishNatural20(charStatuses) : charStatuses).filter(s=>!spentRolls.current.has(s.id));
       setCharStatuses(statuses);
       setCharInventory(inventory);
       setLastRoll(rollable ? { snapshot:JSON.stringify([inventory,statuses]), repeat:()=>finish(true) } : undefined);
@@ -1554,7 +1557,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
       const effectBuckets: Record<string, number[]> = {};
 
       (charStatuses || []).forEach(status => {
-        if ((status.active ?? true) === false) return;
+        if (suppressed(status,charStatuses,charTags,charInventory)) return;
         const statusLocalContext = getLocalVariableContext(status.localVariables, sourceContext);
         (status.effects || []).forEach(effect => {
           if (effect.effectType && effect.effectType !== 'attribute') return;
@@ -1595,7 +1598,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
       const effectBuckets: Record<string, number[]> = {};
 
       (charInventory || []).forEach(item => {
-        if (!item.equipped) return;
+        if (!item.equipped||item.magical&&has(charStatuses,'Anti Magic')) return;
         const itemLocalContext = getLocalVariableContext(item.localVariables, sourceContext);
 
         (item.effects || []).forEach(effect => {
@@ -1809,6 +1812,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
         ));
       }
 
+      oxygenContext(allValuesWithEffects,bars);
       applyArmorSuppression(allValuesWithEffects,bars||[],charStatuses);
       const nextKeys = new Set([...Object.keys(context), ...Object.keys(allValuesWithEffects)]);
       let hasChanged = false;
@@ -1832,10 +1836,44 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
 
   const rollModifier = charStatuses.reduce((sum, status) =>
     sum + (status.active !== false && Number.isFinite(status.rollModifier) ? status.rollModifier! : 0), 0);
+  const spentRolls=useRef(new Set<string>());
+  useEffect(()=>{spentRolls.current.clear()},[charStatuses]);
   const executeCharacterMacro = (
     macro: CharacterDiceMacro, context: Record<string, number>, ids: Set<string>, local?: Record<string, number>,
   ) => {
-    const run = () => evaluateCharacterMacro(macro, context, ids, local, rollModifier);
+    const stat=macro.formula.match(/@(str|dex|con|wis|int|cha)_mod/i)?.[1]?.toLowerCase()||'';
+    const dice=/\b\d*d\d+(?:k[hl]\d+)?\b/i;
+    const die=/\b(?:1?d20|2d20k[hl]1)\b/i;
+    const active=charStatuses.filter(s=>s.active!==false&&!spentRolls.current.has(s.id));
+    const exchange=active.find(s=>tagsOf(s).includes('Stat Exchange'));
+    const armed=active.filter(s=>s.armedBonus||s.armedMode);
+    const prepare=(formula:string,key:string)=>{
+      const initial=/2d20kh1/i.test(formula)?'adv':/2d20kl1/i.test(formula)?'disadv':'normal';
+      const attack=/^(attack|saldırı|saldiri)\b/i.test(macro.name);
+      const curse=attack&&has(active,'Next Attack');
+      const rule=mentalMode(active,key,bars,curse?initial==='adv'?'normal':'disadv':initial);
+      formula=formula.replace(die,()=>{
+        const roll=rule.mode==='adv'?'2d20kh1':rule.mode==='disadv'?'2d20kl1':'1d20';
+        return rule.sides?'('+roll+(rule.sides>0?'+':'-')+'1d4)':roll;
+      });
+      const modifier=rollModifier+(dice.test(formula)?rule.bonus:0);
+      return {formula,modifier,range:formulaRange(formula,context,local||{},modifier)?.join('–')||formula};
+    };
+    let proposed=prepare(macro.formula,stat);
+    const spent=dice.test(macro.formula)?armed.map(s=>s.id):[];
+    if(die.test(macro.formula)&&/^(attack|saldırı|saldiri)\b/i.test(macro.name))spent.push(...active.filter(s=>tagsOf(s).includes('Next Attack')).map(s=>s.id));
+    if(!testing&&dice.test(macro.formula)&&exchange){
+      const best=bestStat(context);
+      const alt=prepare(stat?macro.formula.replace(/@(str|dex|con|wis|int|cha)_mod/i,'@'+best+'_mod'):'('+macro.formula+') + @'+best+'_mod',best);
+      if(window.confirm('Stat Exchange · '+(stat.toUpperCase()||'Normal')+' '+proposed.range+' → '+best.toUpperCase()+' '+alt.range+'\nTek hakkı kullan? İptal normal zarı atar.')){
+        proposed=alt;spent.push(exchange.id);
+      }
+    }
+    if(!testing&&spent.length){
+      spent.forEach(id=>spentRolls.current.add(id));
+      setCharStatuses(old=>old.filter(s=>!spent.includes(s.id)));
+    }
+    const run = () => evaluateCharacterMacro({...macro,formula:proposed.formula}, context, ids, local, proposed.modifier);
     const result = run();
     if (result.steps.some(step => step.label.startsWith('🎲 '))) replayRoll.set(result, run);
     return result;
@@ -2544,11 +2582,13 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
       minute: 0.2,
     });
     applyActionReplenish(['round']);
+    setCharSpells(prev=>expireNotes(prev));
     resetResourceBars('turn-end');
     setScriptTriggerEvent(createScriptTriggerEvent('round-end'));
   };
 
   const exitCombat = () => {
+    setCharSpells(prev=>expireNotes(prev,true));
     setBars(current => endBattleBars(current, battle));
     setBattle(undefined);
     setLastRoll(undefined);
@@ -3639,7 +3679,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
   const cloneActionForImport = (action: Partial<CharacterAction> = {}): CharacterAction => {
     const effects = Array.isArray(action.effects) ? action.effects.map(cloneEffectForImport) : [];
     return {
-      mixture:action.mixture,arcaneCatcher:action.arcaneCatcher,requireCheck:action.requireCheck,magazine:action.magazine,options:action.options?structuredClone(action.options):undefined,spend:action.spend,
+      mechanic:action.mechanic,grantNotes:action.grantNotes,note:action.note,noteTurns:action.noteTurns,mixture:action.mixture,arcaneCatcher:action.arcaneCatcher,requireCheck:action.requireCheck,magazine:action.magazine,options:action.options?structuredClone(action.options):undefined,spend:action.spend,
       manualOutcome:action.manualOutcome,requiresEquipped:action.requiresEquipped,combatOnly:action.combatOnly,
       ...(action.instrumentAction ? { instrumentAction: action.instrumentAction } : {}),
       ...(action.requiresSpellSchool ? { requiresSpellSchool: action.requiresSpellSchool } : {}),
@@ -3925,6 +3965,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
   ): CharacterStatus => ({
     id: `st_${crypto.randomUUID()}`,
     ...(entry.deathSave ? {deathSave:structuredClone(entry.deathSave)} : {}),
+    tags:entry.tags,disabledBy:entry.disabledBy,pending:entry.pending,chargeBonus:entry.chargeBonus,
     ...(typeof entry.rollModifier === 'number' && Number.isFinite(entry.rollModifier) ? { rollModifier: entry.rollModifier } : {}),
     ...(typeof entry.rollModifierKey === 'string' ? { rollModifierKey: entry.rollModifierKey } : {}),
     name: typeof entry.name === 'string' ? entry.name : 'Imported Status',
@@ -7457,11 +7498,12 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
       const immunities = new Set<string>();
       const finalContext = getCharacterContext(immunities);
       const sheet: Sheet = {
+        tags:charTags,
         inCombat, bars, values: finalContext, attributes: [...mainAttrs,...secondaryAttrs,...skills,...otherAttrs,...resistances.map(r=>({...r,favorite:false}))],
         spells: charSpells, inventory: charInventory, generalItems: charGeneralItems, statuses: charStatuses,
       };
       const choices = targets(sheet);
-      const instrument = instrumentEffects(sheet.inventory);
+      const instrument = instrumentEffects(sheet.inventory.filter(i=>!i.magical||!has(charStatuses,'Anti Magic')));
       const prompts = battlePrompts(sheet.inventory);
       const editingAction = studio && studio !== 'import'
         ? sheet[studio.source].find(entry => entry.id === studio.entryId)?.actions?.find(a => a.id === studio.actionId)
@@ -7506,6 +7548,8 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
         setCastBusy(true);
         try {
           const paid = executeAction(testing ? structuredClone(sheet) : sheet, source, entryId, actionId, count,option,units,ingredients);
+          const warnings=warning(sheet.bars,paid.bars);
+          if(!testing&&warnings.length&&!window.confirm(warnings.join('\n')+'\nDevam edilsin mi?'))return;
           const entry = sheet[source].find(e => e.id === entryId)!;
           const used = paid.resolvedAction;
           const resolution = used.rollResolution;
@@ -7628,9 +7672,10 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
             const natural20 = inCombat && rolls.some(result => result.natural20);
             const inventoryAfterRoll = natural20 ? replenishNatural20(next.inventory) : next.inventory;
             if (!testing) setCharInventory(inventoryAfterRoll);
-            const statusesAfterRoll = natural20 ? replenishNatural20(next.statuses) : next.statuses;
-            if (statusesAfterRoll !== next.statuses || inventoryAfterRoll !== next.inventory) details.push('Natural 20 · eligible uses restored');
-            if (!testing) setCharStatuses(statusesAfterRoll);
+            const remaining=next.statuses.filter(s=>!spentRolls.current.has(s.id));
+            const statusesAfterRoll = natural20 ? replenishNatural20(remaining) : remaining;
+            if (statusesAfterRoll !== remaining || inventoryAfterRoll !== next.inventory) details.push('Natural 20 · eligible uses restored');
+            if (!testing) setCharStatuses(statusesAfterRoll.filter(s=>!spentRolls.current.has(s.id)));
             if (!testing && rolls.length) {
               setRollResults(prev => [...rolls, ...prev.slice(again ? rolls.length : 0)]);
             }
@@ -7667,6 +7712,10 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
             } : undefined);
             dismissRollPopup();
             setCastReport(report);
+            if(!again&&source==='spells'&&used.isSpellCast!==false&&has(sheet.statuses,'Anti Magic')){
+              onBattleResult?.({title:'Vos Can Magicae · '+entry.name,text:'Alanda büyü denemesi · Alan sahibinin INT MOD değeriyle hasar',
+                groups:[{label:'Büyü yapan',limit:1,effects:[{kind:'damage',mechanic:'fieldHit',type:'Magic',amount:0}]}]});
+            }
             onBattleResult?.(castMessage(entry,used,eventRolls,count,summary+"\n"+instructions,again,!!next.resonating));
             const followUps = next.inventory.flatMap(item => (item.actions || [])
               .filter(a => a.followUpReady && a.automation).map(a => actionTitle(item, a)));
@@ -9506,12 +9555,12 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
             <select aria-label="Sheet section" className="sheet-section-picker" value={activeSheetTab === 'bio' ? activeBioSubTab : activeSheetTab}
               onChange={e => {
                 const value = e.target.value;
-                if (['play','main','overview','gallery','model3d','sprites'].includes(value)) {
+                if (['play','tags','main','overview','gallery','model3d','sprites'].includes(value)) {
                   setActiveSheetTab('bio');
                   setActiveBioSubTab(value as BioSheetSubTab);
                 } else setActiveSheetTab(value as CharacterSheetTab);
               }}>
-              <option value="play">Play</option><option value="attributes">Attributes</option>
+              <option value="play">Play</option><option value="tags">Tags</option><option value="attributes">Attributes</option>
               <option value="spells">Spells</option><option value="inventory">Inventory</option>
               <option value="statuses">Statuses</option><option value="macros">Macros</option><option value="scripts">Scripts</option>
               <option value="main">Main</option><option value="overview">Character Overview</option>
@@ -9613,6 +9662,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
             <div className="flex gap-2 overflow-x-auto overflow-y-visible py-0.5">
               {[
                 { key: 'play', label: 'Play' },
+                { key: 'tags', label: 'Tags' },
                 { key: 'main', label: 'Main' },
                 { key: 'overview', label: 'Character Overview' },
                 { key: 'gallery', label: 'Gallery' },
@@ -9937,6 +9987,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
         )}
 
         <div className="space-y-8">
+          {activeSheetTab==='bio'&&activeBioSubTab==='tags'&&<CombatTags tags={charTags} change={setCharTags} inventory={charInventory} gear={setCharInventory} statuses={charStatuses} update={setCharStatuses} editable={isCharacterOwner}/>}
           {activeSheetTab === 'bio' && activeBioSubTab === 'play' && (
             <>
             <PlayUtilities key={selectedCharacter.id} character={selectedCharacter} sheet={sheet} choices={choices}
