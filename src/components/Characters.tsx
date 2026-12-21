@@ -1,3 +1,4 @@
+import { copyCombos, type ActionCombo } from '../lib/actionCombos';
 import { useLiveSheet } from '../lib/useLiveSheet';
 import type { SheetEdit } from '../lib/sheetEdit';
 import { immune, resistanceLabel, afterResistance } from '../lib/resistance';
@@ -938,6 +939,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
   const [expandedInventoryDescriptions, setExpandedInventoryDescriptions] = useState<string[]>([]);
   const [expandedInventoryActionDescriptions, setExpandedInventoryActionDescriptions] = useState<string[]>([]);
   const [collapsedSheetQuickRoll, setCollapsedSheetQuickRoll] = useState(false);
+  const [combos,setCombos] = useState<ActionCombo[]>([]);
   const [charSpells, setCharSpells] = useState<CharacterSpell[]>([]);
   const [spellFolders, setSpellFolders] = useState<CharacterEntryFolder[]>([]);
   const [activeSpellCategoryId, setActiveSpellCategoryId] = useState<string | null>(null);
@@ -1193,6 +1195,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
     if (!fields || fields.has('battleResources')) setBattle(selectedCharacter.battleResources);
     if (!fields || fields.has('rerolls')) setBank(selectedCharacter.rerolls ?? 0);
     if (!fields || fields.has('inCombat')) setInCombat(selectedCharacter.inCombat ?? !!embeddedSheet);
+    if (!fields || fields.has('combos')) setCombos(selectedCharacter.combos ?? []);
     if (!fields || fields.has('spells')) setCharSpells(selectedCharacter.spells || []);
     if (!fields || fields.has('spellFolders')) setSpellFolders(selectedCharacter.spellFolders || []);
     if (!fields) setActiveSpellCategoryId(null);
@@ -6648,6 +6651,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
       modifierFormula: template.modifierFormula || modFormula,
       createdAt: Date.now(),
     };
+    if (template.combos?.length) newChar.combos = copyCombos(template,newChar);
     // Item IDs change on character duplication. Rebind costs and requirements together.
     const itemIds = new Map<string,string>();
     for (const group of ['inventory','generalItems'] as const) {
@@ -6739,7 +6743,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
       inventoryFolders,
       collapsedInventoryFolderIds: collapsedInventoryFolders,
       collapsedSheetQuickRoll,
-      inCombat, battleResources:battle, rerolls:bank,
+      inCombat, battleResources:battle, rerolls:bank, combos,
       spells: charSpells,
       spellFolders,
       collapsedSpellFolderIds: collapsedSpellFolders,
@@ -7460,7 +7464,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
           ...current, discord: error ? 'Discord: ' + error : 'Sent to Discord',
         } : current);
       };
-      const cast = async (ref: ActionRef, count: number) => {
+      const cast = async (ref: ActionRef, count: number, stepId?:string) => {
         const { source, entryId, actionId } = ref;
         if (!isCharacterOwner || pendingCast.current) return;
         pendingCast.current = true;
@@ -7610,7 +7614,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
             }
             const report: CastReport = {
               summary: again ? 'Reroll · ' + summary : summary,
-              id: crypto.randomUUID(), key: actionKey(ref), title: actionTitle(entry, used), instructions, details, discord: '',
+              id: crypto.randomUUID(), stepId, key: actionKey(ref), title: actionTitle(entry, used), instructions, details, discord: '',
             };
             setLastRoll(rolls.some(r=>replayRoll.has(r)) ? {
               reportId: report.id, snapshot: JSON.stringify([inventoryAfterRoll,statusesAfterRoll]), repeat: () => finishCast(true),
@@ -7628,10 +7632,10 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
         } catch (error) { setActionNotice(error instanceof Error ? error.message : 'Action failed.'); }
         finally { pendingCast.current = false; setCastBusy(false); }
       };
-      const actionButtons = (entry: Entry, action: CharacterAction, source: Source) => (
+      const actionButtons = (entry: Entry, action: CharacterAction, source: Source, stepId?:string) => (
         <ActionButtons instrument={instrument} values={finalContext} modifier={rollModifier} inCombat={inCombat} entry={entry} action={action} source={source} choices={choices} editable={isCharacterOwner}
           reroll={lastRoll?.reportId === castReport?.id && castReport ? rerollButton : null}
-          edit={setStudio} cast={(ref, count) => void cast(ref, count)} report={castReport} busy={castBusy}
+          edit={setStudio} cast={(ref, count) => void cast(ref, count, stepId)} report={!stepId || castReport?.stepId===stepId ? castReport : null} busy={castBusy}
           resend={() => { if (castReport) void publishCast(castReport); }}/>
       );
       const inventoryRootCategories = inventoryFolders.filter(folder => (folder.parentId ?? null) === null);
@@ -9887,7 +9891,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
 
         <div className="space-y-8">
           {activeSheetTab === 'bio' && activeBioSubTab === 'play' && (
-            <PlayDesk resistanceList={<ResistanceList rows={resistances.map(({id,name})=>({
+            <PlayDesk combos={combos} changeCombos={isCharacterOwner ? setCombos : undefined} resistanceList={<ResistanceList rows={resistances.map(({id,name})=>({
               id,name,value:finalContext[id] ?? 0,immunity:immunities.has(id)
             }))}/>} reportKey={castReport?.key} key={selectedCharacter.id + lastImport} latest={lastImport} sheet={sheet} choices={choices} renderAction={actionButtons}
               openImport={isCharacterOwner ? () => setStudio('import') : undefined}

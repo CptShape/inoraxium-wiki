@@ -329,6 +329,7 @@ export const CHARACTER_CATEGORIES = { player: 'Player Characters', npc: 'NPC', m
 export type CharacterCategory = keyof typeof CHARACTER_CATEGORIES;
 
 export interface CharacterData {
+  combos?: import('../lib/actionCombos').ActionCombo[];
   inCombat?: boolean;
   battleResources?: import('../lib/battleStart').BattleResources;
   rerolls?: number;

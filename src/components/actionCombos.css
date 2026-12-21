@@ -1,0 +1,69 @@
+.play-desk button.combo-add {
+  font-size:12px; color:#eaca90; padding:5px 9px; background:transparent; border-color:#59472e;
+}
+.combo-list,.combo-notice { grid-column:1/-1; min-width:0; }
+.combo-list .combo-hint { margin:4px 0 15px; }
+.combo-bar,.combo-step,.combo-tools,.combo-edit,.combo-dialog form,.combo-dialog footer,.combo-notice {
+  display:flex; align-items:center; gap:8px; flex-wrap:wrap;
+}
+.combo-notice {
+  position:fixed; z-index:100; bottom:18px; left:50%; transform:translateX(-50%); justify-content:space-between;
+  width:max-content; max-width:92vw; border:1px solid #537765; color:#c5f2db; background:#21352d;
+  border-radius:10px; padding:10px 14px; box-shadow:0 8px 26px #0006; overflow-wrap:anywhere;
+}
+.combo-card {
+  background:#1d1b19; border:1px solid var(--edge); border-radius:12px;
+  margin-bottom:12px; padding:14px 16px; overflow-wrap:anywhere;
+}
+.combo-card:has(.combo-toggle[aria-expanded=true]) { border-color:#755a34; }
+.combo-bar { justify-content:space-between; }
+.combo-card .combo-toggle {
+  flex:1 1 190px; text-align:left; justify-content:flex-start; background:transparent; padding:4px 0; border:0;
+}
+.combo-toggle span,.combo-dialog h2 { color:#ffe3b1; font:700 21px/1.3 var(--heading); overflow-wrap:anywhere; }
+.combo-toggle svg,.combo-options svg { color:var(--gold); flex-shrink:0; }
+.combo-toggle[aria-expanded=true] svg { transform:rotate(90deg); }
+.combo-toggle small,.combo-options b { white-space:nowrap; color:#e8cb9b; background:#392f21; border-radius:20px; padding:4px 9px; font-size:12px; }
+.combo-card .combo-preview {
+  margin:6px 0 0 26px; line-height:1.65; display:-webkit-box;
+  -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden;
+}
+.combo-card .combo-tools button,.combo-edit button,.combo-dialog .combo-tools button { padding:6px 9px; }
+.combo-edit { border-top:1px solid var(--edge); margin-top:12px; padding-top:12px; color:var(--dim); font-size:13px; }
+.combo-edit span { flex:1 1 140px; }
+.combo-card ol { list-style:none; margin:0; padding:0; }
+.combo-card>ol>li { padding:13px 2px 2px; margin-top:13px; border-top:1px solid var(--edge); }
+.combo-step { margin-bottom:6px; }
+.combo-step>div:first-of-type { flex:1 1 155px; min-width:0; }
+.combo-step>b {
+  display:grid; place-items:center; flex-shrink:0; width:30px; height:30px; border-radius:50%;
+  font-size:14px; background:#372e21; color:#ffda94; border:1px solid #69512d;
+}
+.combo-step small,.combo-options small { font-size:12px; color:var(--gold); display:block; }
+.combo-step h4 { font-size:17px; font-weight:650; }
+.combo-step .combo-tools { margin-left:auto; gap:5px; }
+.combo-step .combo-tools button { min-height:34px; }
+.combo-grip { cursor:grab; color:#c3ab84; padding:7px 0; }
+.combo-card>ol>li.combo-over { outline:1px dashed var(--gold); background:#342b1d; }
+.combo-list .combo-danger,.combo-dialog .combo-danger { color:#ffb0a2; }
+.studio-dialog.combo-dialog { width:min(550px,94vw); padding:20px; gap:14px; overflow:auto; }
+.combo-dialog .combo-bar button { padding:7px; }
+.combo-dialog form input { flex:1 1 170px; }
+.combo-dialog form button,.combo-dialog footer { justify-content:flex-end; }
+.combo-dialog .combo-options { min-height:82px; max-height:44dvh; overflow:auto; overscroll-behavior:contain; }
+.combo-options button { width:100%; text-align:left; padding:11px 13px; margin-bottom:5px; }
+.combo-options button span { flex:1; overflow-wrap:anywhere; }
+.combo-dialog .combo-options button:hover { background:#30281d; }
+.combo-dialog .combo-tools { gap:5px; }
+.combo-dialog .combo-tools button[aria-pressed=true] { border-color:#b79860; color:#ffe2a4; }
+.combo-dialog .combo-path { font-size:13px; line-height:1.6; color:#c5e9dd; background:#1f332d; border-radius:8px; padding:10px 12px; overflow-wrap:anywhere; }
+.combo-dialog .combo-path b { color:#f0fff7; }
+.combo-dialog .desk-search input { width:100%; }
+@container (max-width:470px) {
+  .play-desk .combo-search { grid-column:span 2; }
+  .combo-card { padding:11px; }
+  .combo-bar .combo-tools { margin-left:auto; }
+  .studio-dialog.combo-dialog { padding:14px; gap:10px; }
+  .combo-dialog .combo-tools button { font-size:12px; padding:6px; }
+  .combo-dialog .combo-path { max-height:16dvh; overflow:auto; }
+}

@@ -1,7 +1,9 @@
+import { ComboWorkspace, type ComboDialog, type SetCombos } from './ComboWorkspace';
+import { actionKey, actionTitle, fold, sourceLabels, sources, stepTitle, type ActionCombo, type ActionRef, type ActionRow } from '../lib/actionCombos';
 import React, { useState } from 'react';
 import {
   ArrowRight, BookOpen, ChevronRight, CircleCheck, Dices, FlaskConical, HeartPulse, LayoutGrid,
-  List, LockKeyhole, Pencil, Plus, RefreshCw, Search, Sparkles, Star, Swords, Trash2, Users, WandSparkles, X,
+  List, ListPlus, ListOrdered, LockKeyhole, Pencil, Plus, RefreshCw, Search, Sparkles, Star, Swords, Trash2, Users, WandSparkles, X,
 } from 'lucide-react';
 import { CHARACTER_CATEGORIES, type CharacterAction, type CharacterCategory, type CharacterData } from '../types/character';
 import { ALL_FOLDERS, dragCharacter, folderLabel, RosterFolders, type FolderScope } from './RosterFolders';
@@ -10,7 +12,7 @@ import { actionPreview } from '../lib/actionPreview';
 import { canResonate, type instrumentEffects, apType, reactionBar, castPlan, isAutomation, previewAction, resolve, type Entry, type Sheet, type Source, type Target } from '../lib/actionBlueprint';
 import './characterDesk.css';
 
-const fold = (s: string) => s.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/ı/g, 'i').trim();
+export { actionTitle, actionKey, type ActionRef };
 
 export function Portrait({ url, name }: { url: string; name: string }) {
   const [failed, setFailed] = useState('');
@@ -155,15 +157,7 @@ export function Roster({ characters, favorites, selected, choose, open, portrait
   </div>;
 }
 
-export type ActionRef = { source: Source; entryId: string; actionId: string };
-const sources: Source[] = ['spells', 'inventory', 'generalItems', 'statuses'];
-const sourceLabels = { spells: 'Spell', inventory: 'Equipment', generalItems: 'Item', statuses: 'Status' };
 const actionKinds = ['Attack', 'Heal', 'Defense', 'Control', 'Utility'] as const;
-
-export function actionTitle(entry: Entry, action: CharacterAction) {
-  const name = action.name?.trim();
-  return !name || /^(cast|use)$/i.test(name) || fold(entry.name) === fold(name) ? entry.name : entry.name + ' · ' + name;
-}
 
 function actionKind(entry: Entry, action: CharacterAction) {
   if (action.category) return action.category;
@@ -175,6 +169,7 @@ function actionKind(entry: Entry, action: CharacterAction) {
   return 'Utility';
 }
 export interface CastReport {
+  stepId?: string;
   id: string;
   key: string;
   title: string;
@@ -183,8 +178,6 @@ export interface CastReport {
   details: string[];
   discord: string;
 }
-
-export const actionKey = ({ source, entryId, actionId }: ActionRef) => JSON.stringify([source, entryId, actionId]);
 
 function TargetDialog({ effects, entry, action, choices, inCombat, cancel, confirm }: {
   effects: string[]; entry: Entry; action: CharacterAction; choices: Target[]; inCombat: boolean;
@@ -293,11 +286,12 @@ export function ActionButtons({ reroll, instrument, values, modifier, inCombat, 
   </div>;
 }
 
-export function PlayDesk({ resistanceList, reportKey, sheet, choices, renderAction, openImport, openTab, roll, visible, latest }: {
+export function PlayDesk({ combos, changeCombos, resistanceList, reportKey, sheet, choices, renderAction, openImport, openTab, roll, visible, latest }: {
+  combos: ActionCombo[]; changeCombos?: SetCombos;
   resistanceList: React.ReactNode;
   latest: string;
   reportKey?: string;
-  sheet: Sheet; choices: Target[]; renderAction: (entry: Entry, action: CharacterAction, source: Source) => React.ReactNode;
+  sheet: Sheet; choices: Target[]; renderAction: (entry: Entry, action: CharacterAction, source: Source, stepId?:string) => React.ReactNode;
   openImport?: () => void; openTab: (source: Source | 'attributes') => void;
   roll: (entry: Entry, action: CharacterAction, source: Source, macroIndex: number) => void;
   visible: (entry: Entry, source: Source) => boolean;
@@ -305,6 +299,12 @@ export function PlayDesk({ resistanceList, reportKey, sheet, choices, renderActi
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('All');
   const [kind, setKind] = useState('All');
+  const [comboSearch,setComboSearch] = useState('');
+  const [comboDialog,showComboDialog] = useState<ComboDialog>();
+  const isCombo = filter==='Combo';
+  const filters = ['All','Ready',...Object.values(sourceLabels),'Combo'];
+  const manualRolls = ({entry,action,source}:ActionRow) => !action.automation && (action.macros || []).map((macro,i) =>
+    <button key={macro.id} onClick={()=>roll(entry,action,source,i)}><Dices size={15}/>{macro.name || macro.formula}</button>);
   const entries = sources.flatMap(source => sheet[source].filter(e => visible(e, source)).flatMap(entry =>
     (entry.actions || []).map(action => ({ source, entry, action }))));
   if (latest) entries.sort((a,b) => Number(b.entry.id === latest) - Number(a.entry.id === latest));
@@ -338,12 +338,23 @@ export function PlayDesk({ resistanceList, reportKey, sheet, choices, renderActi
       {resistanceList}
     </aside>
     <section>
-      <header><h3><WandSparkles/> Actions</h3>{openImport && <button className="hero-btn" onClick={openImport}><Plus size={16}/> Import JSON</button>}</header>
-      <label className="desk-search"><Search size={16}/><input placeholder="Find a spell, item or action…" aria-label="Search actions" value={search} onChange={e => setSearch(e.target.value)}/></label>
+      <header><h3><WandSparkles/> Actions</h3>{isCombo ? changeCombos &&
+        <button className="hero-btn" onClick={()=>{setComboSearch('');showComboDialog({kind:'create'})}}><Plus size={16}/>Yeni combo</button> : openImport && <button className="hero-btn" onClick={openImport}><Plus size={16}/> Import JSON</button>}</header>
+      <label className={'desk-search'+(isCombo ? ' combo-search' : '')}><Search size={16}/>
+        <input type={isCombo ? 'search' : 'text'} placeholder={isCombo ? 'Combo, büyü veya aksiyon ara…' : 'Find a spell, item or action…'}
+          aria-label={isCombo ? 'Combo ara' : 'Search actions'} value={isCombo ? comboSearch : search}
+          onChange={e => isCombo ? setComboSearch(e.target.value) : setSearch(e.target.value)}/></label>
       <select className="sheet-section-picker" aria-label="Filter actions" value={filter} onChange={e => setFilter(e.target.value)}>
-        {['All','Ready',...Object.values(sourceLabels)].map(label => <option key={label} value={label}>{label === 'All' ? 'All actions' : label}</option>)}
+        {filters.map(label => <option key={label} value={label}>{label === 'All' ? 'All actions' : label}</option>)}
       </select>
-      <div className="desk-tools desk-tabs">{['All','Ready',...Object.values(sourceLabels)].map(label => <button key={label} aria-pressed={filter === label} onClick={() => setFilter(label)}>{label === 'Ready' && <CircleCheck size={14}/>}{label}</button>)}</div>
+      <div className="desk-tools desk-tabs">{filters.map(label => <button key={label} aria-pressed={filter === label} onClick={() => setFilter(label)}>{label==='Combo' && <ListOrdered size={15}/>}{label === 'Ready' && <CircleCheck size={14}/>}{label}</button>)}</div>
+      <ComboWorkspace active={isCombo} combos={combos} rows={entries} query={comboSearch} change={changeCombos}
+        dialog={comboDialog} show={showComboDialog} render={(row,stepId)=><>
+          {row.action.description && <details className="action-background"><summary>Detaylar</summary><p>{row.action.description}</p></details>}
+          {manualRolls(row)}
+          {renderAction(row.entry,row.action,row.source,stepId)}
+        </>}/>
+      {!isCombo && <>
       <label className="action-kind-picker">Action type
         <select aria-label="Action type" value={kind} onChange={e => setKind(e.target.value)}>
           <option value="All">All types</option>
@@ -366,7 +377,11 @@ export function PlayDesk({ resistanceList, reportKey, sheet, choices, renderActi
           {!multi && index === 0 && <small>{sourceLabels[source]} · {action.instrumentAction ? 'Instrument' : actionKind(entry,action)}</small>}
           <h4>{!multi && index === 0 ? actionTitle(entry,action) : action.name}{!action.automation && <small> · Manual</small>}</h4>
         </div>
-          {!action.automation && (action.macros || []).map((macro,i) => <button key={macro.id} onClick={() => roll(entry,action,source,i)}><Dices size={15}/>{macro.name || macro.formula}</button>)}
+          {manualRolls({entry,action,source})}
+          {changeCombos && <button className="combo-add" title="Combo’ya ekle"
+            aria-label={'Combo’ya ekle · '+stepTitle({entry,action,source})}
+            onClick={()=>{setComboSearch('');showComboDialog({kind:'quick',key:actionKey({source,entryId:entry.id,actionId:action.id})})}}>
+            <ListPlus size={16}/>Combo</button>}
         </div>
         {shared ? <details className="action-background"><summary>Etki ayrıntıları</summary>
           <p>{action.description.slice(shared.length).trim()}</p></details>
@@ -380,6 +395,7 @@ export function PlayDesk({ resistanceList, reportKey, sheet, choices, renderActi
         {entries.length ? <button onClick={() => { setFilter('All'); setKind('All'); setSearch(''); }}>Show all actions</button> :
           <button onClick={() => openTab('spells')}>Open spell editor <ArrowRight size={15}/></button>}
       </div>}
+      </>}
     </section>
   </div>;
 }

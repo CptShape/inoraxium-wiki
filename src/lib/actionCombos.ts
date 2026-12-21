@@ -1,0 +1,53 @@
+import type { CharacterAction, CharacterData } from '../types/character';
+import type { Entry, Source } from './actionBlueprint';
+
+export type ActionRef = { source: Source; entryId: string; actionId: string };
+export type ComboStep = ActionRef & { id:string; label:string };
+export type ActionCombo = { id:string; name:string; steps:ComboStep[] };
+export type ActionRow = { source:Source; entry:Entry; action:CharacterAction };
+export const sources: Source[] = ['spells', 'inventory', 'generalItems', 'statuses'];
+export const sourceLabels = { spells: 'Spell', inventory: 'Equipment', generalItems: 'Item', statuses: 'Status' };
+export const fold = (s:string) => s.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/ı/g, 'i').trim();
+export const actionKey = ({ source, entryId, actionId }: ActionRef) => JSON.stringify([source, entryId, actionId]);
+
+export function actionTitle(entry: Entry, action: CharacterAction) {
+  const name = action.name?.trim();
+  return !name || /^(cast|use)$/i.test(name) || fold(entry.name) === fold(name) ? entry.name : entry.name + ' · ' + name;
+}
+
+export function stepTitle({entry,action}:ActionRow) {
+  const title = actionTitle(entry,action);
+  return title === entry.name && (entry.actions?.length ?? 0) > 1 && action.name && action.name !== entry.name
+    ? title + ' · ' + action.name : title;
+}
+
+export function newStep(row: ActionRow):ComboStep {
+  return { id:crypto.randomUUID(), source:row.source, entryId:row.entry.id, actionId:row.action.id, label:stepTitle(row) };
+}
+
+export function moveStep(steps:ComboStep[], from:string, to:string) {
+  const start = steps.findIndex(s=>s.id===from);
+  const end = steps.findIndex(s=>s.id===to);
+  if (start<0 || end<0 || start===end) return steps;
+  const next = steps.slice();
+  next.splice(end,0,...next.splice(start,1));
+  return next;
+}
+
+// Character duplication clones each source and its actions in their original order.
+export function copyCombos(original:CharacterData, copy:CharacterData):ActionCombo[] {
+  const refs = new Map<string,ActionRef>();
+  for (const source of sources) {
+    original[source]?.forEach((entry,i)=>{
+      const target = copy[source]?.[i];
+      entry.actions?.forEach((action,j)=>{
+        const next = target?.actions?.[j];
+        if (target && next) refs.set(actionKey({source,entryId:entry.id,actionId:action.id}),
+          {source,entryId:target.id,actionId:next.id});
+      });
+    });
+  }
+  return (original.combos ?? []).map(combo=>({
+    ...combo,id:crypto.randomUUID(),steps:combo.steps.map(step=>({...step,...refs.get(actionKey(step)),id:crypto.randomUUID()}))
+  }));
+}

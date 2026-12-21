@@ -474,3 +474,75 @@ test('resistance list handles immunity, damage, weakness and preserves ten on re
   await page.getByRole('button',{name:'Load Character Sheet'}).click();
   await expect(list.locator('b')).toHaveText(['IMMUNE','IMMUNE','IMMUNE','%50','−%25']);
 });
+
+test('combos keep spell modes, repetitions and ordering, and cast only the chosen step', async ({page},info)=>{
+  await page.evaluate(()=>{
+    const key='battleTrackerLocalCharacters';
+    const data=JSON.parse(localStorage.getItem(key)!);
+    const action=(name:string,id:string)=>({id,name,description:'Choose your target',cost:'',usageRemaining:'',
+      automation:{conditions:[],costs:[{kind:'bar',name:'AP',targetId:'ap',amount:1}],gains:[],statuses:[]},
+      macros:[{id:'roll',name:'Result',formula:'1d20'}]});
+    data[0].spells=[
+      {id:'song',name:'Magical Melodies',actions:[action('Calming Melody','calm'),action('Happy Melody','happy')]},
+      {id:'heal',name:'Heal',actions:[action('Cast','cast')]},
+    ];
+    localStorage.setItem(key,JSON.stringify(data));
+  });
+  await page.reload();
+  const open=page.getByRole('button',{name:'Load Character Sheet'});
+  await open.click();
+  const tab=page.getByRole('button',{name:'Combo',exact:true});
+  const modal=page.getByRole('dialog');
+  const quick=page.getByRole('button',{name:'Combo’ya ekle · Magical Melodies · Calming Melody'});
+  await quick.click();
+  await modal.getByLabel('Combo adı').fill('Açılış');
+  await modal.getByText('Oluştur ve ekle').click();
+  await quick.click();
+  await modal.getByText('Açılış').click();
+  await tab.click();
+  const card=page.getByRole('article',{name:'Açılış'});
+  await card.getByTitle('Adım ekle').click();
+  await modal.getByLabel('Aksiyon ara').fill('heal');
+  await modal.getByRole('button',{name:/Heal/}).click();
+  await modal.getByLabel('Aksiyon ara').fill('happy');
+  await modal.getByRole('button',{name:/Happy Melody/}).click();
+  await modal.getByText('Bitti').click();
+  const steps=card.getByRole('listitem');
+  await expect(steps).toHaveCount(4);
+  await card.getByText('Düzenle').click();
+  await steps.nth(1).locator('.combo-grip').dragTo(steps.nth(3));
+  await expect(steps.locator('h4')).toHaveText(['Magical Melodies · Calming Melody','Heal','Magical Melodies · Happy Melody','Magical Melodies · Calming Melody']);
+  await steps.first().getByTitle('Adımı çoğalt').click();
+  await expect(steps).toHaveCount(5);
+  await steps.nth(1).getByTitle('Listeden çıkar').click();
+  await card.getByText('Bitti').click();
+  await expect(page.locator('.desk-meter').first()).toContainText('3 / 4');
+  await page.reload();
+  await open.click();
+  await tab.click();
+  await expect(steps).toHaveCount(0);
+  await page.getByLabel('Combo ara').fill('happy melody');
+  await expect(card).toBeVisible();
+  await page.getByLabel('Combo ara').fill('yok');
+  await expect(card).toHaveCount(0);
+  await page.getByLabel('Combo ara').fill('acilis');
+  await card.locator('.combo-toggle').click();
+  await expect(steps).toHaveCount(4);
+  await expect(page.locator('.desk-meter').first()).toContainText('3 / 4');
+  await steps.last().getByText('Cast',{exact:true}).click();
+  await expect(card.locator('.cast-result')).toHaveCount(1);
+  await expect(steps.last().locator('.cast-result')).toBeVisible();
+  await expect(page.locator('.desk-meter').first()).toContainText('2 / 4');
+  await card.screenshot({path:info.outputPath('combo.png')});
+  await page.setViewportSize({width:390,height:844});
+  await card.getByText('Düzenle').click();
+  await steps.first().getByTitle('Aşağı taşı').click();
+  await expect(steps.first().locator('h4')).toHaveText('Heal');
+  await card.screenshot({path:info.outputPath('combo-mobile.png')});
+  expect(await card.evaluate(node=>node.scrollWidth-node.clientWidth)).toBeLessThanOrEqual(1);
+  await card.getByText('Sil',{exact:true}).click();
+  await modal.getByText('Combo’yu sil').click();
+  await expect(card).toHaveCount(0);
+  await page.getByLabel('Filter actions').selectOption('All');
+  await expect(quick).toBeVisible();
+});

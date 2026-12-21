@@ -259,5 +259,14 @@ test('two open sheets preserve independent bar edits and reflect remote changes'
     await rap(a).fill('3');
     await expect(meter).toContainText('3');
     await expect(rap(b)).toHaveValue('3');
+    await a.getByRole('button',{name:'Character',exact:true}).click();
+    for (const tab of [a,viewer]) await tab.getByRole('button',{name:'Combo',exact:true}).click();
+    await a.getByRole('button',{name:'Yeni combo'}).click();
+    await a.getByLabel('Combo adı').fill('Opening');
+    await a.getByRole('button',{name:'Oluştur',exact:true}).click();
+    await a.getByRole('dialog').getByText('Bitti').click();
+    await expect(viewer.getByRole('article',{name:'Opening'})).toBeVisible();
+    await expect(viewer.getByRole('button',{name:'Yeni combo'})).toHaveCount(0);
+    await expect(viewer.getByTitle('Adım ekle')).toHaveCount(0);
   } finally { await a.close(); await b.close(); await viewer.close(); }
 });

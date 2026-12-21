@@ -99,6 +99,13 @@ const ring: StartQuestion[] = [{
 - Sheet’teki değişiklikler otomatik kaydolur. Play ve Battle Tracker aynı düzenleyiciyi kullanır. Bağlı karakter için karakter belgesi, geçici savaş kopyası için yalnız karşılaşmadaki kopya güncellenir. Konuk verileri cihazda kalır. Kaydetme hatasında göstergeyi ve tekrar deneme seçeneğini kontrol et.
 - [useLiveSheet](../../src/lib/useLiveSheet.ts) formun ilk dolumunu yerel düzenlemeden ayırır. [sheetEdit](../../src/lib/sheetEdit.ts) değişen alanları güncel kayıtla birleştirir. Yeni bir alan eklerken `hydrate` ve `draft` eşlemesini birlikte yap. Dizi öğelerine kalıcı kimlik ver. İki kullanıcı aynı alt alanı değiştirirse son yazım geçerli olur. Farklı barlarda eşzamanlı değişikliği ve salt okunur izleyiciyi emülatörde dene.
 
+### Combo listeleri
+
+- Play → Actions → Combo altında **Yeni combo** ile bir liste oluştur. Aksiyon aramasından her tıklamada bir adım eklenir. Normal kartlardaki **Combo** düğmesi de tek bir modu mevcut veya yeni listeye ekler. Düzenle görünümünde adımları tutamaçla sürükle veya oklarla taşı. Arama, liste adını ve içerdiği aksiyonların güncel isimlerini tarar.
+- Combo bir kullanım planıdır. Listeyi açmak, aramak ve sıralamak hiçbir aksiyonu çalıştırmaz. Her adım kendi Cast veya Use düğmesiyle normal maliyet, gereksinim, hedef seçimi, zar ve rapor akışını kullanır. Zinciri otomatik yürütme.
+- `CharacterData.combos` içinde her adımın benzersiz bir `id` değeri ve `source`, `entryId`, `actionId` bağları bulunur. Aynı aksiyona birden çok adım bağlanabilir. Aksiyon tanımını ve kullanım sayacını kopyalama. Sonuç kutusunu ilgili adımın kimliğiyle eşleştir. Silinmiş veya gizlenmiş hedefi çalıştırma. Karakter kopyalanırken bağları [actionCombos.ts](../../src/lib/actionCombos.ts) ile yeni kimliklere taşı.
+- Örnek testte Calming Melody → Heal → Happy Melody → Calming Melody sırasını kaydet. Tek bir melodiyi kullanınca yalnız o adımda sonuç görünmeli ve AP bir kez düşmeli. Combo silinince kaynak büyüler korunmalı.
+
 ## 7. Değişikliği doğrula ve taşı
 
 1. Yerel veride veya izin verilen kopyada çalış. Gerçek webhook’u testte engelle. Belge yedeğini, erişim bilgilerini, ekran görüntülerini ve gerçek oyuncu verilerini repoya ekleme.
@@ -121,7 +128,7 @@ const ring: StartQuestion[] = [{
 Repo kökünde çalıştır.
 
 ```sh
-npx vitest run src/lib/actionBlueprint.test.ts src/lib/actionPreview.test.ts src/lib/battleStart.test.ts src/lib/sheetEdit.test.ts
+npx vitest run src/lib/actionBlueprint.test.ts src/lib/actionPreview.test.ts src/lib/battleStart.test.ts src/lib/sheetEdit.test.ts src/lib/actionCombos.test.ts
 npx playwright test --config playwright.demo-game.config.ts character-desk.spec.ts character-roster.spec.ts
 npm run build
 ```
