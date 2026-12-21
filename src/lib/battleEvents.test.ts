@@ -1,0 +1,102 @@
+import {describe,it,expect} from 'vitest';
+import {combatSnapshot,quickCharacter,nextEncounterTurn,type BattleCombatant} from './battleEncounter';
+import {castMessage,validSelection,applyEffects,reverseEffects,validGroups,type Operation} from './battleEvents';
+import {readBlueprint} from './actionBlueprint';
+import {initialDeath,deathBars,rollDeath,fullDeath} from './deathSave';
+import {editVital} from './battleVitals';
+import type {CharacterAction,CharacterStatus} from '../types/character';
+
+const actor=(armorType=1)=>quickCharacter({name:'Test',ac:19,armor:100,hp:1001,armorType,initiative:0,ap:{reaction:1,movement:1,combat:1}},'x');
+const entry:CharacterStatus={name:'Tritone',id:'t',description:'',effects:[],duration:'3'};
+const action:CharacterAction={name:'Fa',id:'a',description:'',cost:'',usageRemaining:''};
+const note=castMessage(entry,action,[{name:'Attack',value:19},{name:'Damage (Sound)',value:455,bonus:true},
+  {name:'Damage+ (Psychic)',value:1885,bonus:true}],1,'');
+const hit:Operation={kind:'damage',amount:455,attack:19,type:'Sound'};
+const hp=(ops:Operation[],armor=1)=>combatSnapshot(applyEffects(actor(armor),ops).sheet).vitals.hp.current;
+
+describe('chat resolution',()=>{
+  it('prints and uses the same floored damage on both branches',()=>{
+    expect(note.title).toBe('Tritone · Fa');
+    expect(note.text).toBe('Attack 19 · Hasar 682 Ses / Kombo ise 2827 Ses');
+    expect(note.groups![0].combo![0]).toMatchObject({amount:2827,attack:19});
+    expect(hp(note.groups![0].combo!,2)).toBe(-312);
+    expect(validSelection(note.groups!,[{targets:['a','b'],combo:false}])).toBe(false);
+  });
+  it('strict AC, dodge, block, critical and fumble',()=>{
+    expect(hp([hit])).toBe(1001);
+    expect(hp([hit],2)).toBe(874);
+    expect(hp([hit],3)).toBe(874);
+    expect(hp([{...hit,attack:20}])).toBe(646);
+    expect(hp([{...hit,natural:20}])).toBe(191);
+    expect(hp([{...hit,natural:1,attack:21}],2)).toBe(1001);
+  });
+  it('applies resistance after block and handles immunity',()=>{
+    const sheet=actor(2);
+    sheet.resistances=[{name:'Ses',id:'sound',value:'50'}];
+    expect(combatSnapshot(applyEffects(sheet,[hit]).sheet).vitals.hp.current).toBe(988);
+    sheet.resistances[0].value='immune';
+    expect(combatSnapshot(applyEffects(sheet,[hit]).sheet).vitals.armor.current).toBe(100);
+  });
+  it('keeps later edits when undoing damage and a status',()=>{
+    const result=applyEffects(actor(),[{...hit,attack:22},{kind:'status',status:{name:'Weakened',rounds:1,modifiers:{ac:-3}}}]);
+    expect(combatSnapshot(result.sheet).vitals.ac).toBe(16);
+    const after=editVital(result.sheet,{field:'hp',input:'-5'},'');
+    const restore=reverseEffects(after,{...result,row:'a',createdAt:0});
+    expect(restore.statuses).toEqual([]);
+    expect(combatSnapshot(restore).vitals).toMatchObject({hp:{current:996},armor:{current:100},ac:19});
+  });
+  it('resolves typed groups, limits percent healing, and rejects invalid choices',()=>{
+    const groups=[{label:'Friends',effects:[{kind:'healPercent' as const,amount:54}]},{label:'Enemies',effects:[hit]}];
+    const blueprint=readBlueprint(JSON.stringify({version:1,type:'spell',name:'Song',actions:[{name:'Cast',battleEvent:groups}]}));
+    expect(blueprint.actions[0].battleEvent).toEqual(groups);
+    const pick={targets:['x','y'],combo:false};
+    expect(validSelection(groups,[pick,pick])).toBe(false);
+    expect(validSelection(groups,[pick,{targets:['z'],combo:false}])).toBe(true);
+    const target=editVital(actor(),{field:'hp',input:'0'},'');
+    const healed=applyEffects(target,groups[0].effects).sheet;
+    expect(combatSnapshot(healed).vitals.hp.current).toBe(540);
+    expect(combatSnapshot(applyEffects(healed,groups[0].effects).sheet).vitals.hp.current).toBe(1001);
+    expect(validGroups([{label:'x',effects:[{kind:'damage',amount:'@arbitrary'}]}])).toBe(false);
+  });
+  it('restores suppressed armor on expiry and handles mixed area effects',()=>{
+    const disable=castMessage({...entry,name:'Unfortissimo'},action,[{name:'CHA',value:30}],1,'');
+    const after=applyEffects(actor(),disable.groups![0].effects).sheet;
+    expect(combatSnapshot(after).vitals).toMatchObject({armor:{current:0},ac:9});
+    expect(combatSnapshot({...after,statuses:[]}).vitals.armor.current).toBe(100);
+    const mixed=castMessage(entry,{...action,battleEvent:[
+      {label:'Friends',effects:[{kind:'healPercent',amountRoll:0}]},
+      {label:'Enemies',effects:[{kind:'damage',amountRoll:1,attackRoll:2,type:'Sound'}]}
+    ]},[{name:'Health',value:20},{name:'Damage',value:41,bonus:true},{name:'Attack',value:22}],1,'');
+    expect(mixed.groups?.[1].effects[0]).toMatchObject({amount:61,attack:22});
+  });
+  it('saves must exceed DC, with target status applied only on failure',()=>{
+    const g=castMessage({...entry,name:'Magical Melodies'},action,[{name:'CHA',value:15}],1,'').groups![0];
+    expect(applyEffects(actor(),g.effects,()=>15).statuses).toHaveLength(1);
+    expect(applyEffects(actor(),g.effects,()=>16).statuses).toHaveLength(0);
+  });
+});
+describe('manual Downed status',()=>{
+  const sheet=actor();
+  const state=initialDeath(sheet);
+  it('includes downed people in turn order and ignores stunned people',()=>{
+    const rows=['fighting','stunned','downed'].map((status,i)=>({id:String(i),status,createdAt:i})) as BattleCombatant[];
+    expect(nextEncounterTurn(rows,'0',1)).toEqual({turnId:'2',round:1});
+  });
+  it('natural 1 and 20 add two saves and totals at least 10 succeed',()=>{
+    expect(rollDeath(sheet,{...state,bonus:20},[1,2]).next.failures).toBe(2);
+    expect(rollDeath(sheet,{...state,bonus:-20},[20,2]).next.successes).toBe(2);
+    expect(rollDeath(sheet,state,[10,2]).next.successes).toBe(1);
+    expect(rollDeath(sheet,{...state,mode:'disadv'},[12,9]).next.failures).toBe(1);
+    expect(rollDeath(sheet,{...state,mode:'adv'},[1,12]).next.successes).toBe(1);
+  });
+  it('applies initial effects once, respects ongoing changes and stops at three',()=>{
+    const target={...sheet,statuses:[{...entry,deathSave:{initialSuccess:1,bonus:2,mode:'adv' as const}}]};
+    const start=initialDeath(target);
+    const next=rollDeath(target,start,[5,8]).next;
+    expect(next.successes).toBe(2);
+    const end=rollDeath(target,{...next,mode:'success'},[1,1]).next;
+    expect(fullDeath(end)).toBe(true);
+    expect(rollDeath(target,end,[9,1]).next).toEqual(end);
+    expect(deathBars(target,end).bars.find(b=>b.id==='bar_death_success')?.currentValue).toBe('3');
+  });
+});

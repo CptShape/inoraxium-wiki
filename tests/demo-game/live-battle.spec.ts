@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { deleteApp, initializeApp } from 'firebase/app';
-import { collection, connectFirestoreEmulator, doc, getDocFromServer, getDocs, getFirestore, query, setDoc, where } from 'firebase/firestore';
+import { collection, connectFirestoreEmulator, doc, getDocFromServer, getDocs, getFirestore, query, setDoc, updateDoc, where } from 'firebase/firestore';
 
 test.skip(process.env.BATTLE_TEST_EMULATOR !== '1','Start the demo-tracked-battles Firestore emulator and set BATTLE_TEST_EMULATOR=1.');
 
@@ -8,7 +8,7 @@ const characters = [
   {id:'elara',name:'Elara Vane',race:'Elf',className:'Arcanist',visibility:'public',sendToSpreadsheet:false,mainAttributes:[{id:'wis',name:'WIS',value:'14'}],
     spells:[{id:'bolt',name:'Ice bolt',description:'Long instructions',level:1,resourceCost:'',usageRemaining:'',totalUsage:'',
       actions:[{id:'cast',name:'Cast',description:'',cost:'',usageRemaining:'',category:'Attack',
-        macros:[{id:'hit',name:'Attack',formula:'1d20'},{id:'damage',name:'Damage',formula:'120'}],
+        macros:[{id:'hit',name:'Attack',formula:'1d20'},{id:'damage',name:'Damage (Sound)',formula:'120'},{id:'strong',name:'Damage+ (Sound)',formula:'455'}],
         automation:{conditions:[],costs:[{kind:'bar',targetId:'bar_cap',name:'Combat AP',amount:1}],gains:[],statuses:[]}}]}],
     inventory:[{id:'coat',name:'Mithral İplikli Diplomat Tuniği',equipped:true,quantity:1,description:'',status:'',macros:[],
       battleStart:[{id:'mithral',kind:'choice',label:'Time',options:[
@@ -178,7 +178,7 @@ test('public lobby, private additions, initiative and live DM transfer', async (
     await owner.getByRole('button',{name:'Elara Vane',exact:true}).click();
     const linkedSheet = owner.getByRole('region',{name:'Elara Vane character sheet'});
     await linkedSheet.getByRole('button',{name:'Cast',exact:true}).click();
-    await expect(observer.locator('.bt-chat')).toContainText(/Attack \d+ · Damage 120/);
+    await expect(observer.locator('.bt-chat')).toContainText(/Attack \d+ · Hasar 120/);
     await expect(observer.locator('.bt-chat')).not.toContainText('Long instructions');
     await linkedSheet.getByRole('button',{name:'Attributes',exact:true}).click();
     await linkedSheet.getByRole('textbox',{name:'Current Combat AP',exact:true}).fill('1');
@@ -235,6 +235,52 @@ test('public lobby, private additions, initiative and live DM transfer', async (
     await expect(knight.locator('.battle-armor-type[data-encumbered=true] i[data-filled=true]')).toHaveCount(3);
     await expect(knight.getByRole('meter',{name:'Armor'})).toHaveAttribute('max','6');
     await expect(knight.getByRole('meter',{name:'HP'})).toHaveAttribute('max','24');
+    const resolve=owner.getByRole('dialog');
+    const attackLog=observer.locator('.bt-chat button').filter({hasText:'Ice bolt'});
+    await attackLog.click();
+    await observer.getByRole('dialog').getByRole('button',{name:'Quick Knight'}).click();
+    await observer.getByRole('dialog').getByText('Devam').click();
+    await observer.getByRole('button',{name:'Kombo · Hasar 455 Ses'}).click();
+    await observer.getByText('DM onayına gönder').click();
+    const pending=owner.locator('.bt-chat button').filter({hasText:'İncele'});
+    await expect(pending).toContainText('Elara Vane · Ice bolt');
+    const message=(await getDocs(collection(activeBattle.ref,'results'))).docs.find(d=>d.data().proposal)!;
+    await expect(updateDoc(message.ref,{applied:'Quick Knight',revision:message.data().revision+1})).rejects.toMatchObject({code:'permission-denied'});
+    await expect(updateDoc(message.ref,{groups:[],revision:message.data().revision+1})).rejects.toMatchObject({code:'permission-denied'});
+    await expect(quick.locator('.battle-hp')).toContainText('21');
+    await pending.click();
+    await expect(resolve.getByRole('button',{name:'Kombo · Hasar 455 Ses'})).toHaveAttribute('aria-pressed','true');
+    await resolve.getByText('Uygula',{exact:true}).click();
+    await expect(observer.locator('.bt-chat')).toContainText('Quick Knight · Uygulandı');
+    await expect(getDocFromServer(doc(activeBattle.ref,'receipts',message.id))).rejects.toMatchObject({code:'permission-denied'});
+    await expect(quick.getByRole('combobox')).toHaveValue('stunned');
+    await owner.locator('.bt-chat button').filter({hasText:'Geri al'}).click();
+    await resolve.getByRole('button',{name:'Geri al'}).click();
+    await expect(attackLog).toContainText('Hedef seç');
+    const manual=owner.locator('.bt-chat button').filter({hasText:'WIS'});
+    await manual.click();
+    await resolve.getByLabel('Hedef grubu').fill('Dostlar');
+    await resolve.getByLabel('Etki',{exact:true}).selectOption('heal');
+    await resolve.getByLabel('Miktar',{exact:true}).fill('2');
+    await resolve.getByText('Hedef grubu ekle').click();
+    await resolve.getByLabel('Etki',{exact:true}).last().selectOption('status');
+    await resolve.getByLabel('Statü adı').fill('Frozen');
+    await resolve.getByRole('spinbutton',{name:'AC değişimi'}).fill('-2');
+    await resolve.getByText('Kaydet ve hedef seç').click();
+    await resolve.getByRole('button',{name:'Quick Knight'}).click();
+    await resolve.getByRole('button',{name:'Elara Vane'}).click();
+    await resolve.getByText('Seçimim bitti').click();
+    await expect(resolve.getByRole('button',{name:'Quick Knight'})).toBeDisabled();
+    await resolve.getByRole('button',{name:'Mire Goblin 1'}).click();
+    await resolve.getByText('Seçimim bitti').click();
+    await resolve.getByRole('button',{name:'Uygula'}).click();
+    await expect(quick.getByRole('meter',{name:'HP'})).toHaveAttribute('value','23');
+    await expect(manual).toContainText('Uygulandı');
+    await manual.click();
+    await resolve.getByRole('button',{name:'Geri al'}).click();
+    await expect(manual).toContainText('Hedef seç');
+    await expect(quick.getByRole('meter',{name:'HP'})).toHaveAttribute('value','21');
+    await expect(quick.getByRole('meter',{name:'Armor'})).toHaveAttribute('value','3');
     await owner.getByRole('button',{name:'Elara Vane',exact:true}).click();
     await owner.getByRole('region',{name:'Elara Vane character sheet'}).getByRole('button',{name:'Attributes',exact:true}).click();
     await owner.getByRole('button',{name:'Next Turn'}).click();
@@ -282,6 +328,19 @@ test('public lobby, private additions, initiative and live DM transfer', async (
     await expect(observer.getByRole('button',{name:'Make Mara the DM'})).toBeVisible();
     await observer.getByRole('button',{name:'Make Mara the DM'}).click();
     await observer.getByRole('button',{name:'Make Mara DM',exact:true}).click();
+    await owner.getByLabel('Status for Quick Knight').selectOption('downed');
+    await resolve.getByRole('spinbutton',{name:'Başarı',exact:true}).fill('2');
+    await resolve.getByRole('combobox').selectOption('success');
+    await resolve.getByText('Downed durumuna geçir').click();
+    await expect(quick.getByRole('combobox')).toHaveValue('downed');
+    for(let step=0;step<4;step++){
+      if(await quick.getAttribute('aria-current')==='true') break;
+      await owner.getByRole('button',{name:'Next Turn'}).click();
+    }
+    await expect(quick).toHaveAttribute('aria-current','true');
+    await expect(quick).toContainText('✓ 3/3');
+    await expect(quick.getByRole('combobox')).toHaveValue('downed');
+    await expect(observer.locator('.bt-chat')).toContainText('Quick Knight · Death Save');
     await owner.getByRole('button',{name:'Delete battle'}).click();
     await owner.getByRole('button',{name:'Confirm deletion'}).click();
     await expect(owner.getByText('Battle deleted.',{exact:true})).toBeVisible();

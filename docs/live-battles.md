@@ -10,7 +10,7 @@ A normal click uses the sheet's active roll modifiers and saved battle-start bon
 
 The Initiative skill includes its calculated proficiency bonus and item bonuses. Advantage keeps the greater of two d20s. Disadvantage keeps the lesser. Click the die or the visible result to roll again. Right-click either or use its adjacent arrow to select a roll mode.
 
-Order is descending total. Ties follow entry order. The turn advances through Fighting combatants, wrapping to the next round. Unknown, Stunned and Defeated entries skip turns.
+Order is descending total. Ties follow entry order. The turn advances through Fighting and Downed combatants, wrapping to the next round. Unknown, Stunned and Defeated entries skip turns.
 
 ## Visibility and AP
 
@@ -39,3 +39,13 @@ Remove applies End Battle to that character. Delete battle applies it to all rem
 Signed-in viewers appear while the page is sending presence updates. Closed or disconnected tabs expire after about 55 seconds. Select a present viewer and confirm to transfer control. Firestore checks current presence and switches the hidden data and write privileges to the new DM.
 
 Deploy the updated Firestore rules and site build together. A battle’s current DM opening it migrates old combatants to the protected per-field layout. Players see those rows after migration. When the DM can still read the source of an old instance, the migration copies that sheet and preserves the instance’s stored AP.
+
+## Resolving messages
+
+Click the action result, choose targets in order and select normal or combo damage. Signed-in players propose targets. The current DM can review, change, reject or apply the proposal. DM-only messages stay private. A DM can attach effects to unrecognized actions with Etki ekle. Persistent action definitions belong in the sheet automation editor. Only targets the DM can edit can be updated. A missing or inaccessible target stops the entire transaction.
+
+An attack must beat AC. A failed attack deals zero against light armor and half against medium or heavy armor. A natural 1 misses and a natural 20 doubles damage. Apply typed resistance before spending armor, then subtract the balance from HP. Healing is capped at maximum HP. Undo removes just the created status ids and reverses the recorded bar changes. The caster keeps the original payment. A message revision prevents duplicate approvals.
+
+## Downed
+
+HP changes never set a battle status. Selecting Downed opens a setup dialog. Confirm starting successes and failures, bonus, DC and mode. When the turn reaches the character, a d20 plus modifiers at or above DC 10 succeeds. A natural 1 adds two failures and a natural 20 adds two successes. Automatic modes grant one result. At three successes or failures rolls stop until the DM changes the counters. Only the DM changes the roster status. Click the counters to adjust them.

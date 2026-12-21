@@ -1,3 +1,4 @@
+import {applyArmorSuppression} from './battleStart';
 import { immune } from './resistance';
 import {
   CharacterBar,
@@ -511,6 +512,7 @@ export const buildCharacterFormulaContext = (character: CharacterData | null | u
       ));
     }
 
+    applyArmorSuppression(allValuesWithEffects,bars||[],charStatuses);
     const nextKeys = new Set([...Object.keys(context), ...Object.keys(allValuesWithEffects)]);
     let hasChanged = false;
 

@@ -69,3 +69,10 @@ export function endBattleBars(bars:CharacterBar[], battle?:BattleResources) {
 export function battleRerolls(b?:BattleResources) {
   return b ? Math.max(0,b.initial + b.perKill * b.kills - b.spent) : 0;
 }
+
+export function applyArmorSuppression(values:Record<string,number>,bars:CharacterBar[],statuses:import('../types/character').CharacterStatus[]) {
+  if(!statuses.some(s=>s.active!==false&&s.armorSuppressedUntilTurn)) return;
+  const armor=bars.find(b=>['bar_armor','bar_armor_points','armor_points','bar_ar'].includes(b.id))
+    ?? bars.find(b=>/^(armor|armour|armor points)$/i.test(b.name.trim()));
+  if(armor) values[armor.id+'_current']=0;
+}

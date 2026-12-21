@@ -51,6 +51,7 @@ export interface CharacterEntryFolder {
 }
 
 export interface CharacterAction {
+  battleEvent?: import('../lib/battleEvents').EventTemplate[];
   instrumentAction?: 'resonance' | 'countermelody' | 'bonus-damage';
   resonanceReady?: boolean;
   requiresSpellSchool?: string;
@@ -179,6 +180,7 @@ export interface CharacterSpell {
 }
 
 export interface CharacterGeneralItem {
+  deathSave?: import('../lib/deathSave').DeathRule;
   id: string;
   name: string;
   description: string;
@@ -197,6 +199,7 @@ export interface CharacterGeneralItem {
 }
 
 export interface CharacterInventoryItem {
+  deathSave?: import('../lib/deathSave').DeathRule;
   battleStart?: import('../lib/battleStart').StartQuestion[];
   id: string;
   name: string;
@@ -299,6 +302,8 @@ export type CharacterStatusDurationType = 'custom' | 'round' | 'battle' | 'short
 export type CharacterStatusDurationEndBehavior = 'delete' | 'deactivate';
 
 export interface CharacterStatus {
+  armorSuppressedUntilTurn?:boolean;
+  deathSave?: import('../lib/deathSave').DeathRule;
   rollModifier?: number;
   rollModifierKey?: string;
   id: string;

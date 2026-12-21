@@ -143,7 +143,7 @@ describe('equipped instrument', () => {
   });
   it('requires equipped gear for the passive and natural 20 refill', () => {
     const s = makeSheet();
-    expect(bardDamageText(455)).toBe('455 + 227.5 ses = 682.5');
+    expect(bardDamageText(455)).toBe('682 Ses');
     expect(instrumentEffects(s.inventory).bonus).toBe(true);
     const inventory = replenishNatural20(s.inventory);
     expect(inventory[0].actions?.[1].usageRemaining).toBe('1');

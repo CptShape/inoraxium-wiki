@@ -1,3 +1,5 @@
+import { EventEditor } from './EventEditor';
+import {validTemplate} from '../lib/battleEventSchema';
 import { useRef, useState } from 'react';
 import { ArrowRight, Check, FileUp, Plus, Trash2, X, Download } from 'lucide-react';
 import {
@@ -95,11 +97,12 @@ function PlanFields({ plan, choices, change }: { plan: Automation; choices: Targ
 }
 
 export function ActionStudio({ choices, action, onEdit, onImport, close }: {
-  choices: Target[]; action?: CharacterAction; onEdit: (plan?: Automation) => void; onImport: (blueprint: Blueprint) => void; close: () => void;
+  choices: Target[]; action?: CharacterAction; onEdit: (plan?: Automation,battleEvent?:CharacterAction['battleEvent']) => void; onImport: (blueprint: Blueprint) => void; close: () => void;
 }) {
   const [json, setJson] = useState('');
   const [error, setError] = useState('');
   const [draft, setDraft] = useState<Blueprint>();
+  const [events,setEvents]=useState(action?.battleEvent||[]);
   const [plan, setPlan] = useState(isAutomation(action?.automation) ? action.automation : emptyAutomation());
   const file = useRef<HTMLInputElement>(null);
   const parse = (text: string) => {
@@ -123,8 +126,9 @@ export function ActionStudio({ choices, action, onEdit, onImport, close }: {
     : choices;
   const issue = plans.map((p,i) => {
     const a = draft?.actions[i] || action;
+    if(action&&events.length&&!validTemplate(events,action.rollResolution?1:action.macros?.length||0)) return 'Hedef gruplarını ve etki değerlerini kontrol et.';
     return validatePlan(p, available, !!(a?.maxUsage || a?.usageRemaining),
-      !!a?.rollResolution || !!a?.macros?.some(m => m.bardDamage || a.instrumentAction === 'bonus-damage') || !!a?.effects?.some(effect => effect.effectType === 'status' && effect.statusEntry && effect.active !== false));
+      !!(draft?a?.battleEvent:events)?.length || !!a?.rollResolution || !!a?.macros?.some(m => m.bardDamage || a.instrumentAction === 'bonus-damage') || !!a?.effects?.some(effect => effect.effectType === 'status' && effect.statusEntry && effect.active !== false));
   }).find(Boolean);
   const missing = new Map<string, Rule>();
   if (draft) for (const p of plans) for (const rule of rules(p)) {
@@ -141,7 +145,7 @@ export function ActionStudio({ choices, action, onEdit, onImport, close }: {
   const commit = () => {
     if (issue) return;
     if (draft) onImport({ ...draft, actions: draft.actions.map(a => ({ ...a, automation: bindPlan(a.automation!, available) })) });
-    else onEdit(bindPlan(plan, choices));
+    else onEdit(bindPlan(plan, choices),events.length?events:undefined);
   };
   return <dialog className="studio-dialog" aria-label="Action studio" ref={el => { if (el && !el.open) el.showModal(); }} onCancel={close}>
     <header className="studio-line"><h2>{action ? action.name + ' · Automation' : draft ? draft.name : 'Import action blueprint'}</h2>
@@ -165,6 +169,7 @@ export function ActionStudio({ choices, action, onEdit, onImport, close }: {
       </>}
       {action && <>
         <p>All requirements must pass. Existing macros and manual effects stay separate.</p>
+        <EventEditor action={action} groups={events} change={setEvents}/>
         <PlanFields plan={plan} choices={choices} change={setPlan}/>
       </>}
       {draft && <>

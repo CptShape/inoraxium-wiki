@@ -116,7 +116,7 @@ export function QuickCharacterForm({busy,add}: {busy:boolean; add:(input:QuickCh
   </form>;
 }
 
-export function AttributeRollForm({character,close,log}: {log:(text:string)=>void; character:CharacterData; close:()=>void}) {
+export function AttributeRollForm({character,close,log}: {log:(text:import('../lib/battleEvents').BattleMessage)=>void; character:CharacterData; close:()=>void}) {
   const context = buildCharacterFormulaContext(character);
   const attributes = [
     ...(character.mainAttributes || []).map(a => ({...a,bonus:context[a.id+'_mod'] ?? 0})),
@@ -137,7 +137,7 @@ export function AttributeRollForm({character,close,log}: {log:(text:string)=>voi
     if (!attribute || !eligibleExtra) return;
     const modifier = Number(extra);
     const rolled = rollInitiative({wis:attribute.bonus,initiativeBonus:modifier+statusModifier},mode);
-    log(attribute.name+' · '+rolled.total);
+    log({title:attribute.name,text:String(Math.floor(rolled.total))});
     setResult({label:attribute.name,text:'d20 ['+rolled.dice.join(', ')+'] · kept '+rolled.kept +
       signed(attribute.bonus)+signed(modifier)+(statusModifier ? signed(statusModifier)+' (status)' : ''),total:rolled.total});
   }}>

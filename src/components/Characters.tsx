@@ -1,3 +1,5 @@
+import {applyArmorSuppression} from '../lib/battleStart';
+import {DeathRuleEditor} from './EventEditor';
 import { copyCombos, type ActionCombo } from '../lib/actionCombos';
 import { useLiveSheet } from '../lib/useLiveSheet';
 import type { SheetEdit } from '../lib/sheetEdit';
@@ -13,6 +15,7 @@ import { ALL_FOLDERS, type FolderScope } from './RosterFolders';
 import { ALIGNMENTS, type CharacterBlueprint } from '../lib/characterBlueprint';
 import { useCharacterRoster } from '../lib/useCharacterRoster';
 import { CHARACTER_CATEGORIES, type CharacterCategory } from '../types/character';
+import { castMessage, macroMessage, targetsOthers, castRoll, type CastRoll, type BattleMessage } from '../lib/battleEvents';
 import { targets, bardDamageText, isBardDamage, instrumentEffects, clearResonance, executeAction, expireFollowUps, updateFollowUps, replenishNatural20, rules, isAutomation, type Automation, type Blueprint, type Sheet, type Entry, type Source } from '../lib/actionBlueprint';
 import BattleSettingsEditor from './BattleSettingsEditor';
 import { remapBattleSettings } from '../lib/battleSettings';
@@ -689,7 +692,7 @@ function evaluateCharacterMacro(
       const fn = new Function(`"use strict"; return (${sanitized});`);
       let total = fn();
       if (typeof total !== 'number' || !isFinite(total)) total = 0;
-      total = Math.round(total * 100) / 100;
+      total = Math.floor(total);
       evaluated = { total };
     }
   } catch {
@@ -703,7 +706,7 @@ function evaluateCharacterMacro(
       ? { total }
       : { ...evaluated, total, rollTotal: total, outcome: total >= evaluated.dc ? 'success' : 'failure' };
   }
-  return { macroName: macro.name, formula: macro.formula, steps, ...evaluated, natural20, timestamp: Date.now() };
+  return { macroName: macro.name, formula: macro.formula, steps, ...evaluated, total:Math.floor(evaluated.total), natural20, timestamp: Date.now() };
 }
 
 async function sendToDiscord(webhookUrl: string, characterName: string, result: RollResult): Promise<string | null> {
@@ -783,7 +786,7 @@ async function announceGalleryImages(
 
 interface CharactersProps {
   embeddedCharacterId?: string | null;
-  onBattleResult?:(text:string)=>void;
+  onBattleResult?:(message:BattleMessage)=>void;
   embeddedMode?: boolean;
   embeddedSheet?: CharacterData;
   saveEmbeddedTemporary?: (edit: SheetEdit) => Promise<CharacterData>;
@@ -1040,7 +1043,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
       setCharStatuses(statuses);
       setCharInventory(inventory);
       setLastRoll(rollable ? { snapshot:JSON.stringify([inventory,statuses]), repeat:()=>finish(true) } : undefined);
-      onBattleResult?.((again?'Reroll · ':'')+group.map(r=>r.macroName+' '+r.total).join(' · '));
+      onBattleResult?.(macroMessage(group,again));
       setRollResults(prev => [...group, ...prev.slice(again ? group.length : 0)]);
       if (initiative) setBattle(current => current && ({...current,initiative:group[0].total}));
       showRollPopup(group[0]);
@@ -1797,6 +1800,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
         ));
       }
 
+      applyArmorSuppression(allValuesWithEffects,bars||[],charStatuses);
       const nextKeys = new Set([...Object.keys(context), ...Object.keys(allValuesWithEffects)]);
       let hasChanged = false;
 
@@ -3631,6 +3635,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
       ...(action.isSpellCast === false ? { isSpellCast: false } : {}),
       ...(action.previewText ? { previewText: action.previewText } : {}),
       ...(action.resultText ? { resultText: action.resultText } : {}),
+      ...(action.battleEvent ? {battleEvent:structuredClone(action.battleEvent)} : {}),
       ...(action.automation ? { automation: structuredClone(action.automation) } : {}),
       ...(action.rollResolution ? { rollResolution: structuredClone(action.rollResolution) } : {}),
       ...(action.category ? { category: action.category } : {}),
@@ -3847,6 +3852,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
 
   const buildImportedGeneralItem = (entry: Partial<CharacterGeneralItem | CharacterInventoryItem>): CharacterGeneralItem => normalizeGeneralItem({
     id: `gen_${uid()}`,
+    ...(entry.deathSave ? {deathSave:structuredClone(entry.deathSave)} : {}),
     name: typeof entry.name === 'string' ? entry.name : 'Imported Item',
     description: typeof entry.description === 'string' ? entry.description : '',
     homebrewImageUrl: typeof entry.homebrewImageUrl === 'string' ? entry.homebrewImageUrl : '',
@@ -3897,6 +3903,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
     source?: Pick<CharacterStatus, 'linkedStatusSourceType' | 'linkedStatusSourceId' | 'linkedStatusSourceEffectId'>,
   ): CharacterStatus => ({
     id: `st_${crypto.randomUUID()}`,
+    ...(entry.deathSave ? {deathSave:structuredClone(entry.deathSave)} : {}),
     ...(typeof entry.rollModifier === 'number' && Number.isFinite(entry.rollModifier) ? { rollModifier: entry.rollModifier } : {}),
     ...(typeof entry.rollModifierKey === 'string' ? { rollModifierKey: entry.rollModifierKey } : {}),
     name: typeof entry.name === 'string' ? entry.name : 'Imported Status',
@@ -7433,10 +7440,10 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
       const editingAction = studio && studio !== 'import'
         ? sheet[studio.source].find(entry => entry.id === studio.entryId)?.actions?.find(a => a.id === studio.actionId)
         : undefined;
-      const saveAutomation = (automation?: Automation) => {
+      const saveAutomation = (automation?: Automation,battleEvent?: CharacterAction['battleEvent']) => {
         if (!isCharacterOwner || !studio || studio === 'import') return;
         const update = { spells: updateSpellAction, generalItems: updateGeneralAction, inventory: updateInventoryAction, statuses: updateStatusAction };
-        update[studio.source](studio.entryId, studio.actionId, current => ({ ...current, automation }));
+        update[studio.source](studio.entryId, studio.actionId, current => ({ ...current, automation, battleEvent }));
         setStudio(null);
         setActionNotice('Action updated.');
       };
@@ -7482,6 +7489,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
           );
           if (!calculationContext) return;
           for (const effect of used.effects || []) {
+              if (targetsOthers(used,effect.id)) continue;
             if (effect.effectType !== 'status' || effect.active === false || !effect.statusEntry) continue;
             const existing = source === 'spells' ? paid.statuses.find(status =>
               status.linkedStatusSourceType === 'spell' && status.linkedStatusSourceId === entryId && status.name === effect.statusEntry?.name)
@@ -7499,6 +7507,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
           // Reuse the paid state and original inputs. Only the new roll's consequences survive.
           const finishCast = (again:boolean) => {
             const next = structuredClone(paid);
+            const eventRolls:CastRoll[]=[];
             const rolls: RollResult[] = [];
             const actionText = used.description?.trim() || '';
             const entryText = entry.description?.trim() || '';
@@ -7530,6 +7539,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
               instructions = rest.join('\n');
               details.push(outcome.label);
               rolled.description = description;
+              eventRolls.push({name:rolled.macroName,value:rolled.total});
               rolls.push(rolled);
               if (outcome.curse) {
                 const { key, name, amount } = outcome.curse;
@@ -7554,6 +7564,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
                 const sequence = next.resonating && /\d*d\d+/i.test(macro.formula)
                   ? (index < rolledFormulas.length ? '1. ' : '2. ') : '';
                 const result = executeCharacterMacro(macro, finalContext, ids, calculationContext);
+                eventRolls.push(castRoll(entry,macro,result,instrument.bonus));
                 const value = macro.resultFormat === 'percent' ? '%' + result.total : String(result.total);
                 const condition = /^Damage\+/i.test(macro.name) ? ' (combo only)' : '';
                 if (macro.resultFormat === 'percent' && used.category === 'Heal') {
@@ -7623,9 +7634,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
             } : undefined);
             dismissRollPopup();
             setCastReport(report);
-            const attack = outcomes.some(line=>/saldırı|attack|hasar|damage/i.test(line)) ? outcomes : [];
-            onBattleResult?.(attack.length ? (again?'Reroll · ':'')+attack.join(' · ') :
-              report.title+' · '+(rolled ? rolled.total+' · ' : '')+report.summary.split('\n')[0].slice(0,120));
+            onBattleResult?.(castMessage(entry,used,eventRolls,count,summary+"\n"+instructions,again,!!next.resonating));
             const followUps = next.inventory.flatMap(item => (item.actions || [])
               .filter(a => a.followUpReady && a.automation).map(a => actionTitle(item, a)));
             setActionNotice(followUps.length ? followUps.join(', ') + ' · Sıradaki eylemde kullanılabilir.'
@@ -12473,6 +12482,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
                       </div>
                       {!status.hidden && (
                       <>
+                      <DeathRuleEditor value={status.deathSave} disabled={!isCharacterOwner} change={deathSave=>updateStatus(status.id,current=>({...current,deathSave}))}/>
                       <textarea
                         ref={(el) => { statusDescriptionRefs.current[status.id] = el; }}
                         value={status.description}

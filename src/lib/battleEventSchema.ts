@@ -1,0 +1,58 @@
+import {STATS} from './battleEncounter';
+export type Stat = typeof STATS[number];
+export type TargetStatus = {armorSuppressedUntilTurn?:boolean; name:string; description?:string; rounds?:number; modifiers?:Record<string,number>; rollModifier?:number};
+export type Operation = {
+  kind:'damage'|'heal'|'healPercent'|'armor'|'setArmor'|'restoreArmor'|'status';
+  amount?:number; type?:string; status?:TargetStatus;
+  attack?:number; natural?:number; onHit?:boolean;
+  save?:{stat:Stat;dc:number;half?:boolean};
+};
+export type EventGroup = {label:string;limit?:number;effects:Operation[];combo?:Operation[]};
+export type EventTemplate = Omit<EventGroup,'effects'|'combo'> & {effects:TemplateOp[];combo?:TemplateOp[]};
+export type TemplateOp = Operation & {amountRoll?:number;attackRoll?:number;dcRoll?:number};
+export type BattleMessage = {title:string;text:string;groups?:EventGroup[]};
+export type Selection = {targets:string[];combo:boolean};
+export type Proposal = {author:string; choices:Selection[]};
+export type CastRoll = {name:string;value:number;natural?:number;type?:string;healPercent?:boolean;bonus?:boolean};
+const number = (v:unknown)=>typeof v==='number' && Number.isSafeInteger(v) && Math.abs(v)<=1e9;
+const short = (v:unknown,n=120)=>typeof v==='string' && v.length>0 && v.length<=n;
+function validOp(op:Operation) {
+  if (!op || !['damage','heal','healPercent','armor','setArmor','restoreArmor','status'].includes(op.kind)) return false;
+  if (op.natural!==undefined&&!number(op.natural) || op.attack!==undefined && !number(op.attack) || op.type!==undefined && !short(op.type,50)) return false;
+  if (op.save && (!STATS.includes(op.save.stat)||!number(op.save.dc))) return false;
+  if (op.kind==='restoreArmor') return true;
+  if (op.kind!=='status') return number(op.amount);
+  const s=op.status;
+  return !!s && (!s.armorSuppressedUntilTurn||s.armorSuppressedUntilTurn===true) && short(s.name) && (!s.description || short(s.description,1000)) &&
+    (s.rounds===undefined || (number(s.rounds)&&s.rounds>0)) && (s.rollModifier===undefined || number(s.rollModifier)) &&
+    Object.entries(s.modifiers||{}).every(([key,v])=>/^[a-zA-Z0-9_-]{1,80}$/.test(key)&&number(v));
+}
+// Only declarative, bounded effects can cross the player → DM boundary.
+export function validGroups(list:unknown):list is EventGroup[] {
+  const ops=(v:unknown)=>Array.isArray(v)&&v.length>0&&v.length<=40&&v.every(validOp);
+  return Array.isArray(list)&&list.length>0&&list.length<=12&&list.every(g=>g&&short(g.label)&&
+    (g.limit===undefined||number(g.limit)&&g.limit>=1)&&ops(g.effects)&&(!g.combo||ops(g.combo)));
+}
+export function validSelection(groups:EventGroup[],choices:Selection[]) {
+  if (!Array.isArray(choices)||choices.length!==groups.length) return false;
+  const seen=new Set<string>();
+  return groups.every((g,i)=>{
+    const c=choices[i];
+    return c && Array.isArray(c.targets) && typeof c.combo==='boolean' && (!c.combo || !!g.combo)
+      && c.targets.length<=(g.limit??Infinity) && c.targets.every(id=>{
+        if (!short(id,500)||id.includes('/')||seen.has(id)) return false;
+        seen.add(id); return true;
+      });
+  }) && seen.size>0;
+}
+
+export function validTemplate(list:EventTemplate[],rolls:number) {
+  const valid=(i:number|undefined)=>i===undefined||Number.isInteger(i)&&i>=0&&i<rolls;
+  const check=(op:TemplateOp)=>{
+    if (!op || !valid(op.amountRoll)||!valid(op.attackRoll)||!valid(op.dcRoll)) return false;
+    return validOp({...op,amount:op.amountRoll===undefined?op.amount:0});
+  };
+  return Array.isArray(list)&&list.length>0&&list.length<=12&&list.every(g=>g&&short(g.label)&&
+    (g.limit===undefined||number(g.limit)&&g.limit>=1)&&Array.isArray(g.effects)&&g.effects.length>0&&g.effects.length<=40&&g.effects.every(check)
+    &&(!g.combo||Array.isArray(g.combo)&&g.combo.length>0&&g.combo.length<=40&&g.combo.every(check)));
+}

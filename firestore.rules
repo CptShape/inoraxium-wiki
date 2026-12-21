@@ -360,7 +360,7 @@ service cloud.firestore {
         return next.diff(resource.data).affectedKeys().hasOnly(['turnId', 'round'])
           && next.round is int && next.round >= resource.data.round && next.round <= resource.data.round + 1
           && (next.turnId == null || (next.turnId is string
-            && getAfter(/databases/$(database)/documents/trackedBattles/$(battleId)/combatants/$(next.turnId)).data.status == 'fighting'));
+            && getAfter(/databases/$(database)/documents/trackedBattles/$(battleId)/combatants/$(next.turnId)).data.status in ['fighting','downed']));
       }
       allow read: if true;
       allow create: if signedIn()
@@ -379,7 +379,9 @@ service cloud.firestore {
         let entry = request.resource.data;
         let row = get(/databases/$(database)/documents/trackedBattles/$(battleId)/combatants/$(entry.row)).data;
         return signedIn() && battleIsOpen()
-          && entry.keys().hasOnly(['row','name','text','time','author'])
+          && entry.keys().hasOnly(['row','name','text','time','author','title','groups','revision'])
+          && entry.get('revision',0) == 0 && entry.get('title','') is string && entry.get('title','').size() <= 160
+          && entry.get('groups',[]) is list && entry.get('groups',[]).size() <= 12
           && entry.author == request.auth.uid && entry.time == request.time
           && entry.text is string && entry.text.size() > 0 && entry.text.size() <= 240
           && entry.name == row.name && row.publicRow != privateEntry
@@ -390,23 +392,43 @@ service cloud.firestore {
         let sheet = get(/databases/$(database)/documents/characters/$(id)).data;
         return sheet.userId == request.auth.uid || request.auth.uid in sheet.get('controlUserIds', []) || isAdmin();
       }
+      function resolvesResult() {
+        return battleDm(battleId) && battleIsOpen()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['applied','revision','proposal','groups'])
+          && request.resource.data.revision == resource.data.revision + 1;
+      }
+      function proposesResult() {
+        let next = request.resource.data;
+        return signedIn() && battleIsOpen() && resource.data.keys().hasAll(['groups'])
+          && !resource.data.keys().hasAny(['proposal','applied'])
+          && next.diff(resource.data).affectedKeys().hasOnly(['proposal','revision'])
+          && next.revision == resource.data.revision + 1
+          && next.proposal.keys().hasOnly(['author','choices'])
+          && next.proposal.author == request.auth.uid
+          && next.proposal.choices is list && next.proposal.choices.size() == resource.data.groups.size();
+      }
+      match /receipts/{receiptId} {
+        allow read, write: if battleDm(battleId);
+      }
       match /results/{resultId} {
         allow read: if exists(/databases/$(database)/documents/trackedBattles/$(battleId));
         allow create: if validBattleResult(false);
+        allow update: if resolvesResult() || proposesResult();
         allow delete: if battleDm(battleId);
       }
       match /dmResults/{resultId} {
         allow read, delete: if battleDm(battleId);
         allow create: if validBattleResult(true);
+        allow update: if resolvesResult();
       }
 
       match /combatants/{rowId} {
         function validRow() {
           let next = request.resource.data;
           return next.keys().hasOnly(['schemaVersion','publicRow','apVisibility','visibility','name','characterId',
-              'instance','status','initiative','createdAt','wis','initiativeBonus'])
+              'instance','status','death','initiative','createdAt','wis','initiativeBonus'])
             && next.schemaVersion == 3
-            && next.status in ['unknown','fighting','stunned','defeated']
+            && next.status in ['unknown','fighting','stunned','defeated','downed']
             && next.publicRow == (next.status != 'unknown')
             && next.apVisibility in ['default','hidden','revealed']
             && next.name is string && next.name.size() > 0 && next.name.size() <= 160
@@ -419,7 +441,7 @@ service cloud.firestore {
         }
         function validUpdate() {
           let changed = request.resource.data.diff(resource.data).affectedKeys();
-          return changed.hasOnly(['status','publicRow','apVisibility','visibility','vitals','initiative','wis','initiativeBonus','name'])
+          return changed.hasOnly(['status','death','publicRow','apVisibility','visibility','vitals','initiative','wis','initiativeBonus','name'])
             || (resource.data.get('schemaVersion', 0) != 3
               && changed.hasOnly(['schemaVersion','publicRow','apVisibility','visibility','vitals','ap'])
               && request.resource.data.apVisibility == resource.data.get('apVisibility','default'));
@@ -429,7 +451,7 @@ service cloud.firestore {
         allow create: if battleDm(battleId) && battleIsOpen() && validRow()
           && request.resource.data.status == 'unknown' && request.resource.data.apVisibility == 'default';
         allow update: if battleDm(battleId) && validRow() && validUpdate()
-          && (request.resource.data.status == 'fighting'
+          && (request.resource.data.status in ['fighting','downed']
             || getAfter(/databases/$(database)/documents/trackedBattles/$(battleId)).data.turnId != rowId);
         allow delete: if battleDm(battleId)
           && getAfter(/databases/$(database)/documents/trackedBattles/$(battleId)).data.turnId != rowId;

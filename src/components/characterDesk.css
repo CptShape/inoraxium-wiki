@@ -318,3 +318,12 @@
 .sheet-live[data-sync="Kaydedilemedi"],.sheet-live[data-sync="Bağlantı kesildi"],.sheet-live[data-sync="Kayıt erişilemiyor"] { color:#ffad99; }
 .sheet-live button { margin-left:6px; }
 .sheet-mast .sheet-utility-actions:has(.sheet-live) { grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto; }
+
+.event-builder { margin:12px 0; padding:12px; background:#191817; border:1px solid #584837; border-radius:10px; }
+.event-builder summary,.event-builder legend { color:#f2ca8e; font-weight:650; cursor:pointer; }
+.event-builder section,.event-builder fieldset { display:grid; gap:8px; margin:10px 0; border-top:1px solid #514439; padding:10px 0; }
+.event-builder .studio-line { flex-wrap:wrap; gap:7px; }
+.event-builder .studio-line :is(input,select,label) { flex:1 1 112px; min-width:0; max-width:100%; }
+.event-builder label input[type=number] { width:100%; }
+.event-builder .studio-line button { flex:none; }
+.event-builder p { margin:8px 0; font-size:13px; }

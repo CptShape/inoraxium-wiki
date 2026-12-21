@@ -65,7 +65,7 @@ export function VitalPanel({sheet,field,apply,close}:{
   </form>;
 }
 
-export function BattleChat({store,id,isDm}:{store:EncounterStore;id:string;isDm:boolean}) {
+export function BattleChat({store,id,isDm,open,uid}:{uid:string|null;open:(entry:BattleResult)=>void;store:EncounterStore;id:string;isDm:boolean}) {
   const [shared,setShared]=useState<BattleResult[]>([]);
   const [secret,setSecret]=useState<BattleResult[]>([]);
   const [error,setError]=useState('');
@@ -81,11 +81,19 @@ export function BattleChat({store,id,isDm}:{store:EncounterStore;id:string;isDm:
     {error && <p role="alert">{error}</p>}
     <ol aria-live="polite" aria-relevant="additions">
       {!entries.length && <li>Rolls and actions will appear here.</li>}
-      {entries.map(entry=><li key={entry.id}>
-        <header>{entry.private && <LockKeyhole size={13} aria-label="DM only"/>}<strong>{entry.name}</strong>
-          <time>{new Date(entry.time).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</time></header>
-        {entry.text}
-      </li>)}
+      {entries.map(entry=>{
+        const manual=!entry.groups&&isDm&&!!entry.title&&!['Initiative','Death Save'].includes(entry.title);
+        const actionable=manual||entry.groups&&uid&&(isDm||(!entry.applied&&!entry.proposal));
+        const content=<>
+          <span className="bt-chat-head">{entry.private&&<LockKeyhole size={13} aria-label="DM only"/>}<strong>{entry.name}{entry.title?' · '+entry.title:''}</strong>
+            <time>{new Date(entry.time).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</time></span>
+          <span className="bt-chat-body">{entry.text.split(' / Kombo ise ').map((part,i)=>
+            i?<span key={i}> / Kombo ise {part}</span>:<span key={i}>{part}</span>)}</span>
+          {entry.applied?<small>{entry.applied} · Uygulandı{isDm?' · Geri al':''}</small>:
+            entry.proposal?<small>DM onayı bekliyor{isDm?' · İncele':''}</small>:manual?<small>Etki ekle +</small>:actionable?<small>Hedef seç →</small>:null}
+        </>;
+        return <li key={entry.id}>{actionable?<button onClick={()=>open(entry)}>{content}</button>:content}</li>;
+      })}
     </ol>
   </section>;
 }

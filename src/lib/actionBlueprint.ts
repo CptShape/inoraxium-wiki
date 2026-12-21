@@ -1,3 +1,4 @@
+import {validTemplate,type EventTemplate} from './battleEventSchema';
 import type {
   CharacterAction, CharacterDiceMacro, CharacterBar, CharacterGeneralItem, CharacterInventoryItem, CharacterSpell,
   CharacterStatus, CustomAttribute, CharacterReplenishTrigger, CharacterStatusDurationType,
@@ -168,7 +169,9 @@ export function readBlueprint(text: string) {
   if (type === 'item' && (raw.school !== undefined || raw.level !== undefined)) throw Error('Only spells have level and school.');
   const actions: CharacterAction[] = list(raw.actions, 'actions').map((value, i) => {
     const field = 'Action #' + (i + 1);
-    const a = object(value, ['name','description','uses','recharge','previewText','extraTargetAP','extraTargetAPType','conditions','costs','gains','statuses'], field);
+    const a = object(value, ['name','description','uses','recharge','battleEvent','previewText','extraTargetAP','extraTargetAPType','conditions','costs','gains','statuses'], field);
+    const battleEvent=a.battleEvent as EventTemplate[]|undefined;
+    if (battleEvent!==undefined && !validTemplate(battleEvent,0)) throw Error(field+' invalid battleEvent');
     const uses = a.uses === undefined ? '' : String(integer(a.uses, field + ' uses'));
     if (a.recharge !== undefined && !uses) throw Error(field + ' needs uses to recharge.');
     const automation: Automation = {
@@ -187,6 +190,7 @@ export function readBlueprint(text: string) {
       }),
     };
     return {
+      ...(battleEvent?{battleEvent}:{}),
       ...(a.previewText !== undefined ? { previewText: label(a.previewText, field + ' previewText') } : {}),
       id: freshId(), name: label(a.name, field), description: label(a.description, field + ' description', true),
       usageRemaining: uses, maxUsage: uses, replenishAmount: uses, cost: '',
@@ -282,8 +286,7 @@ export function isBardDamage(entry: Entry, macro: CharacterDiceMacro) {
 }
 
 export function bardDamageText(base: number) {
-  const bonus = Math.round(base * 100) / 200;
-  return base + ' + ' + bonus + ' ses = ' + Math.round((base + bonus) * 1000) / 1000;
+  return Math.floor(base*1.5)+' Ses';
 }
 
 export function instrumentEffects(inventory: CharacterInventoryItem[]) {
@@ -325,7 +328,7 @@ export function previewAction(entry: Entry, action: CharacterAction, choices: Ta
   const saved = action.automation;
   if (!saved) return blocked('Manual action');
   const problem = validatePlan(saved, choices, !!(action.maxUsage || action.usageRemaining),
-    !!action.rollResolution || !!action.macros?.some(m => m.bardDamage || action.instrumentAction === 'bonus-damage') || !!action.effects?.some(e => e.effectType === 'status' && e.statusEntry && e.active !== false));
+    !!action.battleEvent?.length || !!action.rollResolution || !!action.macros?.some(m => m.bardDamage || action.instrumentAction === 'bonus-damage') || !!action.effects?.some(e => e.effectType === 'status' && e.statusEntry && e.active !== false));
   if (problem) return blocked(problem);
   if (!Number.isSafeInteger(count) || count < 1 || count > 1000000 || (count !== 1 && !saved.extraTargetAP))
     return blocked('Geçerli bir hedef sayısı gir.');

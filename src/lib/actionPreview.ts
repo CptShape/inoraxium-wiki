@@ -67,7 +67,7 @@ export function formulaRange(formula: string, values: Record<string, number>, lo
     }
     const [lo, hi] = visit(jsep(source));
     const offset = rolled ? modifier : 0;
-    const range: Range = [round(lo) + offset, round(hi) + offset];
+    const range: Range = [Math.floor(lo + offset), Math.floor(hi + offset)];
     return range.every(Number.isFinite) ? range : null;
   } catch {
     return null;
@@ -99,7 +99,7 @@ export function actionPreview(entry: Entry, action: CharacterAction, values: Rec
     }
     if (bonus && isBardDamage(entry,macro)) {
       const label = /^Damage\+/i.test(macro.name) ? 'Kombo ' : 'Hasar ';
-      effects.push(label + (range[0] === range[1] ? bardDamageText(range[0]) : display(range) + ' + %50 ses'));
+      effects.push(label + (range[0] === range[1] ? bardDamageText(range[0]) : display([Math.floor(range[0]*1.5),Math.floor(range[1]*1.5)])+' Ses'));
     } else if (macro.resultFormat === 'percent' && action.category === 'Heal') {
       effects.push('Hedef başına +%' + display(range) + ' HP');
     } else {

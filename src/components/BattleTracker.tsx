@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import {DeathPanel,ResolvePanel,DefineEvent} from './BattleResolution';
+import type {BattleMessage} from '../lib/battleEvents';
+import type {BattleResult} from '../lib/battleEncounterStore';
 import { BattleChat, VisibilityPanel, VitalPanel, labels } from './BattlePanels';
 import { BattleStartDialog } from './BattleStartDialog';
 import type { EditableVital } from '../lib/battleVitals';
@@ -141,7 +144,8 @@ function EncounterView({ store,id,uid,name,back,start }: {
   const [selectedId,setSelectedId] = useState('');
   const selected = rows.find(row => row.id === selectedId);
   const sheet = useBattleSheet(store,id,selected,uid,isDm);
-  const [panel,setPanel]=useState<{id:string;key:EditableVital|'settings'}>();
+  const [event,setEvent]=useState<BattleResult>();
+  const [panel,setPanel]=useState<{id:string;key:EditableVital|'settings'|'death'}>();
   const target=isDm && panel ? rows.find(row=>row.id===panel.id) : undefined;
   const editing=useBattleSheet(store,id,panel?.key==='settings'?undefined:target,uid,isDm);
   const [setup,setSetup]=useState<{row:string;mode:InitiativeMode|'auto';plan:NonNullable<Awaited<ReturnType<EncounterStore['initiative']>>>}>();
@@ -162,6 +166,7 @@ function EncounterView({ store,id,uid,name,back,start }: {
   };
   useEffect(() => {
     if (isDm && start && !started.current) { started.current = true; setDialog('add'); }
+    setEvent(undefined);
     if (!isDm) {setPanel(undefined);setSetup(undefined);}
     if (!isDm) setDialog(current => current === 'attribute' ? current : undefined);
   },[isDm,start]);
@@ -171,7 +176,7 @@ function EncounterView({ store,id,uid,name,back,start }: {
     const plan=await store.initiative(id,uid!,row,mode,answers);
     setSetup(plan?{plan,row,mode}:undefined);
   });
-  const post=(text:string)=>{
+  const post=(text:BattleMessage)=>{
     if (!uid || !selected) return;
     void store.post(id,uid,selected,text).catch(e=>setOperationError('Battle chat · '+errorText(e)));
   };
@@ -210,7 +215,7 @@ function EncounterView({ store,id,uid,name,back,start }: {
         <section className="battle-board" aria-label="Combat order">
           <header className="battle-round"><div><Flag size={18}/><div><strong>{battle.round ? 'Round ' + battle.round : 'Before the first turn'}</strong>
             <div>{current ? 'Current turn · ' + current.name : 'No active combatant'}</div></div></div>
-            {isDm && <button className="battle-primary" disabled={busy || !rowsReady || !rows.some(row=>row.status==='fighting')}
+            {isDm && <button className="battle-primary" disabled={busy || !rowsReady || !rows.some(row=>row.status==='fighting'||row.status==='downed')}
               onClick={() => void run(async () => {
                 const skipped = await store.advance(id,uid!,rows.map(row => row.id),battle,selected?.id);
                 if (skipped) return 'Turn advanced. End Turn could not update ' + skipped + ' because the sheet is read-only or unavailable.';
@@ -230,9 +235,12 @@ function EncounterView({ store,id,uid,name,back,start }: {
               <thead><tr><th scope="col">Status</th><th scope="col">Turn</th><th scope="col">Name</th><th scope="col">Armor / HP</th><th scope="col">Initiative</th><th scope="col">Action</th></tr></thead>
               <tbody>{ordered.map(row => <tr key={row.id} className={battle.turnId===row.id ? 'battle-current' : ''} data-status={row.status} aria-current={battle.turnId===row.id ? 'true' : undefined}>
                 <td>{isDm ? <select aria-label={'Status for ' + row.name} value={row.status} disabled={busy}
-                  onChange={e => void run(() => store.status(id,uid!,row.id,e.target.value as BattleStatus))}>
+                  onChange={e => e.target.value==='downed'?setPanel({id:row.id,key:'death'}):void run(() => store.status(id,uid!,row.id,e.target.value as BattleStatus))}>
                   {Object.entries(BATTLE_STATUSES).map(([status,label]) => <option key={status} value={status}>{label}</option>)}
-                </select> : <span>{BATTLE_STATUSES[row.status]}</span>}</td>
+                </select> : <span>{BATTLE_STATUSES[row.status]}</span>}
+                  {row.death && <button className="bt-death" disabled={!isDm} aria-label={'Death saves for '+row.name} onClick={()=>setPanel({id:row.id,key:'death'})}>
+                    <b>✓ {row.death.successes}/3</b> <b>✕ {row.death.failures}/3</b>
+                  </button>}</td>
                 <td><CombatantAp key={[uid,isDm,row.apVisibility].join('/')} row={row} store={store} id={id} uid={uid} isDm={isDm} busy={busy}
                   edit={(type,value) => void run(() => store.updateAp(id,uid!,row.id,type,value))}/></td>
                 <td><div className="battle-combatant"><button className="battle-sheet-link" type="button"
@@ -276,17 +284,24 @@ function EncounterView({ store,id,uid,name,back,start }: {
           {!selected && <p>Select a character.</p>}
           {selected && <p>{selected.name}</p>}
         </div>
-        <BattleChat key={[id,isDm,uid].join('/')} store={store} id={id} isDm={isDm}/>
+        <BattleChat open={setEvent} uid={uid} key={[id,isDm,uid].join('/')} store={store} id={id} isDm={isDm}/>
       </aside>
     </div>
+    {event && uid && <BattleDialog title={event.applied?'Geri al':'Etkiyi uygula'} close={()=>setEvent(undefined)}>
+      {!event.groups&&isDm?<DefineEvent entry={event} save={async groups=>{
+        await store.define(id,uid,event,groups);
+        setEvent({...event,groups,revision:event.revision+1});
+      }}/> : <ResolvePanel entry={event} rows={ordered} dm={isDm} cancel={()=>setEvent(undefined)}
+        submit={async(action,choices)=>{const result=await store.resolve(id,uid,event,action,choices);setNotice(result);}}/>}
+    </BattleDialog>}
     {setup && isDm && <BattleStartDialog {...setup.plan} cancel={()=>setSetup(undefined)}
       begin={plan=>{setSetup(undefined);roll(setup.row,setup.mode,plan.answers);}}/>}
-    {target && panel && <BattleDialog title={(panel.key==='settings'?'Settings':labels[panel.key])+' · '+target.name} close={()=>setPanel(undefined)}>
+    {target && panel && <BattleDialog title={(panel.key==='settings'?'Settings':panel.key==='death'?'Death Save':labels[panel.key])+' · '+target.name} close={()=>setPanel(undefined)}>
       {panel.key==='settings' ? <>
         <VisibilityPanel row={target} busy={busy} change={(key,mode)=>void run(()=>store.visibility(id,uid!,target.id,key,mode))}/>
         {operationError && <p role="alert">{operationError}</p>}
         <footer><button className="battle-primary" onClick={()=>setPanel(undefined)}>Done</button></footer>
-      </> : editing.character ? <VitalPanel field={panel.key} sheet={editing.character} close={()=>setPanel(undefined)}
+      </> : editing.character ? panel.key==='death'?<DeathPanel sheet={editing.character} current={target.death} cancel={()=>setPanel(undefined)} save={state=>store.status(id,uid!,target.id,'downed',state,target.death)}/> : <VitalPanel field={panel.key} sheet={editing.character} close={()=>setPanel(undefined)}
         apply={edit=>store.updateVital(id,uid!,target.id,edit)}/> :
         <p className="battle-dialog-body">{editing.unavailable?'Sheet unavailable.':'Loading…'}</p>}
     </BattleDialog>}

@@ -26,7 +26,7 @@ Bu liste yapay zekânın bilgi toplama kuralıdır. Aşağıdaki teknik sözleş
 | Koşullar ve kaynaklar | Her eşik için hedef, karşılaştırma ve değer. Harcama, geri kazanım ve geçici değişikliği ayır. “En az 2 AP olmalı” tek başına harcama belirtmez. “2 AP harcar” zaten yeterlilik kontrolü içerir. Açıkça ücretsizse AP maliyeti satırını çıkar. |
 | Her statü | Adı, hedefi, süresi ve süre birimi. Bir eyleme bağlıysa hangi eylemin uyguladığı. Hangi nitelikleri ne kadar artırdığı veya azalttığı, varsa yalnızca açıklama taşıdığı. Tekrar uygulandığında etkilerin birikip birikmeyeceğini veya sürenin yenilenip yenilenmeyeceğini netleştir. Bağımsız statüde başlangıçta aktif olup olmadığını ve süresi dolunca silinmesini mi yoksa devre dışı kalmasını mı istediklerini de sor. |
 
-Pasif bir statüye AP, okul veya büyü seviyesi sorma. Eylemle uygulanan statünün maliyetini ilgili eylemde bir kez tanımla. V1 her uygulamada ayrı, aktif bir statü yaratır ve normal süre sonunda siler. Kullanıcı süre yenileme, özel bitiş davranışı veya başka hedef istiyorsa bunu otomatikmiş gibi gösterme. Özel süreler elle takip edilir.
+Pasif bir statüye AP, okul veya büyü seviyesi sorma. Eylemle uygulanan statünün maliyetini ilgili eylemde bir kez tanımla. V1 her uygulamada ayrı, aktif bir statü yaratır ve normal süre sonunda siler. Kullanıcı süre yenileme, özel bitiş davranışı istiyorsa bunu otomatikmiş gibi gösterme. Başka hedefler için battleEvent kullan. Özel süreler elle takip edilir.
 
 ### Örnek konuşma
 
@@ -105,17 +105,17 @@ Kullanıcı birikmeyi seçerse JSON üret. Süre yenilemeyi seçerse v1'in sın�
 ## Contract
 
 - Root requires version 1, type spell or item, name and 1–32 actions. Optional description. Spell-only fields school and level are strings. Item-only quantity is a positive integer (default 1). An item enters General Items. Each spell enters General Spells. Every import creates a new entry.
-- Split independently activated modes into separate actions. Each requires name. Optional description, previewText, uses, recharge, extraTargetAP, conditions, costs, gains, statuses. Unknown keys fail validation. Each array can contain up to 32 entries. Name length 1–120, description up to 4000 characters. Whole numbers only, absolute maximum 1000000. File text limit 150000 characters.
+- Split independently activated modes into separate actions. Each requires name. Optional description, previewText, uses, recharge, extraTargetAP, conditions, costs, gains, statuses, battleEvent. Unknown keys fail validation. Each array can contain up to 32 entries. Name length 1–120, description up to 4000 characters. Whole numbers only, absolute maximum 1000000. File text limit 150000 characters.
 - Omit uses for unlimited activations. Positive uses initializes remaining and maximum. Optional recharge needs uses and accepts custom (manual default), round, battle, short-rest or long-rest. The chosen event restores the full action allowance. Existing limited spell uses also decrease once per activation. Each action owns a separate counter.
 - Use previewText for a short effect label (up to 120 characters) when the effect is described in prose. Keep costs, dice ranges and dynamic healing percentages out of the label. The card calculates these from the configured rules and macros. previewText is display-only.
-- For one cast with multiple targets, ask for the initial Combat AP cost and AP for each extra target. Put the initial cost in costs and the positive integer surcharge in extraTargetAP. By default it increases the Combat AP bar cost. If extra targets consume Reaction AP, set extraTargetAPType to "reaction". The player chooses how many Reaction AP to spend. Zero gives one target. Keep the base Combat AP cost separate and do not add a fixed Reaction AP cost unless it also applies to the first target. The sheet asks for the count when casting and spends the combined amount once. Include targeting instructions in the description. Effects on other sheets remain manual.
+- For one cast with multiple targets, ask for the initial Combat AP cost and AP for each extra target. Put the initial cost in costs and the positive integer surcharge in extraTargetAP. By default it increases the Combat AP bar cost. If extra targets consume Reaction AP, set extraTargetAPType to "reaction". The player chooses how many Reaction AP to spend. Zero gives one target. Keep the base Combat AP cost separate and do not add a fixed Reaction AP cost unless it also applies to the first target. The sheet asks for the count when casting and spends the combined amount once. Include targeting instructions in the description. Use battleEvent for DM-approved target effects in Live Battle Tracker.
 - The sheet saves combat mode with the character. Outside combat Play ignores Combat, Movement and Reaction AP bar costs and conditions. Uses, inventory, other costs and gains still apply.
 - Resource rules require kind (bar, attribute, item), name and amount. Each condition also requires operator from >=, >, =, !=, <, <=. Conditions are AND and read the effective sheet before payment. A threshold alone spends nothing. Use costs for actual payment. List each cost even when the same value also appears in conditions. Never repeat costs in native manual effects.
-- Costs and gains take positive integers. Combined costs must be affordable before gains. Bars use current points. A normal bar respects its maximum. Resource bars follow the sheet reset trigger. Items match inventory equipment and general items by name and spend quantity. To consume the newly imported item, use the reserved item name `$self`. It resolves to that exact new item even if another stack has the same name. Every action needs an actual cost, gain, status or limited use.
+- Costs and gains take positive integers. Combined costs must be affordable before gains. Bars use current points. A normal bar respects its maximum. Resource bars follow the sheet reset trigger. Items match inventory equipment and general items by name and spend quantity. To consume the newly imported item, use the reserved item name `$self`. It resolves to that exact new item even if another stack has the same name. Every action needs an actual cost, gain, status, battleEvent or limited use.
 - Attribute names span main, secondary, skills, other and resistance fields. Numeric costs change the stored base. Use conditions to check effective stats including equipment and active effects. Formula-driven fields can be checked but cannot be overwritten by spending or restoration. For a temporary buff use statuses instead of gains.
 - Status entries require name, positive duration and unit (round, minute, battle, short-rest, long-rest, custom). Optional description and modifiers. Each modifier requires kind attribute, name and signed whole amount. A cast creates a fresh active status on this character. Repeated casts stack separate instances. The existing sheet combines modifiers with sum or highest/lowest rules. Status expiration removes the instance. End Turn advances one round and 0.2 minutes. End Battle advances battle durations. Rests advance matching timers and deactivate round effects. Custom timers are manual.
 - Action costs, gains and new statuses commit together in the sheet draft. Changes persist automatically. Check the sync indicator before leaving. Insufficient resources, a depleted use counter, an inactive source status or a missing binding stop activation before payment. A missing, deleted or duplicated name must be mapped explicitly. Open the pencil for a binding change later.
-- Native macro dice rolls, scripts, local variables, equipment effects, battle targeting, enemy damage, saving throws, conditional branches, random costs, multi-character changes and Discord messages have separate controls. This JSON executes only the self-directed operations above. Never treat free text as an instruction that the engine executes. Describe manual steps explicitly and ask for approval before omitting mechanics that require them. A manual macro roll alone spends nothing. Legacy action cost text is a label.
+- Native macro dice rolls, scripts, local variables, equipment effects, battle targeting, enemy damage, saving throws, conditional branches, random costs, multi-character changes and Discord messages have separate controls. Only battleEvent can describe deferred target operations in v1. Never treat free text as an instruction that the engine executes. Describe manual steps explicitly and ask for approval before omitting mechanics that require them. A manual macro roll alone spends nothing. Legacy action cost text is a label.
 
 ## How native sheet systems interact
 
@@ -128,3 +128,27 @@ Include damage, healing, saving throw type and DC, target selection, duration an
 5. Scripts evaluate sheet conditions and may create linked statuses or adjust bars on configured events. Ending a turn reduces round timers, advances minutes by 0.2, replenishes round uses and resets turn-end bars. A short rest advances 60 minutes and one short-rest step. A long rest uses the entered minutes, advances two short-rest steps and one long-rest step, and restores both types of uses. End Battle advances battle timers, restores battle uses and resets battle-end bars. Existing scripts can react to these changes. Keep the same payment in exactly one system.
 6. Battle Settings, external macros and shared libraries keep their own schemas. This contract targets the Characters sheet's Play panel. Treat other applications as manual unless they explicitly consume v1 automation.
 - In Characters open the sheet, choose Play → Import JSON and open a file or paste its contents. Review bindings, import and check the sync indicator. Spells, Inventory and Statuses also expose the action editor. Existing actions can opt in with Automate. Switching back to manual mode removes only that action's automation after saving.
+
+## Live Battle Tracker · battleEvent
+
+Put an optional battleEvent array on the action. Each group prompts for a separate set of targets. Omit limit for multiple targets or set it to 1 for a single target. Separate groups cannot share targets. The DM confirms one transaction. For each target the combo array replaces effects when selected. Costs, gains and statuses on the action affect the caster once. Keep target statuses inside battleEvent only.
+
+```json
+{
+  "version": 1,
+  "type": "spell",
+  "name": "Echo",
+  "actions": [{
+    "name": "Cast",
+    "battleEvent": [
+      {"label":"Dostlar","effects":[{"kind":"healPercent","amount":15}]},
+      {"label":"Düşmanlar","effects":[
+        {"kind":"damage","type":"Sound","amount":240},
+        {"kind":"status","save":{"stat":"wis","dc":15},"status":{"name":"Shaken","rounds":2,"modifiers":{"ac":-2},"rollModifier":-1}}
+      ]}
+    ]
+  }]
+}
+```
+
+Operations are damage, heal, healPercent, armor (delta), setArmor, restoreArmor and status. All numeric fields are whole numbers. Use status.name with optional description, rounds (omit for one battle), rollModifier and modifiers keyed by the target's exact attribute ids. Save stat uses str, dex, con, int, wis or cha. Save succeeds above dc. Optional half applies half damage on success. Use onHit for a secondary effect requiring the preceding attack to land. Use up to 12 groups with 1–40 operations per branch. For dynamic amounts, assign sheet macros and wire them in the action editor after import.

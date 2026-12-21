@@ -6,7 +6,7 @@ export const INITIATIVE_FORMULA = '1d20 + @wis_mod + @initiative';
 export const AP_TYPES = ['combat', 'movement', 'reaction'] as const;
 export type ApType = typeof AP_TYPES[number];
 export const AP_LABELS: Record<ApType,string> = { combat:'Combat AP', movement:'Movement AP', reaction:'Reaction AP' };
-export const BATTLE_STATUSES = { fighting:'Fighting', stunned:'Stunned', defeated:'Defeated', unknown:'Unknown' } as const;
+export const BATTLE_STATUSES = { fighting:'Fighting', downed:'Downed', stunned:'Stunned', defeated:'Defeated', unknown:'Unknown' } as const;
 export type BattleStatus = keyof typeof BATTLE_STATUSES;
 export type InitiativeMode = 'normal' | 'adv' | 'disadv';
 
@@ -77,6 +77,7 @@ export interface BattleCombatant extends Omit<CombatSnapshot, 'ap' | 'vitals'> {
   vitals?: BattleVitals;
   // Legacy rows are readable only by the DM until their AP is migrated.
   ap?: CombatSnapshot['ap'];
+  death?:import('./deathSave').DeathState;
   status: BattleStatus;
   initiative: InitiativeResult | null;
   createdAt: number;
@@ -205,7 +206,7 @@ export function nextEncounterTurn(rows: BattleCombatant[], turnId: string | null
   const current = ordered.findIndex(row => row.id === turnId);
   for (let step = 1; step <= ordered.length; step++) {
     const index = (current + step) % ordered.length;
-    if (ordered[index].status === 'fighting') return {
+    if (['fighting','downed'].includes(ordered[index].status)) return {
       turnId: ordered[index].id,
       round: current >= 0 && current + step >= ordered.length ? round + 1 : Math.max(1, round),
     };

@@ -14,7 +14,7 @@ Bu rehber, bir karakterin kurallarını oynanabilir aksiyonlara dönüştürmek 
 | Karakter şablonu ve puanlar | Karakter blueprint’i |
 | Koşul, sabit ödeme ve kazanım, kullanım sayısı, süreli statü, hedef sayısı, kısa önizleme | Aksiyon v1 ve kaynak bağlama ekranı |
 | Formül, girdi, zar dalı, ekipman zinciri, enstrüman, savaş soruları | Karakter modelindeki ilgili alanlar ve bunları çalıştıran sheet kodu |
-| Rakibin kurtarması, hedef HP değişimi, isabet, kill doğrulama | Oyuncu veya DM. Yapılacak işi sonuçta belirt |
+| Rakibin kurtarması, hedef HP değişimi, isabet, kill doğrulama | Live Battle Tracker içinde battleEvent ve DM onayı. Karakter ekranı tek başına hedefleri değiştirmez |
 
 V1 ayrıştırıcısı izin verilen alanları denetler. Aşağıdaki karakter modeli parçalarını Import JSON dosyasına yapıştırma. Özellikle v1 içindeki `type: "item"` genel eşya oluşturur. Kuşanılabilir eşyanın yeri `inventory` dizisidir. Yeni bir kural mevcut alanlara sığmıyorsa eksik adımı açıkça belirt. Kod değişikliği yapılacaksa veri tipi, yürütme, önizleme, kopyalama, kaydetme ve testleri birlikte güncelle.
 
@@ -59,7 +59,7 @@ Kuşanma bonusu +2 CHA MOD pasif kalır. Aynı eşyanın aşağıdaki `instrumen
 |---|---|
 | `resonance` | 1 Combat AP ile `resonanceReady` açılır. Sonraki uygun Bard büyüsü bedel ve kullanım hakkını bir kez öder, iki bağımsız zar grubu üretir. Sabit etkiler ×2 gösterilir. Seviye 5, `isSpellCast: false` ve `rollResolution` hariçtir. Tritone için iki ayrı nota seti gerekir. Birikmeyen bağlı efektleri iki kez oluşturma. |
 | `countermelody` | Savaşta 0 Reaction AP, 1/1 kullanım, `1d20 + max(@int_mod, @wis_mod, @cha_mod)`. `replenishOnNatural20: true` savaşta doğal 20 ile yeniler. Bonustan sonra toplamın 20 olması yeterli değildir. |
-| `bonus-damage` | Kuşanılmış ve stokta bulunan enstrüman, Bard hasarına otomatik %50 ek ses hasarı verir. 455 taban hasar 227,5 ses ile 682,5 olur. Harici hasar için hesaplayıcıyı kullan. Otomatik hesaplanan sonuca tekrar ekleme. |
+| `bonus-damage` | Kuşanılmış ve stokta bulunan enstrüman, Bard hasarına otomatik %50 ek ses hasarı verir. 455 taban hasar 227 ses ile 682 olur. Küsuratı aşağı yuvarla. Harici hasar için hesaplayıcıyı kullan. Otomatik hesaplanan sonuca tekrar ekleme. |
 
 Bard büyüsünde hasar makrosunu `bardDamage: true` ile işaretle. Sistem ayrıca Bard okulunda Damage veya Hasar ile başlayan makro adlarını tanır. Notalar bir statüde yaşadığı için işareti açıkça ekle. Saldırı zarı, iyileştirme ve DC makrolarına hasar işareti koyma.
 
@@ -136,3 +136,9 @@ npm run build
 Battle Tracker ve çoklu ekran testleri için `demo-tracked-battles` Firestore emülatörü 127.0.0.1 üzerinde 8087 portunda çalışırken `BATTLE_TEST_EMULATOR=1` ile aynı Playwright yapılandırmasında `live-battle.spec.ts` çalıştır.
 
 [Tarayıcı testleri](../../tests/demo-game/character-desk.spec.ts) aksiyon sözleşmesindeki ilk iki JSON örneğini kullanır. Sözleşmeyi güncellerken bu örneklerin sırasını ve çalışabilirliğini koru.
+
+## Live Battle Tracker işlemleri
+
+- [Aksiyon sözleşmesindeki](action-blueprints.md) battleEvent gruplarını veya kalem → Battle Tracker → Hedef etkileri alanını kullan. Normal iyileştirme, Attack, Damage ve Damage+ makroları otomatik tanınır. Özel tanım otomatik eşlemenin yerine geçer. Karakter kaydında amountRoll, attackRoll ve dcRoll sıfırdan başlayan makro dizinleridir. İçe aktarma şablonunda sabit değerler kullan. Bir etkiyi hem karaktere uygulanan statuses listesine hem hedef listesine yanlışlıkla ekleme.
+- Hedef statüleri veri taşır. Başka karaktere kod, script veya makro göndermeyin. AC değişimi için hedefin ac kimliğini doğrula. Süreli etkilerin turunu, aynı kişiye iki kez uygulanmasını ve hasardan sonra geri almayı test et.
+- Statü, ekipman ve genel eşyada deathSave nesnesi bonus, initialSuccess, initialFail ve mode alanlarını destekler. mode normal, adv, disadv, success veya fail olabilir. Başlangıç değerleri yalnızca Downed geçişinde kullanılır. Sürekli bonuslar ve modlar her turda aktif kaynaklardan yeniden hesaplanır. Örneğin bir otomatik başlangıç başarısı için {"deathSave":{"initialSuccess":1}} kullan. Otomatik başarı modu her tur başarı verir. Statü editöründe Death Save bölümünden değiştirilebilir.

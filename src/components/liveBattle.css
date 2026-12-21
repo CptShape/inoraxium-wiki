@@ -223,8 +223,8 @@
 .bt-chat ol { margin:0; padding:0 14px; list-style:none; max-height:min(55dvh,620px); overflow:auto; }
 .bt-chat li { padding:12px 0; overflow-wrap:anywhere; line-height:1.45; }
 .bt-chat li+li { border-top:1px solid #403730; }
-.bt-chat header,.bt-setting,.bt-actions { display:flex; gap:6px; align-items:center; }
-.bt-chat header { color:#f2cd96; margin-bottom:3px; }
+.bt-chat-head,.bt-setting,.bt-actions { display:flex; gap:6px; align-items:center; }
+.bt-chat-head { color:#f2cd96; margin-bottom:3px; }
 .bt-chat time { margin-left:auto; font-size:12px; color:var(--bt-muted); }
 .bt-setting { justify-content:space-between; border-top:1px solid var(--bt-edge); padding:9px 0; overflow-wrap:anywhere; }
 .bt-setting button { flex:none; }
@@ -290,3 +290,21 @@
   .battle-table .battle-vitals { min-width:150px; }
   .battle-table .battle-armor-type span { font-size:13px; }
 }
+
+.live-battles .bt-chat li button { display:grid; background:transparent; border:0; padding:5px; text-align:left; width:100%; gap:3px; font-size:14px; justify-content:stretch; }
+.bt-chat small { display:block; color:#8ce4bf; font-size:13px; }
+.bt-chat-head strong { min-width:0; text-wrap:balance; }
+.bt-chat-head time { white-space:nowrap; flex:none; }
+.bt-chat-body { text-wrap:balance; }
+.bt-chat-body { display:flex; flex-wrap:wrap; column-gap:4px; }
+.bt-chat-body span { max-width:100%; }
+.bt-chat li:has(button) { padding:6px 0; }
+.bt-save-grid,.bt-targets,.bt-options { display:grid; gap:8px; grid-template-columns:repeat(2,minmax(0,1fr)); }
+.bt-targets { max-height:38vh; overflow:auto; }
+.bt-options { margin-top:12px; }
+.bt-options legend { margin-bottom:6px; }
+.battle-dialog :is(.bt-targets,.bt-options) button[aria-pressed=true] { border-color:#efbd76; color:#ffe6b8; background:#49331e; }
+.live-battles .battle-table .bt-death { display:grid; width:100%; gap:3px; margin-top:6px; padding:4px; font-size:13px; }
+.bt-death b { color:#91dab4; }
+.bt-death b+b { color:#f39797; }
+.battle-table [data-status=downed] select { color:#ffb177; border-color:#a86b46; }
