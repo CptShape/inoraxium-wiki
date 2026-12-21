@@ -1,0 +1,116 @@
+# Karakter otomasyonları · test ve devir rehberi
+
+Bu belge mevcut karakterlerin otomasyonunu kullanıcıyla birlikte sınarken uygulanacak oyun kararlarını ve test kapsamını kaydeder. Yeni karakter veya aksiyon üretilirken [karakter otomasyonu rehberi](character-automation.md), [karakter JSON sözleşmesi](character-blueprints.md) ve [aksiyon JSON sözleşmesi](action-blueprints.md) esas alınır. Battle Tracker için [savaş rehberi](../live-battles.md) de okunmalıdır. Dört karakterin 66 büyüsünün otomasyon ve manuel kalan kısımlarının özeti [büyü denetiminde](character-spell-audit.md) bulunur.
+
+## Mevcut durum
+
+- Otomasyonlu dört kopya Julius Vane (NEW), Ayrton Octappen (NEW), Gideon Blackwood (NEW) ve Aldric Vorn Arkwright (NEW). Bu dört kayıt private olarak CptShape hesabına bağlandı. Orijinaller ayrı kayıtlar. Görev sırasında canlı adı, kimliği, sahipliği ve erişim durumunu tekrar doğrula.
+- 66 büyü ve ilgili ekipman, eşya ve statüler aktarıldı. Sağlık kontrolü ve simülasyon geçti. Bu sonuç tüm oyun kurallarının kullanıcı tarafından kabul edildiği anlamına gelmez. Oynanış denetimi sürüyor.
+- Son özellik sürümü 8ad7f9c9. Spell Shield (2757d3bd) ve hedefe bağlı saldırı zarları (8ad7f9c9) canlıya yayınlandı. Gideon şablonu yeni kurala göre güncellendi. Mevcut aktif statü, kullanım hakları, HP, AP ve savaş durumu korunarak çalışıldı.
+- Kullanıcı action action test ederken saptadığı sorunu anlatacak. Gideon için önce Spell Shield ve Tools of Banishment üzerinde çalışıldı. Bu özellikler için otomatik testler geçti. Kullanıcı Tools of Banishment son sürümünü henüz oynanışta doğruladığını bildirmedi. Sonraki büyü Purifying Scorch olabilir. Kullanıcının getirdiği sırayı izle.
+- Battle Sandbox ve Combat Debug Log tasarım önerileri olarak konuşuldu. Bu aşamada mevcut Test Mode'u kullan. Yeni kapsam açılmadan Sandbox geliştirme işine girme.
+
+## Değişmez oyun kararları
+
+- Tüm küsuratlı mekanik sonuçları aşağı yuvarla. Sayısal direnç eksi ise hasar artar. IMMUNE sıfır hasar verir. Farklı hasar türlerini ayrı hesapla.
+- Hedef seçimi Cast sonrası Battle Chat'te gerçekleşir. Oyuncu önerir, DM uygular. Etkiler, kaynak bilgisi ve geri alma kaydı tek işlemde işlenir. Cast bedeli ilk kullanımda bir kez düşer. Hedefe uygulamanın geri alınması Cast bedelini iade etmez.
+- AP gereksinimleri savaş dışı kalkar. Diğer kaynak maliyetleri ile kullanım sayıları sürer. Combo yalnız sırayla kullanılabilecek düğmeleri barındıran plan listesidir.
+- Hedefin AC değeri aşılmalıdır. Doğal 1 isabet etmez, doğal 20 hasarı iki katına çıkarır. AC aşılamadığında Light zırhta hasar yok, Medium ve Heavy zırhta yarı hasar uygulanır. HP sıfıra inince ölüm veya Downed geçişi kendiliğinden yapılmaz.
+- Downed geçişini DM seçer. 10 ve üstü başarı, doğal 1 iki başarısızlık, doğal 20 iki başarı. Üç başarı veya başarısızlıkta sayaç durur. Son durum değişimini DM yapar. Başlangıç başarısı ve sürekli zar bonusları ayrı mekanizmalardır.
+- İzinli oyuncu karakterini savaşa kendisi bağlar. Aktif DM bağlı sheet'i doğrudan düzenleyebilir. Geçici örnek ve Quick Character kendi savaş verisini kullanır. Global Undo ve Version History farklı kapsamları korur.
+- Konum, mesafe, alan, itme, temas ve görüş OBS battle map üzerinde izlenir. Siteye konum feed'i bağlı değil. Koşullu etkiler listesinde gözlem gerektiren olayın tetikleyicisini göster. Otomatik kurtarma ve savunmalar için ayrı reaction penceresi açma.
+- Karakter türleri Tags ile kullanıcı tarafından etkinleştirilir. Örneğin Kanıbozuk, Kadim ve Vampir ayrı etiketlerdir. Statünün kendi adı değişse bile mekanik etiket çalışmalıdır. Etiketler başlangıçta kapalı. Hedefe bağlı saldırı bonusu için statüde targetRolls kullan.
+- Önizleme ve sonuçta ilk satırda etkileri, alt satırlarda hesap ve koşulları göster. Discord ve Battle Chat farklı ayrıntı seviyelerindedir. Chat hedef çözümündeki ikinci zar Discord'da gönderilmiş ilk Cast mesajını geriye dönük değiştirmez.
+
+## Gideon Blackwood (NEW) · test sırası
+
+Aşağıdaki tablo mevcut otomasyonun kapsadığı davranışı ve test edilecek alanı kaydeder. Her satırı güncel sheet açıklaması, makrolar, etiketler ve kodla karşılaştır. Kullanıcı bir mekanik değiştirdiğinde bu belgeyi de güncelle.
+
+| Büyü | Beklenen davranış ve önemli test |
+|---|---|
+| Spell Shield | Bir hedefi Long Rest'e kadar korur. Hedef sheet'te ve Koşullu etkilerde kalkan, Gideon'da hedef adını taşıyan takip statüsü görülür. Hedefli büyü uygulamasında Yine de uygula veya Spell Shield harca seçenekleri gelir. Harcama bu hedefteki tüm büyü etkilerini iptal ederek iki bağlı statüyü kaldırır. Yeni hedef önceki bağlı kalkanı kaldırır. Aynı savaş içindeki aktarımı, kendi üstüne kullanım, çoklu hedef, geri alma ve yeni kalkanla eski kararın geçersizleşmesini dene. |
+| Tools of Banishment | Üç tur boyunca Kanıbozuk hedeflere saldırı avantajı. Hedef seçerken kural görünür. DM Uygula dediğinde gerekiyorsa ikinci d20 atılır, aynı saldırının bileşenleri ortak zar kullanır. Zaten avantajlıysa korunur, dezavantajlıysa ilk d20 normal zar olarak seçilir. Doğal 1/20 ve AC son seçilen yüzle çözülür. Chat yeni Attack değerini ve yüzleri gösterir. Undo ve yeniden uygulama aynı ek yüzü kullanır. Kanıbozuk olmayan hedefe ek zar yok. Kill bildirimi Koşullu etkilerden süreyi üç tura yeniler. |
+| Purifying Scorch | 125 × (INT MOD + 1) Holy hasar. Hastalık/zehir etkisi veya aktif taşıyıcı etiketine karşı ×3. Etkilenen hedefin zehir/hastalık statüleri temizlenir, pasif taşıyıcıya Cleansed kaydı eklenir. 10 m konisini DM seçer. Normal ve hastalıklı hedef, hasar direnci, kalkan ve geri alma testleri. |
+| Detect Tainted | 10 m içindeki adayları seç. Kanıbozuk filtresi ve Kadim + Vampir/Kurtadam/Cadı istisnaları. Görünmezlik veya kılık değiştirme haritada değerlendirilir. |
+| Poxmaster’s Will | Kanıbozuk kaynaklı büyüde Acid, Poison, Disease, Mad veya Scared etkisi yerine maksimum HP %20 iyileşme. Poxmaster yemini bozuk etiketi bu pasifi durdurur. Yemin koşulunu oyuncu/DM işaretler. |
+| Infecto Parabellum | Üç farklı bileşen seç. Hazırlanan karışımı Koşullu etkilerden etkinleştir, ilk isabette harca. Iskada, kalkan engelinde ve geri almada kontrol et. Bileşenler sıra ile zehir 20×Level, Decay, −2 MAP, iki tur duvar arkası görüş, Darkvision kaybı, görüş cezası, iki tur 10×Level zehir, STR −1, tur başı CON kontrolü ve Cüce metali hariç zırh eritme. Sahneye bağlı Decay ve görüş sonuçları DM'de. |
+| Pox-Seer | Bir turluk görüş ve hedef hastalığı. Aktif görüşü %10 maksimum HP harcayarak bir tur uzat. Yetersiz HP veya görüş yoksa engelle. Bakteri toplama konumunu OBS üzerinden seç. |
+| Pox Bomb | Seçilen alandaki hedeflerde Poison/Disease, Heavy armor, AC −5 ve MAP −5 etkisi. Alan 12 m. Alan üyeliğini ve süresi dolduğunda modların geri gelmesini kontrol et. |
+| Poxigor Bioknight’s Bless | İyileştirme ve Poison/Curse/Disease ile 1–3 seviye büyü etkilerinin temizlenmesi. Etiket ve spellLevel bilgisi olmayan eski statüler manuel denetlenir. |
+| Sanctum Savior | İmparatorluk toprakları etiketi, %25 maksimum HP bedeli, WIS 11+ seçilen havuz, aksi halde rastgele havuz. Silence, Unconscious ve aktif seviye 4 büyü engelleri. Önceden alınan anlık seviye 4 hasar ve harita havuzu DM takibinde. |
+| Command Bad-blood | 30 m adayları. Normal Kanıbozuk otomatik, Kadim için Gideon WIS DC karşısında WIS, ölümcül hasta Kanıbozuk olmayanlar için avantajlı WIS. Etiketler, eşitlik ve çoklu hedef sonucu denetlenir. |
+
+### Gideon ekipmanları
+
+- AA Triventus Concordia Rifle küçük/büyük hazne ve mühimmat alt seçeneklerini kullanır. Büyük hazne atışı 3 duman harcar. Seçilen geçerli mühimmatın stoğunu yalnız bir kez düşür. Küçük hazne, büyük hazne, koni etkisi ve yetersiz kaynakları ayrı dene.
+- Demir mermi standart hasar. Gümüş mermi Kanıbozuk için iki kat hasar seçeneğini Discord ve Battle Chat'te açıkça gösterir. DM hedefe uygulanacak normal veya ×2 dalını seçer. Anti Şekil Değiştiren ve Lust mermilerinin özel etkisini kullanıcı henüz belirlemedi. Mühimmat adını raporla.
+- Silah, kolye, zırh, mühimmat, sarf eşyası ve pasifler için gerçek inventory kaydını incele. Açıklamadaki kural ile efektin kaynak kimliğini karşılaştır. Eski statünün mükerrer bonus üretmediğini doğrula.
+- HP ve diğer mevcut değerler oyun sırasında değişebilir. Test edebilmek için canlı karakterin kaynaklarını yapay olarak doldurma. Oyuncunun bilinçli istediği değer düzeltmesini ayrı tut.
+
+### Kontrol edilmesi gereken sınırlar
+
+- Kalkanın karşılıklı bağları savaş satırı ve mevcut savaş kimliğiyle çözülür. Savaş değiştirme, bağımsız Long Rest veya statünün elle silinmesi sonrası eski takip bağlantısını kontrol et. Bu durumların tamamı birlikte test edilmiş sayılmaz.
+- Hedefe bağlı saldırı yalnız Attack verisi taşıyan Battle Chat olaylarında çözülür. Hedefi sonradan tanımlanan düz metin zarlarda orijinal d20 yüzlerinin tamamı bulunmayabilir. Karmaşık ek zar formüllerini doğrudan sabit bonus gibi değerlendirme.
+- Hedefe bağlı ikinci d20 ile doğal 20 kullanım yenilemesi ve Discord paylaşımı ayrıca denetlenmelidir. İlk Cast sırasında yapılan doğal 20 yenilemesini hedef çözümündeki nihai zarla aynı anda tetiklenmiş kabul etme.
+
+## Diğer karakterler için onaylanmış özel kararlar
+
+| Karakter | Karar |
+|---|---|
+| Julius | Heal %30 + 2×CHA MOD, ekstra hedef 1 Combat AP. Encouriging Speech 1 + harcanan Reaction AP hedef sayısı, tam HP'de 2 AP indirim, aksi halde direnç sonrası zırh ve HP'den düşen toplam kadar iyileşme. |
+| Julius | Vos Can Magicae 100×(alan sahibinin INT MOD + 1). Magical Melodies CHA toplamı WIS DC, aynı his tekrar edince gelişmiş etki eskisinin yerini alır. Mental INT/WIS/CHA için Happy/Sad d4 ve Friend/Hopeless avantaj/dezavantaj. Mental temizliği DM yönetir. |
+| Julius | Crystal Violin her hasar veren Bard büyüsüne %50 ek ses, Resonant uygun büyünün iki bağımsız zarı ve tek maliyeti. Tritone sabit Si/Re/Fa, her nota hakkı üç tur. Re/Fa kombosu hasarı normal AC'ye tabi, itme AC'den bağımsız. Fa için Psychic ve Ses ayrı dirençler. Performative Fighter Silence kontrolü DM'ye ait. |
+| Julius | Sing the Pain Away ham hasarı isabet kontrolünden sonra ve dirençten önce böler. Koruyucuya ücretsiz, başka hedefe yönlendirirken koruyucudan 1 Reaction AP. Alan ve itme OBS üzerinden izlenir. Rhythm of Evasion Silence veya Su altında etiketiyle bastırılır. |
+| Ayrton | Disguise AP veya MAP seçimi, temas/saldırı sonrası karşılıklı DEX. Cunning Stab silah ve önden/arkadan seçimi. Stat Exchange en yüksek MOD ile bir sonraki manuel zar, otomatik kurtarmada seçim penceresi açılmaz. Forced Therianthropy ilk ve sonraki CON 12+, çoklu hedefi sürdüren INT 13+, son bağlantı kalktığında sahibin statüsü kalkar. |
+| Ayrton | Age Manipulation savaş dışında istekli INT 9+, isteksizde karşılaştırma. Savaşta yüksek MOD +2. Çocuk/yaşlı durumunda WIS hariç beş MOD −3. Body Elasticity 4,5 m'de +1, 6 m'de +2, bir sonraki uygun zara tek kullanım. Blood/O₂ tüm ilgili actionlarda bar ve eşik uyarısı. |
+| Ayrton | Hemorrphology tarif miktarı 0 olsa da üretilebilir. Blood maliyeti tarif başına; Lumen doz adedi seçilir, seçilen iksirin Blood maliyeti dozla çarpılır. Sinomorph ilk kullanım 2 AP, tekrarlar açıklamaya göre. Sinomorph'ların karmaşık sonuçları ve Eccessive Evolution debuff seçimi açık iş olarak tutulur. |
+| Aldric | A.E.G.I.S. FRAME iğne/kapsül modülü uygun kaynağı seçer, 2 AP ve bir mühimmat. Pressure açıklamada harcama öngörülmedikçe yalnız bonus verir. Arcane Catcher INT 18 başarılı, başarısızlıkta depolanan hasarı DM girer. Fırlatılan büyünün içeriğini DM belirler. |
+| Aldric | Risk Analysis, Project Analysis, Kinetic Calculation, Anti-projectile Field ve Rebalance konuya özgü bağlı statüleri kullanır. Field seviyeye göre engeller/yarılar veya geçirir, yakalanan nesne tek kullanımlık alınır/bırakılır. D-02 hasarda STR kontrolü ve koşullu yürüyüş DEX kontrolü, başarısız yürüyüşte turu DM bitirir. H-03 hareket kanaması ve maksimum MAP kontrolü kısmen manuel. |
+
+## Verimli doğrulama ve canlı uygulama
+
+1. Repo kökünde git durumunu kontrol et. Kullanıcıya test edilen eylemden beklenen davranış, bulunan somut hata ve değişiklik hakkında kısa bilgi ver.
+2. Bir sorun yalnız sheet verisindeyse kodu değiştirmeden ilgili kaydın doğrulanmış alanlarını güncelle. Kodu değiştirmek gerekliyse normal giriş noktalarını Play, Combo ve embedded Battle Tracker açısından denetle. Statü veya aksiyon kimliklerini gereksiz değiştirme.
+3. Yerel ve emülatör testleri için örnek karakterler kullan. Test Mode kaynakları ve gerçek sohbet/Discord'u etkilemez; kapsamı Play Cast/Use ile sınırlıdır. Gerçek testte webhook'a mesaj gönderme. Gizli karakter exportlarını, tokenları, .env dosyalarını ve debug loglarını repoya koyma.
+4. Küçük değişiklik için doğrudan ilgili birim testi ve TypeScript kontrolü. Hedef çözümü veya yetki/tur durumunu değiştiren özellikte ilgili entegrasyon testi (emülatör) ve daraltılmış tarayıcı senaryosu. Paylaşılan kodun kapsamlı değiştirilmesinde geniş regresyon seti. Yayından önce build. Başarılı testleri gereksiz tekrarlama, hataları ele al ve sonucu doğru raporla.
+5. Yayın main üzerinden GitHub Pages. Kullanıcının bu otomasyon çalışması için izin verdiği yayın akışını kullan. Kod yayını gerekiyorsa ilgili workflow'un başarılı olduğunu ve yeni asset'in canlıda servis edildiğini doğrula. Firestore rules değişirse AGENTS.md emülatör, aktif release, rules-only deploy ve sonradan doğrulama talimatlarına uy.
+6. Canlı veri taşımasında güncel belgeyi oku, alan bazlı değişikliği hazırla, Version History kaydı oluştur, updateTime önkoşulu ile yaz ve geri okuyarak doğrula. Eski snapshot ile yeni oyun verilerini ezme. Dört karakter kopyasını tekrar yaratma.
+7. Yapılan değişikliği rehberde ilgili mekanik altında kaydet. Kullanıcıya manuel kalanları ve test kapsamını açıkça bildir.
+
+### Hızlı test komutları
+
+PowerShell ile repo kökünde çalıştır. Yalnız ilgili test dosyasını seç.
+
+~~~powershell
+npx tsc --noEmit --pretty false
+npx vitest run src/lib/targetRolls.test.ts src/lib/battleEvents.test.ts
+npm run build
+~~~
+
+Emülatör için yerel Firebase CLI kullan. Kurulumda 8087 portu ve demo proje tanımlı olmalıdır. Üretim Firebase projesine test yazma.
+
+~~~powershell
+firebase emulators:start --only firestore --project demo-tracked-battles
+~~~
+
+Ayrı terminalde
+
+~~~powershell
+$env:BATTLE_TEST_EMULATOR='1'
+npx vitest run tests/linked-combat.test.ts
+npx playwright test --config playwright.demo-game.config.ts live-battle.spec.ts
+~~~
+
+Sadece sheet arayüzü değişmişse ilgili character-desk veya character-roster senaryosunu çalıştır. Son hedefe bağlı zar değişikliğinde 168 Vitest testi (bağlı savaş testi dahil), 4 Live Battle Playwright testi, TypeScript ve build geçti. Bu sayı gelecekte değişebilir. Kullanıcı onaylı oynanış kontrolü için bu sayıları tek başına yeterli sayma.
+
+## Yeni sohbet için başlangıç prompt'u
+
+~~~text
+Inoraxium Wiki projemizde Gideon Blackwood (NEW) karakterinin otomasyonlarını action action test etmeye devam ediyoruz. Aynı repo ve canlı site üzerinde çalışıyoruz. Önce AGENTS.md, docs/blueprints/character-automation.md ve docs/blueprints/character-qa.md dosyalarını oku. Gerektiğinde bunların bağlantı verdiği battle tracker, aksiyon sözleşmesi ve 66 büyülük denetim belgelerine başvur.
+
+Spell Shield ve Tools of Banishment düzeltildi ve canlıya yayınlandı. Sonuncusunda hedefe bağlı zar sistemi eklendi. Güncel oyun kuralları ve manuel kalan durumlar devir rehberinde. Ben şimdi Gideon'un sonraki actionlarını kendim oynayarak sana bulduğum sorunları tek tek anlatacağım. Sorunun kapsamına göre mevcut sheet verisini ve ilgili kodu incele, gerekiyorsa düzelt. Bütün karakterleri tekrar sıfırdan taşıma.
+
+Gideon Blackwood (NEW) üzerinde çalış. Canlı oyun durumu ve orijinal sheet'ler korunsun. Kullanıcı dostu önizlemeler, kısa Battle Chat sonuçları, DM onaylı hedef etkileri, geri alma ve kaynak maliyetleri mevcut standartlara uysun. Gerekli, gerçekten belirsiz oyun kararı varsa bana sor. Küçük değişikliklerde ilgili testleri çalıştır ve her defasında bütün test paketini tekrarlayarak gereksiz zaman harcama. Paylaşılan mekanikte risk varsa uygun entegrasyon testlerini ekle. Gerekli canlı yayın ve sheet güncellemesini tamamla; yeni mekanikleri documentation'a da ekle.
+
+İlk test bulgumu paylaşacağım. Ondan sonra ilgili action'a odaklanarak ilerleyelim.
+~~~

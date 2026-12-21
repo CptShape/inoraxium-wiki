@@ -1,6 +1,8 @@
 # Characters ve Play otomasyonu
 
-Bu rehber, bir karakterin kurallarını oynanabilir aksiyonlara dönüştürmek ve eski statüleri taşımak için kullanılır. Julius Vane Copy örneklerindeki katsayılar, okullar ve süreler o karakterin oyun kurallarıdır. Başka karaktere yöntemi taşı, değerleri kendi kaynağından doğrula.
+Bu rehber, bir karakterin kurallarını oynanabilir aksiyonlara dönüştürmek ve eski statüleri taşımak için kullanılır. Julius Vane (NEW) örneklerindeki katsayılar, okullar ve süreler o karakterin oyun kurallarıdır. Başka karaktere yöntemi taşı, değerleri kendi kaynağından doğrula.
+
+Mevcut dört otomasyonu gözden geçirmek için [karakter test ve devir rehberini](character-qa.md) kullan. Battle Tracker davranışı için [savaş rehberi](../live-battles.md) geçerlidir.
 
 ## 1. Önce kapsamı belirle
 
@@ -61,7 +63,7 @@ Kuşanma bonusu +2 CHA MOD pasif kalır. Aynı eşyanın aşağıdaki `instrumen
 | `countermelody` | Savaşta 0 Reaction AP, 1/1 kullanım, `1d20 + max(@int_mod, @wis_mod, @cha_mod)`. `replenishOnNatural20: true` savaşta doğal 20 ile yeniler. Bonustan sonra toplamın 20 olması yeterli değildir. |
 | `bonus-damage` | Kuşanılmış ve stokta bulunan enstrüman, Bard hasarına otomatik %50 ek ses hasarı verir. 455 taban hasar 227 ses ile 682 olur. Küsuratı aşağı yuvarla. Fa kombo 1885 Psychic ve 942 Ses içerir. İki direnci ayrı uygula, tam sayı sonuçlarını topla, sonra zırh ve HP düş. Performative Fighter isabetinde Silence DC 10 kontrolü DM’de kalır. Harici hasar için hesaplayıcıyı kullan. Otomatik hesaplanan sonuca tekrar ekleme. |
 
-Bard büyüsünde hasar makrosunu `bardDamage: true` ile işaretle. Sistem ayrıca Bard okulunda Damage veya Hasar ile başlayan makro adlarını tanır. Notalar bir statüde yaşadığı için işareti açıkça ekle. Saldırı zarı, iyileştirme ve DC makrolarına hasar işareti koyma.
+Bard büyüsünde hasar makrosunu `bardDamage: true` ile işaretle. Sistem ayrıca Bard okulunda Damage veya Hasar ile başlayan makro adlarını tanır. Tritone notaları kalıcı büyü modlarıdır. Eski statü kaynaklı notaları taşırken de işareti açıkça koru. Saldırı zarı, iyileştirme ve DC makrolarına hasar işareti koyma.
 
 ## 5. Savaş başlangıcı ve reroll
 
@@ -124,6 +126,11 @@ const ring: StartQuestion[] = [{
 | Girdi, Cast, tekrar, kaydetme ve Discord | [Characters.tsx](../../src/components/Characters.tsx) |
 | Savaş planı ve sayaçlar | [battleStart.ts](../../src/lib/battleStart.ts), [BattleStartDialog.tsx](../../src/components/BattleStartDialog.tsx) |
 | Zaman ve yenilenme | [characterTime.ts](../../src/lib/characterTime.ts) |
+| Etiketler, bastırma, zar ve eşikler | [combatRules.ts](../../src/lib/combatRules.ts), [CombatTags.tsx](../../src/components/CombatTags.tsx) |
+| Hedefe bağlı saldırı kuralları ve zar yüzleri | [targetRolls.ts](../../src/lib/targetRolls.ts), [battleEventSchema.ts](../../src/lib/battleEventSchema.ts) |
+| Hedef seçimi, kalkan kararı ve zar önizlemesi | [BattleResolution.tsx](../../src/components/BattleResolution.tsx) |
+| Hedef çözümü, bağlantılar, geri alma ve tur | [battleEvents.ts](../../src/lib/battleEvents.ts), [battleEncounterStore.ts](../../src/lib/battleEncounterStore.ts) |
+| Koşullu etkiler ve sohbet | [BattleTracker.tsx](../../src/components/BattleTracker.tsx), [BattlePanels.tsx](../../src/components/BattlePanels.tsx) |
 
 Repo kökünde çalıştır.
 
@@ -132,6 +139,8 @@ npx vitest run src/lib/actionBlueprint.test.ts src/lib/actionPreview.test.ts src
 npx playwright test --config playwright.demo-game.config.ts character-desk.spec.ts character-roster.spec.ts
 npm run build
 ```
+
+Küçük düzeltmelerde önce değişen mekanizmanın ilgili testi, ardından TypeScript kontrolü (`npx tsc --noEmit`) yeterlidir. Paylaşılan hedef çözümü, erişim, seri hale getirme veya tur davranışında ilgili entegrasyon ve tarayıcı senaryolarını ekle. Üretim kodu yayını öncesinde derlemeyi doğrula. Aynı değişiklik için geçtiği bilinen geniş testleri tekrar çalıştırma.
 
 Battle Tracker ve çoklu ekran testleri için `demo-tracked-battles` Firestore emülatörü 127.0.0.1 üzerinde 8087 portunda çalışırken `BATTLE_TEST_EMULATOR=1` ile aynı Playwright yapılandırmasında `live-battle.spec.ts` çalıştır.
 
@@ -186,10 +195,12 @@ Tags → Statüler altında saldırganın statüsünü aç. Hedef etiketine gör
 - Saldırı toplamıyla birlikte d20 yüzlerini orijinal sırada taşı. Aynı saldırının alt etkileri aynı `attackRoll` indeksini kullanır. Saldırı formülünün d20 ve ona eklenen sabit bonuslar şeklinde olması gerekir.
 - Önizleme zar atmaz. DM uygularken güncel etiketleri kontrol et. Aynı yöndeki avantajlar birikmez. Karşıtlar birbirini götürür ve ilk d20 kullanılır. Sayısal bonuslar toplanır. Son doğal sonuç AC ve kritik kontrolüne gider.
 - Ek d20’yi DM işlem kaydında sakla. Geri almak hedef etkilerini ve sonuç görünümünü geri çeker. Aynı mesaj tekrar uygulandığında aynı ek yüz kullanılır.
+- `attackDice` orijinal yüz sırası, `attackMode` adv/disadv/cancelled (normalde boş), `natural` seçilen yüz, `attackId` ortak saldırı kimliğidir. `attackResults` çözülmüş sonuçları sohbet kartında gösterir. Bunlar çalışma zamanı alanlarıdır. Yeni Cast olmadan yeniden zar üretme. Eski mesajlarda iki yüz yoksa yalnız saklanan doğal yüz kullanılabilir. Hedef önizlemesinde yetkili olunan sheet bilgisini kullan, gizli hedefin etiketini DM onayına bırak.
+- `targetRolls` etkin statüye bağlıdır. Etiketler ve bonuslar DM uygularken canlı veriden hesaplanır. Bir silaha özel kural için uygun etkin statü kaynağı oluştur. Hedefe ait kuralları aynı saldırının her hasar parçasına ayrı zar attırmadan uygula.
 
 ### Spell Shield
 
-Gideon’un hedef statüsünde `mechanic: "shield"` ve `Spell Shield` etiketi kullan. Hedefteki kalkan ve büyü sahibindeki `Shield Owner` takibi Long Rest sürelidir. Genel statüler için `folderId: null` yaz. Savaş satırı, oluşturulma zamanı ve savaş kimliğiyle bağlantıyı doğrula. Büyü hedefinde “Yine de uygula” kalkanı korur. “Spell Shield harca” yalnız o hedefteki bütün etkileri engeller. DM onayı öncesi kalkan silinirse ya da değişirse kararı yenile. Başka bir hedefe taşıma ve harcama sırasında iki taraftaki değişiklikleri aynı geri alma kaydına yaz.
+Gideon’un hedef statüsünde `mechanic: "shield"` ve `Spell Shield` etiketi kullan. Hedefteki kalkan ve büyü sahibindeki `Shield Owner` takibi Long Rest sürelidir. Genel statüler için `folderId: null` yaz. Savaş satırı, oluşturulma zamanı ve savaş kimliğiyle bağlantıyı doğrula. Büyü hedefinde “Yine de uygula” kalkanı korur. “Spell Shield harca” yalnız o hedefteki bütün etkileri engeller. DM onayı öncesi kalkan silinirse ya da değişirse kararı yenile. Başka bir hedefe taşıma ve harcama sırasında iki taraftaki değişiklikleri aynı geri alma kaydına yaz. Kalkan seçimi `Selection.shields` içinde satır, statü kimliği ve keep/spend olarak taşınır. Kalkanı harcamak Cast bedelini iade etmez. Karar hedef bazındadır. Aktif kalkan ve sahibinin takip statüsü Statuses, Active Statuses ve Koşullu etkiler üzerinden görülebilir. Kalkanı gizli hedefte uygularken public sohbet veya sahibin takip statüsünde gizli hedef adını gösterme.
 
 ### Regresyon kontrolü
 

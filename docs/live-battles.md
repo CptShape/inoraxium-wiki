@@ -40,7 +40,7 @@ Select a name to inspect that combatant’s perspective. A yellow circle means N
 
 ## Battle chat
 
-The sidebar shows the 60 latest results, newest first. Initiative, Toolbox rolls, Play actions and macro rolls inside the tracker send short results independently of Discord. Results rolled while Unknown stay DM-only even after revealing a row. Public rolls remain in history after hiding or removing a combatant. No manual HP, AC or AP changes are broadcast. Deleting the battle clears both histories.
+The sidebar shows the 60 latest results, newest first. Initiative, Toolbox rolls, Play actions and macro rolls inside the tracker send short results independently of Discord. Results rolled while Unknown stay DM-only even after revealing a row. Public rolls remain in history after hiding or removing a combatant. Routine direct HP, AC and AP adjustments do not create chat entries. A negative HP or Armor adjustment may generate a Divert event for a protected target. Deleting the battle clears both histories.
 
 The Armor / HP column reads HP and Armor bars and the AC and Armor Type attributes. Armor Type codes 0–4 represent No armor, Light, Medium, Heavy and Encumbered. The Toolbox rolls an attribute or skill for the selected readable sheet, with normal, advantage or disadvantage and an extra modifier. Main attribute checks use the calculated modifier. Active flat status roll modifiers are included.
 
@@ -60,6 +60,8 @@ Deploy the updated Firestore rules and site build together. A battle’s current
 
 Click the action result, choose targets in order and select normal or combo damage. Signed-in players propose targets. The current DM can review, change, reject or apply the proposal. DM-only messages stay private. A DM can attach effects to unrecognized actions with Etki ekle. Persistent action definitions belong in the sheet automation editor. Only targets the DM can edit can be updated. A missing or inaccessible target stops the entire transaction.
 
+Target-based attack rules are configured on an active attacker status under Tags → Statüler → Hedef etiketine göre saldırı. Rules can match character tags, active status tags or armor type. Target selection previews the applicable rule. DM approval resolves advantage, disadvantage and flat bonuses against current data, stores the additional die in the DM receipt, and displays the final attack in chat. Opposing modes cancel to the first original d20. Undo removes applied effects and the resolved display. Reapplying the same message reuses its additional die. Hidden target details follow sheet access.
+
 An attack must beat AC. A failed attack deals zero against light armor and half against medium or heavy armor. A natural 1 misses and a natural 20 doubles damage. Apply typed resistance before spending armor, then subtract the balance from HP. Healing is capped at maximum HP. Undo removes just the created status ids and reverses the recorded bar changes. The caster keeps the original payment. A message revision prevents duplicate approvals.
 
 ## Downed
@@ -68,7 +70,7 @@ HP changes never set a battle status. Selecting Downed opens a setup dialog. Con
 
 ## Linked effects
 
-Resolve battle effects on DM approval. Source links contain the encounter, row and creation time. A player can propose targets. Spell Shield is a per-target choice inside the existing picker. The player may suggest keeping or spending a visible shield. The DM confirms against the current status ID. Spending cancels every operation for that target only. Keeping applies the spell without consuming the shield. An out-of-date decision must never consume a newer shield. Commit all touched sheets and derived results together, with reads before writes. Reverse an applied Divert before undoing the original hit.
+Resolve battle effects on DM approval. Source links contain the encounter, row and creation time. A player can propose targets. Spell Shield is a per-target choice inside the existing picker. The player may suggest keeping or spending a visible shield. The DM confirms against the current status ID. Spending cancels every operation for that target only. Keeping applies the spell without consuming the shield. An out-of-date decision must never consume a newer shield. Shield and the caster’s named tracking status last until Long Rest. Spending removes both linked statuses when present. A successful new placement replaces the previous linked protection in the same encounter. Both appear in conditional effects and the general status list. Commit all touched sheets and derived results together, with reads before writes. Reverse an applied Divert before undoing the original hit.
 
 Protection splits damage after the attack check and before typed resistance. Odd points remain with the protected target. Redirected damage cannot create another Divert. For a protected character, a negative manual HP or armor adjustment offers the same split as untyped damage. Absolute corrections and healing never split. Turn damage also produces a Divert message.
 
