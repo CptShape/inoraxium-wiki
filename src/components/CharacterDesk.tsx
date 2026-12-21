@@ -242,11 +242,12 @@ function TargetDialog({ effects, entry, action, choices, inCombat, cancel, confi
 export function ActionButtons({ reroll, instrument, values, modifier, inCombat, action:base, entry, source, choices, editable, edit, cast, report, resend, busy }: {
   reroll?: React.ReactNode; instrument: ReturnType<typeof instrumentEffects>; values: Record<string, number>; modifier: number;
   inCombat: boolean; action: CharacterAction; entry: Entry; source: Source; choices: Target[]; editable: boolean;
-  edit: (ref: ActionRef) => void; cast: (ref: ActionRef, count: number,index:number,units:number) => void;
+  edit: (ref: ActionRef) => void; cast: (ref: ActionRef, count: number,index:number,units:number,ingredients:number[]) => void;
   report?: CastReport | null; resend: () => void; busy: boolean;
 }) {
   const pool='magazine' in entry?entry.magazine:undefined;
   const [selected,pick]=useState<number>();
+  const [ingredients,choose]=useState<number[]>([]);
   const index=selected??(base.magazine==='fire'?Math.max(0,base.options?.findIndex(o=>o.doseId&&pool?.loaded[o.doseId])??0):0);
   const [amount,change]=useState(String(base.spend?.min??0));
   const units=amount===''?NaN:Number(amount);
@@ -256,10 +257,17 @@ export function ActionButtons({ reroll, instrument, values, modifier, inCombat, 
   if (instrument.resonance && canResonate(entry,action)) effects.unshift('Resonant Casting · ×2');
   const [selecting, setSelecting] = useState(false);
   const plan = isAutomation(action.automation) ? castPlan(action.automation, choices, inCombat) : undefined;
-  const { reason,changes } = previewAction(entry, action, choices, inCombat);
+  const { reason:blocked,changes } = previewAction(entry, action, choices, inCombat);
+  const mixture=base.mixture;
+  const reason=blocked||(mixture&&ingredients.length!==mixture.count?mixture.count+' farklı etki seç.':'');
   return <div className="action-controls">
     {pool&&base.magazine&&<small>Lumen · {Object.values(pool.loaded).reduce((n,x)=>n+x,0)} / {pool.capacity}
       {base.options?.filter(o=>o.doseId&&pool.loaded[o.doseId]).map(o=>' · '+o.label+' ×'+pool.loaded[o.doseId!])}</small>}
+    {mixture&&<fieldset className="my-2 space-y-1"><legend>Karışım · {ingredients.length}/{mixture.count}</legend>
+      {mixture.effects.map((label,i)=><label className="flex gap-2 items-start" key={i}>
+        <input type="checkbox" checked={ingredients.includes(i)} disabled={!ingredients.includes(i)&&ingredients.length>=mixture.count}
+          onChange={e=>choose(e.target.checked?[...ingredients,i]:ingredients.filter(n=>n!==i))}/>{label}</label>)}
+    </fieldset>}
     {!!base.options?.length&&<label className="cast-choice">Seçenek
       <select value={index} onChange={e=>pick(Number(e.target.value))}>{base.options.map((o,i)=>{
         const item=o.costs?.find(r=>r.kind==='item');
@@ -273,6 +281,8 @@ export function ActionButtons({ reroll, instrument, values, modifier, inCombat, 
         {[...plan.costs,...plan.gains].map((r,i) => <span key={'r'+i} className={i < plan.costs.length ? 'spend' : 'gain'}>{i < plan.costs.length ? '−' : '+'}{Number.isFinite(r.amount)?r.amount:'?'} {resolve(r,choices)?.name || r.name}</span>)}
         {!inCombat && action.automation?.costs.some(c => apType(c, choices)) && <span>0 AP</span>}
         {plan.extraTargetAP && <span>{inCombat ? 'Ek hedef başına ' + plan.extraTargetAP + (plan.extraTargetAPType === 'reaction' ? ' Reaction AP' : ' AP') : 'Çoklu hedef'}</span>}
+        {action.speech&&<span className="gain">{action.speech==='discount'?'Speech · 2 AP indirim':'Speech · Verilen hasar kadar iyileş'}</span>}
+        {!!action.storedBonus&&<span className="gain">Arcane Catcher +{action.storedBonus}</span>}
         {base.magazine==='load'&&!reason&&<span className="gain">+{units} doz</span>}
         {base.magazine==='fire'&&<span className="spend">−1 doz</span>}
         {plan.gains.filter(r=>r.overflow==='clamp').map((r,i)=>{
@@ -291,10 +301,10 @@ export function ActionButtons({ reroll, instrument, values, modifier, inCombat, 
     </div>
     {editable && <div className="desk-tools">
       <button title="Edit automation" aria-label={'Edit automation for ' + action.name} onClick={() => edit(ref)}><Pencil size={14}/>{!plan && 'Automate'}</button>
-      {plan && <button className="hero-btn" disabled={!!reason || busy} onClick={() => plan.extraTargetAP ? setSelecting(true) : cast(ref, 1,index,units)}><Sparkles size={14}/>{action.instrumentAction === 'bonus-damage' ? 'Hesapla' : source === 'spells' && action.isSpellCast !== false ? 'Cast' : 'Use'}</button>}
+      {plan && <button className="hero-btn" disabled={!!reason || busy} onClick={() => plan.extraTargetAP ? setSelecting(true) : cast(ref, 1,index,units,ingredients)}><Sparkles size={14}/>{action.instrumentAction === 'bonus-damage' ? 'Hesapla' : source === 'spells' && action.isSpellCast !== false ? 'Cast' : 'Use'}</button>}
     </div>}
     {selecting && editable && plan?.extraTargetAP && <TargetDialog effects={effects} entry={entry} action={action} choices={choices} inCombat={inCombat}
-      cancel={() => setSelecting(false)} confirm={count => { setSelecting(false); cast(ref, count,index,units); }}/>}
+      cancel={() => setSelecting(false)} confirm={count => { setSelecting(false); cast(ref, count,index,units,ingredients); }}/>}
     {report?.key === actionKey(ref) && <div className="cast-result" role="status">
       <strong>{report.summary}</strong>
       {report.instructions && <p>{report.instructions}</p>}

@@ -127,3 +127,53 @@ it('calculates armor recovery and percentage damage from the target',()=>{
   expect(combatSnapshot(repaired).vitals.armor.current).toBe(50);
   expect(hp([{kind:'currentHpDamage',amount:60}])).toBe(501);
 });
+
+describe('conditional events',()=>{
+  it('checks caster thresholds before allowing target selection',()=>{
+    const gated={...action,requireCheck:true,battleEvent:[{label:'Target',effects:[hit]}]};
+    const cast=(value:number)=>castMessage(entry,gated,[{name:'INT',value,dc:10}],1,'');
+    expect(cast(9).groups).toBeUndefined();
+    expect(cast(10).groups).toHaveLength(1);
+  });
+  it('applies heavy armor temporarily and rolls a save only for legendary',()=>{
+    const original=actor();
+    const heavy=applyEffects(original,[{kind:'status',status:{name:'Pox',forceHeavy:true}}]);
+    expect(combatSnapshot(heavy.sheet).vitals.armorType).toBe(3);
+    const spell=castMessage({...entry,name:'Unfortissimo'},action,[{name:'CHA',value:12}],1,'').groups![0];
+    expect(applyEffects(original,spell.combo!,()=>13).statuses).toHaveLength(0);
+    expect(applyEffects(original,spell.combo!,()=>12).statuses).toHaveLength(1);
+  });
+  it('only credits available movement on a failed save and restores it on undo',()=>{
+    const op:Operation={kind:'drainMovement',amount:1,save:{stat:'cha',dc:14}};
+    const original=actor();
+    const result=applyEffects(original,[op],()=>14);
+    expect(result.stolen).toBe(1);
+    expect(applyEffects(original,[op],()=>15).stolen).toBe(0);
+    expect(applyEffects(result.sheet,[op],()=>1).stolen).toBe(0);
+    const restored=reverseEffects(result.sheet,{...result,row:'x',createdAt:0});
+    expect(combatSnapshot(restored).ap.movement.current).toBe(1);
+    expect(applyEffects(original,[{kind:'bleed',amount:23}]).sheet.statuses?.at(-1)?.turnDamage).toBe(23);
+  });
+});
+
+it('upgrades only after a second failed WIS save and restores the first on undo',()=>{
+  const melody=castMessage({...entry,name:'Magical Melodies'},{...action,name:'Calming Melody',description:'Battle\nSLEEP\nMore'},[{name:'CHA',value:15}],1,'').groups![0];
+  const one=applyEffects(actor(),melody.effects,()=>15);
+  const two=applyEffects(one.sheet,melody.effects,()=>10);
+  expect(two.sheet.statuses?.map(s=>s.name)).toEqual(['SLEEP']);
+  expect(reverseEffects(two.sheet,{...two,row:'x',createdAt:0}).statuses).toEqual(one.sheet.statuses);
+});
+it('heals only actual damage after resistance and limits the heal to missing HP',()=>{
+  const target=actor();
+  target.resistances=[{id:'sound',name:'Sound',value:'50'}];
+  const damage=castMessage(entry,{...action,speech:'heal'},[{name:'Attack',value:21},{name:'Damage (Sound)',value:455}],1,'');
+  const result=applyEffects(target,damage.groups![0].effects);
+  expect(result.healing).toBe(227);
+  expect(combatSnapshot(result.sheet).vitals.hp.current).toBe(874);
+  expect(combatSnapshot(applyEffects(result.sheet,[{kind:'heal',amount:result.healing}]).sheet).vitals.hp.current).toBe(1001);
+});
+it('catches on 18, otherwise stores the DM amount',()=>{
+  const cast=(value:number)=>castMessage(entry,{...action,arcaneCatcher:true},[{name:'INT',value}],1,'').groups![0].effects[0];
+  expect(applyEffects(actor(),[cast(18)]).sheet.statuses?.[0].actions?.[0].usageRemaining).toBe('1');
+  expect(applyEffects(actor(),[{...cast(17),amount:230}]).sheet.statuses?.[0].storedDamage).toBe(230);
+});

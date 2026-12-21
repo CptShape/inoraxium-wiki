@@ -5,6 +5,7 @@ describe('action preview', () => {
   it('computes independent dice bounds without rolling', () => {
     const random = vi.spyOn(Math, 'random');
     try {
+      expect(formulaRange('DC(10, 1d20 + @int_mod)',{int_mod:4},{})).toEqual([5,24]);
       expect(formulaRange('1d20 * 100', {}, {})).toEqual([100,2000]);
       expect(formulaRange('1d20 - 1d6', {}, {})).toEqual([-5,19]);
       expect(formulaRange('2d20kh1 * -5', {}, {})).toEqual([-100,-5]);

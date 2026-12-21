@@ -16,7 +16,7 @@ export interface Rule {
   amount: number;
   operator?: typeof operators[number];
   overflow?:'allow'|'clamp';
-  scale?:'percentMax'|'all'|'halfCombat';
+  scale?:'upToPercentMax'|'percentMax'|'all'|'halfCombat';
 }
 export interface AppliedStatus {
   name: string;
@@ -48,6 +48,7 @@ export interface Sheet extends Book {
   values: Record<string, number>;
 }
 export type Target = {
+  speech?:boolean; storedBonus?:number;
   kind: Kind;
   id: string;
   name: string;
@@ -77,8 +78,11 @@ export function replenishNatural20<T extends CharacterStatus | CharacterInventor
 const numberValue = (v: string) => String(v ?? '').trim() ? Number(v) : NaN;
 
 export function targets(sheet: Sheet): Target[] {
+  const speech=sheet.statuses.some(s=>s.active!==false&&s.nextAttackSpeech);
+  const storedBonus=sheet.statuses.reduce((n,s)=>n+(s.active!==false?s.storedDamage||0:0),0);
   return [
     ...sheet.bars.map(bar => ({
+      ...((bar.id==='bar_hp'||bar.name.trim().toLowerCase()==='hp')?{speech,storedBonus}:{}),
       kind: 'bar' as const, id: bar.id, name: bar.name, base: numberValue(bar.currentValue),
       value: sheet.values[bar.id + '_current'] ?? numberValue(bar.currentValue),
       max: bar.mode === 'resource' || !bar.maxValue ? undefined : sheet.values[bar.id + '_max'] ?? numberValue(bar.maxValue),
@@ -337,7 +341,8 @@ export function prepareAction(base:CharacterAction,choices:Target[],index=0,unit
   const scale=(r:Rule)=>{
     if(!r.scale) return r;
     const t=resolve(r,choices);
-    const amount=r.scale==='all'?t?.base:r.scale==='percentMax'?Math.floor((t?.max??NaN)*r.amount/100)
+    const amount=r.scale==='upToPercentMax'?Math.min(t?.base??NaN,Math.floor((t?.max??NaN)*r.amount/100))
+      :r.scale==='all'?t?.base:r.scale==='percentMax'?Math.floor((t?.max??NaN)*r.amount/100)
       :Math.floor((choices.find(t=>t.id==='bar_cap')?.base??NaN)/2);
     return {...r,scale:undefined,amount:amount??NaN};
   };
@@ -350,6 +355,22 @@ export function prepareAction(base:CharacterAction,choices:Target[],index=0,unit
   const picked:CharacterAction={...base,...patch,effects:statusEffects??base.effects,
     dose:doseId?{id:doseId,quantity:loading?units:-1}:undefined,name:label?base.name+' · '+label:base.name,options:undefined,spend:undefined,
     automation:{...plan,conditions:[...plan.conditions,...conditions],costs:paid,gains:[...plan.gains,...gains,...extra].map(scale)}};
+  const hp=choices.find(t=>t.kind==='bar'&&(t.speech||t.storedBonus));
+  if(hp && !base.speech && (picked.category==='Attack'||picked.macros?.some(m=>/^(attack|saldırı|saldiri)\b/i.test(m.name)))){
+    if(hp.storedBonus)picked.storedBonus=hp.storedBonus;
+    if(hp.speech){
+      picked.speech=hp.max&&hp.value>=hp.max?'discount':'heal';
+      if(picked.speech==='discount'){
+        let remaining=2;
+        picked.automation!.costs=paid.flatMap(r=>{
+          if(!remaining||apType(r,choices)!=='combat'||!(r.amount>0))return [r];
+          const delta=Math.min(remaining,r.amount);
+          remaining-=delta;
+          return r.amount>delta?[{...r,amount:r.amount-delta}]:[];
+        });
+      }
+    }
+  }
   if(loading)picked.resultText=units+' doz '+label+' dolduruldu.';
   if(variable)picked.macros=picked.macros?.map(m=>({...m,formula:m.formula.split('$units').join(String(units))}));
   return picked;
@@ -365,6 +386,7 @@ export function previewAction(entry: Entry, action: CharacterAction, choices: Ta
     }
     action=prepareAction(action,choices);
   }
+  if(!action.speech&&choices.some(t=>t.speech))action=prepareAction(action,choices);
   if(action.battleEvent?.length&&!validTemplate(action.battleEvent,action.macros?.length??0))return blocked('Geçersiz hedef veya zar bağlantısı');
   if(action.rechargeActionId){
     const slot=entry.actions?.find(a=>a.id===action.rechargeActionId);
@@ -385,7 +407,7 @@ export function previewAction(entry: Entry, action: CharacterAction, choices: Ta
   const saved = action.automation;
   if (!saved) return blocked('Manual action');
   const problem = validatePlan(saved, choices, !!(action.maxUsage || action.usageRemaining),
-    !!action.manualOutcome || !!action.battleEvent?.length || !!action.rollResolution || !!action.macros?.some(m => m.bardDamage || action.instrumentAction === 'bonus-damage') || !!action.effects?.some(e => e.effectType === 'status' && e.statusEntry && e.active !== false));
+    !!action.speech || !!action.manualOutcome || !!action.battleEvent?.length || !!action.rollResolution || !!action.macros?.some(m => m.bardDamage || action.instrumentAction === 'bonus-damage') || !!action.effects?.some(e => e.effectType === 'status' && e.statusEntry && e.active !== false));
   if (problem) return blocked(problem);
   if (!Number.isSafeInteger(count) || count < 1 || count > 1000000 || (count !== 1 && !saved.extraTargetAP))
     return blocked('Geçerli bir hedef sayısı gir.');
@@ -425,12 +447,20 @@ export function previewAction(entry: Entry, action: CharacterAction, choices: Ta
   return { reason: '', changes };
 }
 
-export function executeAction(sheet: Sheet, source: Source, entryId: string, actionId: string, count = 1, index=0, units?:number) {
+export function executeAction(sheet: Sheet, source: Source, entryId: string, actionId: string, count = 1, index=0, units?:number, ingredients:number[]=[]) {
   const entry = sheet[source].find(e => e.id === entryId);
   const base = entry?.actions?.find(a => a.id === actionId);
   if(!base || (base.options?.length && !base.options[index]))throw Error('Seçenek bulunamadı.');
   const action = prepareAction(base,targets(sheet),index,units);
   if (!entry || !action?.automation) throw Error('Action is unavailable.');
+  if(base.mixture){
+    const {count:required,effects}=base.mixture;
+    if(ingredients.length!==required||new Set(ingredients).size!==required||ingredients.some(i=>!Number.isInteger(i)||!effects[i]))
+      throw Error(required+' farklı etki seç.');
+    const description=ingredients.map(i=>effects[i]).join(' · ');
+    action.resultText=description;
+    action.automation={...action.automation,statuses:[...action.automation.statuses,{name:entry.name,description,duration:1,unit:'custom',modifiers:[]}]};
+  }
   const choices = targets(sheet);
   const { reason, changes } = previewAction(entry, action, choices, sheet.inCombat, count);
   if (reason) throw Error(reason);
@@ -477,6 +507,6 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
     }),
     generalItems: sheet.generalItems.map(i => update(i, 'generalItems')),
     spells: sheet.spells.map(s => update(s, 'spells')),
-    statuses: [...sheet.statuses.map(s => update(s, 'statuses')), ...applied],
+    statuses: [...sheet.statuses.filter(s=>s.active===false||!(action.speech&&s.nextAttackSpeech||action.storedBonus&&s.storedDamage)).map(s => update(s, 'statuses')), ...applied],
   };
 }

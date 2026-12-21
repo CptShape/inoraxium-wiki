@@ -186,6 +186,11 @@ export async function openEncounterStore(dbOverride?: Firestore) {
         const previous:Receipt[]=undo?(await tx.get(receiptRef)).data()?.changes:[];
         if (!previous) throw Error('İşlem geçmişi bulunamadı.');
         const ids:string[]=undo?previous.map(p=>p.row):choices.flatMap(c=>c.targets);
+        const transfer=!undo&&groups.some((g,i)=>(choices[i].combo?g.combo!:g.effects).some(op=>op.kind==='drainMovement'||op.leech));
+        if(transfer){
+          if(!record.row||ids.includes(record.row))throw Error('Kaynak aktarımı için başka hedef seç.');
+          ids.push(record.row);
+        }
         const targets=await Promise.all(ids.map(async row=>{
           const data=(await tx.get(rowRef(id,row))).data() as BattleCombatant|undefined;
           if (!data) throw Error('Hedef artık savaşta değil.');
@@ -195,6 +200,7 @@ export async function openEncounterStore(dbOverride?: Firestore) {
         }));
         let index=0;
         const die=()=>rolls[index]??(rolls[index]=Math.floor(Math.random()*20)+1);
+        let stolen=0,healing=0;
         const changes:Receipt[]=[];
         const applied:string[]=[],details:string[]=[];
         for (const {row,data,character,linked} of targets) {
@@ -205,10 +211,24 @@ export async function openEncounterStore(dbOverride?: Firestore) {
             updated=reverseEffects(character,before);
           } else {
             const i=choices.findIndex(c=>c.targets.includes(row));
-            const ops=choices[i].combo?groups[i].combo!:groups[i].effects;
+            if(i<0&&!stolen&&!healing)continue;
+            const ops=i<0?[
+              ...(stolen?[{kind:'gainMovement' as const,amount:stolen}]:[]),
+              ...(healing?[{kind:'heal' as const,amount:healing}]:[]),
+            ]:structuredClone(choices[i].combo?groups[i].combo!:groups[i].effects);
+            for(const op of ops)if('status' in op&&op.status?.capture){
+              if(row!==record.row)throw Error('Büyüyü yakalayan karakteri seç.');
+              if(op.status.capture==='store'){
+                const value=choices[i].stored;
+                if(value===undefined||!Number.isSafeInteger(value)||value<0||value>1000000)throw Error('Depolanacak hasarı gir.');
+                op.amount=value;
+              }
+            }
             const result=applyEffects(character,ops,()=>{const n=die();index++;return n;});
+            stolen+=result.stolen;
+            healing+=result.healing;
             updated=result.sheet;
-            changes.push({row,createdAt:data.createdAt,bars:result.bars,statuses:result.statuses});
+            changes.push({row,createdAt:data.createdAt,bars:result.bars,statuses:result.statuses,removed:result.removed});
             details.push(data.name+' · '+result.summary);
             applied.push(data.status==='unknown'&&!entry.private?'Gizli hedef':data.name);
           }
@@ -222,7 +242,7 @@ export async function openEncounterStore(dbOverride?: Firestore) {
         if(undo) tx.set(historyRef,{undone:true},{merge:true});
         else tx.set(historyRef,{time:serverTimestamp(),label:entry.name+' · '+entry.title,detail:details.join(' / '),payload:'',chat:{id:entry.id,private:entry.private,revision}});
         if (undo) tx.delete(receiptRef);
-        else tx.set(receiptRef,{changes});
+        else tx.set(receiptRef,stripUndefinedDeep({changes}));
         tx.update(ref,{revision,proposal:deleteField(),applied:undo?deleteField():applied.join(', ')});
         return undo?'Etki geri alındı.':details.join(' / ');
       });
@@ -515,9 +535,14 @@ export async function openEncounterStore(dbOverride?: Firestore) {
         const source=incoming ? (same?sheet:await readSheet(tx,id,incoming,uid)):undefined;
         const progressed=sheet?.character ? progressSheet(sheet.character,'end-turn') : undefined;
         const entered=same&&progressed?progressed:source?.character;
+        const bleed=entered?.statuses?.reduce((sum,s)=>sum+(s.active!==false&&Number.isSafeInteger(s.turnDamage)&&s.turnDamage!>0?s.turnDamage!:0),0)??0;
         const expired=entered?.statuses?.some(s=>s.armorSuppressedUntilTurn);
-        const ready=expired&&entered ? {...entered,statuses:entered.statuses?.filter(s=>!s.armorSuppressedUntilTurn)}:entered;
-        if (expired && !saving && ready && incoming && source) {
+        let ready=expired&&entered ? {...entered,statuses:entered.statuses?.filter(s=>!s.armorSuppressedUntilTurn)}:entered;
+        if(bleed&&ready&&incoming){
+          ready=applyEffects(ready,[{kind:'damage',amount:bleed}]).sheet;
+          log(id,uid,incoming,{title:'Kanama',text:bleed+' hasar'},tx);
+        }
+        if ((expired||bleed) && !saving && ready && incoming && source) {
           if(source.linked){writeLinkedProgress(tx,ready);writeStats(tx,id,incoming.id,combatSnapshot(ready));}
           else writeTemporary(tx,id,incoming.id,ready);
         }
@@ -533,7 +558,7 @@ export async function openEncounterStore(dbOverride?: Firestore) {
           tx.update(rowRef(id,incoming.id),{death:result.next});
           log(id,uid,incoming,{title:'Death Save',text:result.text},tx);
         }
-        if (target && sheet && progressed && !((saving||expired)&&same)) {
+        if (target && sheet && progressed && !((saving||expired||bleed)&&same)) {
           const updated = progressed;
           if (sheet.linked) {
             writeLinkedProgress(tx,updated);

@@ -71,6 +71,10 @@ export function battleRerolls(b?:BattleResources) {
 }
 
 export function applyArmorSuppression(values:Record<string,number>,bars:CharacterBar[],statuses:import('../types/character').CharacterStatus[]) {
+  if(statuses.some(s=>s.active!==false&&s.forceHeavy)) {
+    values.armor_type=3;
+    if('armor_weight' in values)values.armor_weight=3;
+  }
   if(!statuses.some(s=>s.active!==false&&s.armorSuppressedUntilTurn)) return;
   const armor=bars.find(b=>['bar_armor','bar_armor_points','armor_points','bar_ar'].includes(b.id))
     ?? bars.find(b=>/^(armor|armour|armor points)$/i.test(b.name.trim()));

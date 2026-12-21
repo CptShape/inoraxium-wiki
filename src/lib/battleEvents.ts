@@ -1,7 +1,7 @@
 import type {CharacterAction, CharacterData, CharacterStatus} from '../types/character';
 import {isBardDamage,type Entry} from './actionBlueprint';
 import {actionTitle,fold} from './actionCombos';
-import {combatSnapshot} from './battleEncounter';
+import {combatSnapshot,setBattleAp} from './battleEncounter';
 import {editVital} from './battleVitals';
 import {buildCharacterFormulaContext} from './characterContext';
 import {afterResistance} from './resistance';
@@ -19,6 +19,7 @@ export function describeOp(op:Operation,breakdown=false) {
   const label=op.kind==='status'?op.status!.name+(op.status?.armorSuppressedUntilTurn?' · Zırh 0 (tur başına kadar)':'')+(op.status?.rounds?' · '+op.status.rounds+' tur':'')+
     Object.entries(op.status?.modifiers||{}).map(([k,v])=>' · '+k+' '+(v>=0?'+':'')+v).join('')
     :op.kind==='damage'?('Hasar '+amount+' '+(op.soundBonus&&breakdown?'('+(amount-op.soundBonus)+' '+op.type+', '+op.soundBonus+' Ses)':(damageLabel(op.type)||'')+(op.soundBonus?' / Ses':''))).trim()
+    :op.kind==='drainMovement'?'1 MAP çal':op.kind==='gainMovement'?'+'+amount+' MAP':op.kind==='bleed'?'2 tur · '+amount+' kanama'
     :op.kind==='healPercent'?'%'+amount+' HP':op.kind==='heal'?'+'+amount+' HP':
     op.kind==='armorPercent'?'Zırh +%'+amount:op.kind==='currentHpDamage'?'Mevcut HP %'+amount+' '+(op.type||''):
     op.kind==='restoreArmor'?'Zırh yenile':op.kind==='armor'?'Armor '+(amount>0?'+':'')+amount:'Armor → '+amount;
@@ -49,12 +50,21 @@ export function castMessage(entry:Entry, action:CharacterAction, rolls:CastRoll[
   const group=(effects:Operation[],limit:number|undefined=count):EventGroup=>({label:'Hedef',limit,effects});
   const status=(name:string,description:string,rounds?:number):Operation=>({kind:'status',status:{name,description:description.slice(0,1000),rounds}});
   let groups:EventGroup[]=[];
+  if(action.arcaneCatcher&&rolls[0]){
+    const success=rolls[0].value>=18;
+    const name=success?'Yakalanan büyü':'Depolanan hasar';
+    return {title,text:'INT '+rolls[0].value+' · '+(success?'Yakalandı · Fırlat 2 AP':'Enerji · Miktarı DM belirler'),
+      groups:[{label:'Büyüyü yakalayan',limit:1,effects:[{kind:'status',status:{name,capture:success?'throw':'store'}}]}]};
+  }
   let text=summary.split('\n')[0].slice(0,160);
+  const checks=rolls.filter(r=>r.dc!==undefined);
+  const checkText=checks.map(r=>r.name+' '+r.value+' / DC '+r.dc+' · '+(r.value>=r.dc!?'Başarılı':'Başarısız')).join(' · ');
+  if(action.requireCheck&&(!checks.length||checks.some(r=>r.value<r.dc!)))return {title,text:checkText||'Kontrol zarı eksik.'};
   if (action.battleEvent?.length) {
     if(!validTemplate(action.battleEvent,rolls.length)) return {title,text:'Hedef şablonunu ve zar bağlantılarını kontrol et.'};
     groups=action.battleEvent.map(g=>({...g,effects:g.effects.map(make),combo:g.combo?.map(make)}));
     if (!validGroups(groups)) return {title,text:'Eksik zar veya geçersiz hedef etkisi.'};
-    text=groups.map(g=>g.label+' · '+eventText(g)).join(' / ');
+    text=(checkText?checkText+' · ':'')+groups.map(g=>g.label+' · '+eventText(g)).join(' / ');
   } else if (damage.length) {
     const variants=damage.filter(r=>/^(Damage|Hasar)\+/i.test(r.name));
     const normal=damage.filter(r=>!variants.includes(r));
@@ -72,10 +82,15 @@ export function castMessage(entry:Entry, action:CharacterAction, rolls:CastRoll[
     if (resonant&&rolls.length===action.macros?.length) groups[0].effects=groups[0].effects.concat(groups[0].effects);
     text=count+' hedef · '+eventText(groups[0]);
   } else if (key==='magical melodies' && rolls.length) {
-    groups=[group(rolls.map(r=>({...status(action.name,action.description),save:{stat:'wis',dc:r.value}})))];
+    const upgrade=action.description?.match(/\n(SLEEP|TAUNT|FRIEND|HOPELESS)\s*\n/)?.[1];
+    groups=[group(rolls.map(r=>({kind:'status' as const,status:{name:action.name,description:action.description?.slice(0,1000),upgrade},save:{stat:'wis' as const,dc:r.value}})))];
     text=rolls.map(r=>'WIS DC '+r.value).join(' · ');
   } else if (key==='unfortissimo') {
     groups=[group([{kind:'status',status:{name:title,armorSuppressedUntilTurn:true,modifiers:{ac:-10}}}])];
+    if(rolls[0]) {
+      groups[0].alternative='Legendary · CON';
+      groups[0].combo=[{...groups[0].effects[0],save:{stat:'con',dc:rolls[0].value}}];
+    }
     text='Armor → 0 · AC −10 · Legendary CON karşısında CHA '+rolls[0]?.value;
   } else if (key==='revan-i hayranan' && action.rollResolution && rolls.length) {
     const outcome=action.rollResolution.outcomes.find(o=>o.max===undefined||rolls[0].value<=o.max);
@@ -92,8 +107,10 @@ export function castMessage(entry:Entry, action:CharacterAction, rolls:CastRoll[
     }
   } else if (['encouriging speech','encouraging speech','sing the pain away','silent ades','art of ambience'].includes(key)) {
     groups=[group([status(title,summary)])];
+    if(key.includes('speech'))groups[0].effects[0].status!.speech=true;
     if (key==='art of ambience') delete groups[0].limit;
-  } else if (rolls.length) text=rolls.map(r=>r.name+' '+r.value).join(' · ');
+  } else if(checkText) text=checkText;
+  else if (rolls.length) text=rolls.map(r=>r.name+' '+r.value).join(' · ');
   // A target-bound status must not be installed on the caster as well.
   if(!action.battleEvent?.length) {
     for(const effect of action.effects||[]) {
@@ -110,10 +127,22 @@ export function castMessage(entry:Entry, action:CharacterAction, rolls:CastRoll[
       text=eventText(groups[0]);
     }
   }
+  if(action.speech==='heal'||action.storedBonus){
+    let bonus=action.storedBonus||0;
+    for(const g of groups){
+      for(const list of [g.effects,g.combo||[]]){
+        if(action.speech==='heal')for(const op of list)if(op.kind==='damage')op.leech=true;
+        const damage=list.find(op=>op.kind==='damage');
+        if(damage&&bonus)damage.amount=(damage.amount||0)+bonus;
+      }
+      if(g.effects.some(op=>op.kind==='damage'))bonus=0;
+    }
+    text=groups.map(eventText).join(' / ')+(action.speech==='heal'?' · Hasar kadar iyileş':'')||text;
+  }
   return {title:(repeat?'Reroll · ':'')+title,text:text||'Kullanıldı',groups:groups.length?groups:undefined};
 }
-export function castRoll(entry:Entry,macro:NonNullable<CharacterAction['macros']>[number],result:{total:number;steps:{label:string;value:number}[]},bonus:boolean):CastRoll {
-  return {name:macro.name,value:Math.floor(result.total),natural:result.steps.find(s=>/🎲 (?:1?d20|2d20k[hl]1)$/i.test(s.label))?.value,
+export function castRoll(entry:Entry,macro:NonNullable<CharacterAction['macros']>[number],result:{total:number;dc?:number;steps:{label:string;value:number}[]},bonus:boolean):CastRoll {
+  return {name:macro.name,dc:result.dc,value:Math.floor(result.total),natural:result.steps.find(s=>/🎲 (?:1?d20|2d20k[hl]1)$/i.test(s.label))?.value,
     bonus:bonus&&isBardDamage(entry,macro),healPercent:macro.resultFormat==='percent'};
 }
 
@@ -121,6 +150,7 @@ export function castRoll(entry:Entry,macro:NonNullable<CharacterAction['macros']
 export interface Receipt {
   row:string; createdAt:number;
   bars:{id:string;before:string|null;after:string;delta:number}[];
+  removed?:CharacterStatus[];
   statuses:string[];
 }
 
@@ -137,6 +167,8 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
   let sheet=original;
   const messages:string[]=[];
   const statuses:string[]=[];
+  let stolen=0,healing=0;
+  const removed:CharacterStatus[]=[];
   let landed=true;
   const set=(field:'hp'|'armor',value:number)=>{
     const old=combatSnapshot(sheet).vitals[field].current;
@@ -163,7 +195,18 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
     }
     if (!factor) continue;
     const amount=Math.floor((op.amount??0)*factor);
-    if (op.kind==='damage'||op.kind==='currentHpDamage') {
+    if(op.kind==='drainMovement'||op.kind==='gainMovement'){
+      const current=combatSnapshot(sheet).ap.movement.current;
+      const delta=op.kind==='drainMovement'?-Math.min(1,Math.max(0,current)):amount;
+      if(delta<0)stolen-=delta;
+      if(delta)sheet=setBattleAp(sheet,'movement',current+delta);
+      messages.push('MAP '+delta);
+    } else if(op.kind==='bleed'){
+      const id=crypto.randomUUID();
+      sheet={...sheet,statuses:[...sheet.statuses||[],{id,name:'Kanama',durationType:'round',duration:'2',
+        durationEndBehavior:'delete',turnDamage:amount,active:true,description:'Tur başı '+amount+' hasar.',effects:[]}]};
+      statuses.push(id);messages.push('Kanama '+amount);
+    } else if (op.kind==='damage'||op.kind==='currentHpDamage') {
       const sound=op.soundBonus||0;
       const base=Math.max(0,op.kind==='currentHpDamage'?Math.floor(hp.current*amount/100):Math.floor(((op.amount??0)-sound)*factor));
       const value=afterResistance(base,damageResistance(sheet,op.type))+
@@ -171,6 +214,7 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
       const block=Math.min(Math.max(0,armor.current),value);
       set('armor',armor.current-block);
       set('hp',hp.current-(value-block));
+      if(op.leech)healing+=Math.max(0,value);
       messages.push(value+' hasar');
     } else if (op.kind==='heal'||op.kind==='healPercent') {
       const heal=op.kind==='healPercent'?Math.floor(hp.max*amount/100):amount;
@@ -187,9 +231,20 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
       messages.push('Armor');
     } else if (op.status) {
       const data=op.status;
+      const prior=data.upgrade?sheet.statuses?.find(s=>s.active!==false&&s.name===data.name):undefined;
+      if(prior){
+        if(original.statuses?.some(s=>s.id===prior.id))removed.push(prior);
+        sheet={...sheet,statuses:sheet.statuses?.filter(s=>s.id!==prior.id)};
+      }
       const id=crypto.randomUUID();
-      const next:CharacterStatus={id,...(data.armorSuppressedUntilTurn?{armorSuppressedUntilTurn:true}:{}),name:data.name,description:data.description||'',active:true,
+      const next:CharacterStatus={id,...(data.forceHeavy?{forceHeavy:true}:{}),...(data.armorSuppressedUntilTurn?{armorSuppressedUntilTurn:true}:{}),name:prior?data.upgrade!:data.name,description:data.description||'',active:true,
         duration:String(data.rounds||1),durationType:data.rounds?'round':'battle',durationEndBehavior:'delete',
+        ...(data.speech?{nextAttackSpeech:true}:{}),
+        ...(data.capture==='store'&&op.amount?{storedDamage:op.amount,name:'Depolanan hasar +'+op.amount}:{}),
+        ...(data.capture==='throw'?{durationType:'custom' as const,actions:[{
+          id:crypto.randomUUID(),name:'Fırlat',cost:'2 AP',usageRemaining:'1',maxUsage:'1',description:'Yakalanan büyünün etkisini uygula.',
+          automation:{conditions:[],costs:[{kind:'bar' as const,name:'Combat AP',targetId:'bar_cap',amount:2}],gains:[],statuses:[]}
+        }]}:{}),
         rollModifier:data.rollModifier||0,effects:Object.entries(data.modifiers||{}).map(([targetId,v])=>({
           id:crypto.randomUUID(),active:true,effectType:'attribute',targetId,value:String(v)}))};
       sheet={...sheet,statuses:[...(sheet.statuses||[]),next]};
@@ -203,7 +258,7 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
     const base=before===null?0:Number(before);
     return [{id:b.id,before,after:b.currentValue,delta:Number(b.currentValue)-base}];
   });
-  return {sheet,bars,statuses,summary:messages.join(' · ')};
+  return {sheet,bars,statuses,removed,healing,stolen,summary:messages.join(' · ')};
 }
 
 export function reverseEffects(sheet:CharacterData, receipt:Receipt):CharacterData {
@@ -221,7 +276,7 @@ export function reverseEffects(sheet:CharacterData, receipt:Receipt):CharacterDa
       bars[i]={...bar,currentValue:String(next)};
     }
   }
-  return {...sheet,bars,statuses:(sheet.statuses||[]).filter(s=>!receipt.statuses.includes(s.id))};
+  return {...sheet,bars,statuses:[...(sheet.statuses||[]).filter(s=>!receipt.statuses.includes(s.id)),...receipt.removed||[]]};
 }
 
 export function macroMessage(group:{macroName:string;total:number;steps:{label:string;value:number}[]}[],again:boolean):BattleMessage {

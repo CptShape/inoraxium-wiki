@@ -57,7 +57,7 @@ export function formulaRange(formula: string, values: Record<string, number>, lo
       }
       if (node.type === 'CallExpression') {
         const call = node as jsep.CallExpression;
-        const name = (call.callee as jsep.Identifier).name;
+        const name = (call.callee as jsep.Identifier).name.toLowerCase();
         const args = call.arguments.map(next);
         if (name === 'dc' && args.length === 2) return args[1];
         const fn = new Map([['min',Math.min],['max',Math.max],['round',Math.round],['roundup',Math.ceil],['rounddown',Math.floor]]).get(name);

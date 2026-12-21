@@ -157,3 +157,10 @@ Battle Tracker ve çoklu ekran testleri için `demo-tracked-battles` Firestore e
 - Hedefe bağlı yüzdelerde armorPercent maksimum zırha, currentHpDamage güncel HP’ye uygulanır. Chat, Discord ve önizlemede aynı zar sırasını doğrula. Bir yetenek için yeni otomasyon eklerken oyuncu kararı gerektiren kısmı kartta belirt.
 - Aynı ekipmanın başka bir aksiyonunu doldurmak için rechargeActionId alanına hedef aksiyonun kimliğini yaz. Hedef doluysa veya bulunamıyorsa malzeme düşmez. Başarılı kullanımda hedef maxUsage değerine döner.
 - Tritone gibi geçici statülerde combo adımı önce tam kimlikle aranır. Statü bittiyse tanımlı aksiyonun statü ve mod adı eşleştiğinde ön koşul gösterilir. Tekrar kullanımda yeni haklara bağlanır. Birden fazla eşleşme varsa oyuncu seçer.
+
+### Koşullu savaş etkileri
+
+- Bir DC kontrolü yalnızca sonuç bildirir. Başarısızlıkta hedef seçimini kapatmak için aksiyona requireCheck ekle. DC eşitliği başarılıdır. Hedef kurtarmalarında ise DC aşılmalıdır.
+- mixture ile count kadar farklı effects metni seçilir ve üretimde yeni bir özel statüye yazılır. upToPercentMax maliyeti maksimumun belirtilen yüzdesini aşağı yuvarlar ve mevcut miktarı aşmaz.
+- drainMovement başarısız kurtarmada en fazla 1 MAP aktarır. bleed iki tur başında normal zırh ve HP sırasıyla çalışır. forceHeavy statüsü kaldırılınca önceki zırh tipi döner. Sonraki saldırı tetikleyicileri Play içindeki Attack kategorisi veya Attack/Saldırı zarı olan aksiyonları kullanır.
+- Speech HP durumuna göre ödemeyi azaltır veya hedef çözümünde net hasarı saldırana iyileşme olarak döndürür. Aktarım ve hedef etkisi aynı sohbet makbuzuyla geri alınır. Cast ödemesi ve kullanılan hak ayrı işlemdir. Arcane Catcher için DM başarısızlıkta depolanan hasarı onay ekranına girer. Yakalanan büyünün kaynağını DM belirler.

@@ -1,9 +1,9 @@
 import {STATS} from './battleEncounter';
 export type Stat = typeof STATS[number];
-export type TargetStatus = {armorSuppressedUntilTurn?:boolean; name:string; description?:string; rounds?:number; modifiers?:Record<string,number>; rollModifier?:number};
+export type TargetStatus = {speech?:boolean; upgrade?:string; capture?:'store'|'throw';forceHeavy?:boolean;armorSuppressedUntilTurn?:boolean; name:string; description?:string; rounds?:number; modifiers?:Record<string,number>; rollModifier?:number};
 export type Operation = {
-  kind:'damage'|'heal'|'healPercent'|'armorPercent'|'currentHpDamage'|'armor'|'setArmor'|'restoreArmor'|'status';
-  amount?:number; type?:string; soundBonus?:number; status?:TargetStatus;
+  kind:'drainMovement'|'gainMovement'|'bleed'|'damage'|'heal'|'healPercent'|'armorPercent'|'currentHpDamage'|'armor'|'setArmor'|'restoreArmor'|'status';
+  leech?:boolean; amount?:number; type?:string; soundBonus?:number; status?:TargetStatus;
   attack?:number; natural?:number; onHit?:boolean;
   save?:{stat:Stat;dc:number;half?:boolean};
 };
@@ -11,20 +11,22 @@ export type EventGroup = {label:string;alternative?:string;limit?:number;effects
 export type EventTemplate = Omit<EventGroup,'effects'|'combo'> & {effects:TemplateOp[];combo?:TemplateOp[]};
 export type TemplateOp = Operation & {amountRoll?:number;attackRoll?:number;dcRoll?:number};
 export type BattleMessage = {title:string;text:string;groups?:EventGroup[]};
-export type Selection = {targets:string[];combo:boolean};
+export type Selection = {stored?:number;targets:string[];combo:boolean};
 export type Proposal = {author:string; choices:Selection[]};
-export type CastRoll = {name:string;value:number;natural?:number;type?:string;healPercent?:boolean;bonus?:boolean};
+export type CastRoll = {dc?:number;name:string;value:number;natural?:number;type?:string;healPercent?:boolean;bonus?:boolean};
 const number = (v:unknown)=>typeof v==='number' && Number.isSafeInteger(v) && Math.abs(v)<=1e9;
 const short = (v:unknown,n=120)=>typeof v==='string' && v.length>0 && v.length<=n;
 function validOp(op:Operation) {
-  if (!op || !['damage','heal','healPercent','armorPercent','currentHpDamage','armor','setArmor','restoreArmor','status'].includes(op.kind)) return false;
+  if (!op || (op.leech!==undefined&&typeof op.leech!=='boolean') || !['drainMovement','gainMovement','bleed','damage','heal','healPercent','armorPercent','currentHpDamage','armor','setArmor','restoreArmor','status'].includes(op.kind)) return false;
   if (op.natural!==undefined&&!number(op.natural) || op.attack!==undefined && !number(op.attack) || op.type!==undefined && !short(op.type,50)) return false;
   if (op.save && (!STATS.includes(op.save.stat)||!number(op.save.dc))) return false;
   if (op.soundBonus!==undefined && (op.kind!=='damage'||!number(op.soundBonus)||op.soundBonus<0||op.soundBonus>(op.amount??0))) return false;
+  if(op.kind==='drainMovement')return op.amount===1;
+  if(op.kind==='gainMovement'||op.kind==='bleed')return number(op.amount)&&op.amount!>=0;
   if (op.kind==='restoreArmor') return true;
   if (op.kind!=='status') return number(op.amount);
   const s=op.status;
-  return !!s && (!s.armorSuppressedUntilTurn||s.armorSuppressedUntilTurn===true) && short(s.name) && (!s.description || short(s.description,1000)) &&
+  return !!s && (!s.upgrade||short(s.upgrade)) && (s.speech===undefined||s.speech===true) && (s.capture===undefined||s.capture==='store'||s.capture==='throw') && (s.forceHeavy===undefined||s.forceHeavy===true) && (!s.armorSuppressedUntilTurn||s.armorSuppressedUntilTurn===true) && short(s.name) && (!s.description || short(s.description,1000)) &&
     (s.rounds===undefined || (number(s.rounds)&&s.rounds>0)) && (s.rollModifier===undefined || number(s.rollModifier)) &&
     Object.entries(s.modifiers||{}).every(([key,v])=>/^[a-zA-Z0-9_-]{1,80}$/.test(key)&&number(v));
 }

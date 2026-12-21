@@ -64,6 +64,11 @@ export interface ActionOption {
 }
 export interface CharacterAction {
   options?:ActionOption[];
+  speech?:'discount'|'heal';
+  storedBonus?:number;
+  arcaneCatcher?:boolean;
+  mixture?:{count:number;effects:string[]};
+  requireCheck?:boolean;
   rechargeActionId?:string;
   magazine?:'load'|'fire';
   dose?:{id:string;quantity:number};
@@ -324,6 +329,10 @@ export type CharacterStatusDurationType = 'custom' | 'round' | 'battle' | 'short
 export type CharacterStatusDurationEndBehavior = 'delete' | 'deactivate';
 
 export interface CharacterStatus {
+  nextAttackSpeech?:boolean;
+  storedDamage?:number;
+  turnDamage?:number;
+  forceHeavy?:boolean;
   armorSuppressedUntilTurn?:boolean;
   deathSave?: import('../lib/deathSave').DeathRule;
   rollModifier?: number;

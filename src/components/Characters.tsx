@@ -3639,7 +3639,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
   const cloneActionForImport = (action: Partial<CharacterAction> = {}): CharacterAction => {
     const effects = Array.isArray(action.effects) ? action.effects.map(cloneEffectForImport) : [];
     return {
-      magazine:action.magazine,options:action.options?structuredClone(action.options):undefined,spend:action.spend,
+      mixture:action.mixture,arcaneCatcher:action.arcaneCatcher,requireCheck:action.requireCheck,magazine:action.magazine,options:action.options?structuredClone(action.options):undefined,spend:action.spend,
       manualOutcome:action.manualOutcome,requiresEquipped:action.requiresEquipped,combatOnly:action.combatOnly,
       ...(action.instrumentAction ? { instrumentAction: action.instrumentAction } : {}),
       ...(action.requiresSpellSchool ? { requiresSpellSchool: action.requiresSpellSchool } : {}),
@@ -7499,13 +7499,13 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
           ...current, discord: error ? 'Discord: ' + error : 'Sent to Discord',
         } : current);
       };
-      const cast = async (ref: ActionRef, count: number, stepId?:string,option=0,units?:number) => {
+      const cast = async (ref: ActionRef, count: number, stepId?:string,option=0,units?:number,ingredients?:number[]) => {
         const { source, entryId, actionId } = ref;
         if (!isCharacterOwner || pendingCast.current) return;
         pendingCast.current = true;
         setCastBusy(true);
         try {
-          const paid = executeAction(testing ? structuredClone(sheet) : sheet, source, entryId, actionId, count,option,units);
+          const paid = executeAction(testing ? structuredClone(sheet) : sheet, source, entryId, actionId, count,option,units,ingredients);
           const entry = sheet[source].find(e => e.id === entryId)!;
           const used = paid.resolvedAction;
           const resolution = used.rollResolution;
@@ -7591,7 +7591,8 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
                   ? (index < rolledFormulas.length ? '1. ' : '2. ') : '';
                 const result = executeCharacterMacro(macro, finalContext, ids, calculationContext);
                 eventRolls.push(castRoll(entry,macro,result,instrument.bonus));
-                const value = macro.resultFormat === 'percent' ? '%' + result.total : String(result.total);
+                const value = result.dc!==undefined ? result.total+' / DC '+result.dc+' · '+(result.total>=result.dc?'Başarılı':'Başarısız')
+                  : macro.resultFormat === 'percent' ? '%' + result.total : String(result.total);
                 const condition = /^Damage\+/i.test(macro.name) ? ' (combo only)' : '';
                 if (macro.resultFormat === 'percent' && used.category === 'Heal') {
                   const target = count === 1 ? 'Hedef' : count + ' hedefin her biri';
@@ -7609,7 +7610,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
               }
             }
             if (rolled) details.push('Roll: ' + rolled.total + ' (' + rolled.formula + ')');
-            for (const status of next.statuses.slice(sheet.statuses.length)) details.push('Applied ' + status.name);
+            for (const status of next.statuses.filter(s=>!sheet.statuses.some(old=>old.id===s.id))) details.push('Applied ' + status.name);
             const apply = <T extends CustomAttribute,>(attr: T) => {
               const value = next.attributeChanges.get('attribute:' + attr.id);
               return value === undefined ? attr : { ...attr, value: String(value) };
@@ -7633,6 +7634,8 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
             if (!testing && rolls.length) {
               setRollResults(prev => [...rolls, ...prev.slice(again ? rolls.length : 0)]);
             }
+            if(used.speech)outcomes.push(used.speech==='heal'?'Speech · Gerçek hasar kadar iyileş':'Speech · AP indirimi');
+            if(used.storedBonus)outcomes.push('Arcane Catcher +'+used.storedBonus);
             if (outcomes.length) summary = [summary, ...outcomes].filter(Boolean).join(' · ');
             if (!summary) {
               const [first, ...rest] = instructions.split(/\n+/);
@@ -7679,7 +7682,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
       const actionButtons = (entry: Entry, action: CharacterAction, source: Source, stepId?:string) => (
         <ActionButtons instrument={instrument} values={finalContext} modifier={rollModifier} inCombat={inCombat} entry={entry} action={action} source={source} choices={choices} editable={isCharacterOwner}
           reroll={lastRoll?.reportId === castReport?.id && castReport ? rerollButton : null}
-          edit={setStudio} cast={(ref, count,index,units) => void cast(ref, count, stepId,index,units)} report={!stepId || castReport?.stepId===stepId ? castReport : null} busy={castBusy}
+          edit={setStudio} cast={(ref, count,index,units,ingredients) => void cast(ref, count, stepId,index,units,ingredients)} report={!stepId || castReport?.stepId===stepId ? castReport : null} busy={castBusy}
           resend={() => { if (castReport) void publishCast(castReport); }}/>
       );
       const inventoryRootCategories = inventoryFolders.filter(folder => (folder.parentId ?? null) === null);

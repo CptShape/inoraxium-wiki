@@ -227,3 +227,29 @@ it('recharges only an available slot and charges the material exactly once',()=>
   refill.rechargeActionId='missing';
   expect(use).toThrow(/bulunamadı/);
 });
+
+it('applies Speech to the next attack once and preserves the original cost',()=>{
+  const {sheet,item,action}=fixture(true);
+  sheet.statuses.push({id:'buff',active:true,name:'Speech',duration:'1',effects:[],description:'',nextAttackSpeech:true});
+  sheet.bars.push({id:'bar_hp',name:'HP',currentValue:'100',maxValue:'100'});
+  action.automation={conditions:[],costs:[{kind:'bar',targetId:'bar_cap',amount:2,name:'AP'}],gains:[],statuses:[]};
+  action.macros=[{id:'attack',name:'Attack',formula:'1d20'}];
+  const cast=()=>executeAction(sheet,'generalItems',item.id,action.id);
+  expect(cast().resolvedAction.speech).toBe('discount');
+  expect(cast().statuses).toHaveLength(0);
+  sheet.bars.at(-1)!.currentValue='97';
+  expect(cast).toThrow();
+  sheet.bars[0].currentValue='2';
+  expect(cast().resolvedAction.speech).toBe('heal');
+  expect(action.automation.costs[0].amount).toBe(2);
+});
+
+it('requires distinct ingredients and saves only the selected mixture',()=>{
+  const {sheet,item,action}=fixture(false);
+  action.mixture={count:3,effects:['a','b','c','d']};
+  const mix=(inputs:number[])=>executeAction(sheet,'generalItems',item.id,action.id,1,0,0,inputs);
+  expect(()=>mix([1,1,2])).toThrow();
+  expect(()=>mix([1,2])).toThrow();
+  expect(mix([1,2,0]).statuses[0].description).toBe('b · c · a');
+  expect(action.automation?.statuses).toHaveLength(0);
+});

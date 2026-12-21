@@ -44,7 +44,7 @@ export function ResolvePanel({rows,entry,dm,submit,cancel}:{
   submit:(action:Parameters<EncounterStore['resolve']>[3],choices:Selection[])=>Promise<void>;cancel:()=>void;
 }) {
   const groups=entry.groups!;
-  const [choices,set]=useState<Selection[]>(()=>entry.proposal?.choices??groups.map(()=>({targets:[],combo:false})));
+  const [choices,set]=useState<Selection[]>(()=>entry.proposal?.choices.map(c=>({targets:c.targets,combo:c.combo}))??groups.map(()=>({targets:[],combo:false})));
   const [step,go]=useState(entry.proposal?groups.length:0);
   const [search,find]=useState('');
   const [busy,setBusy]=useState(false);
@@ -80,7 +80,10 @@ export function ResolvePanel({rows,entry,dm,submit,cancel}:{
           const c=choices[i];
           return <section key={i}>
             <button onClick={()=>go(i)}>{g.label} · {names(c)||'Atlandı'}</button>
-            {!!c.targets.length&&(g.combo?<fieldset className="bt-options"><legend>Hangi hasar uygulansın?</legend>
+            {dm&&g.effects.some(op=>op.status?.capture==='store')&&<label>Depolanacak hasar (DM)
+              <input type="number" min={0} max={1000000} value={c.stored??''}
+                onChange={e=>update(i,{...c,stored:e.target.value===''?undefined:e.target.valueAsNumber})}/></label>}
+            {!!c.targets.length&&(g.combo?<fieldset className="bt-options"><legend>{g.alternative?'Hangi etki uygulansın?':'Hangi hasar uygulansın?'}</legend>
               {[g.effects,g.combo].map((ops,k)=><button key={k} aria-pressed={c.combo===!!k} onClick={()=>update(i,{...c,combo:!!k})}>
                 {k?g.alternative||'Kombo':'Normal'} · {ops.map(op=>describeOp(op,true)).join(' · ')}</button>)}</fieldset>
               :<p>{g.effects.map(op=>describeOp(op,true)).join(' · ')}</p>)}
