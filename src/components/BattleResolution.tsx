@@ -1,9 +1,9 @@
 import {attackPlan,targetRules} from '../lib/targetRolls';
-import type {Operation} from '../lib/battleEventSchema';
+import type {Operation,ScorchChoice} from '../lib/battleEventSchema';
 import {EventEditor} from './EventEditor';
 import {validGroups,type EventGroup} from '../lib/battleEventSchema';
 import {useBattleSheet} from './useBattleSheet';
-import {tagged} from '../lib/combatRules';
+import {scorchSuggestedMultiplier,tagged} from '../lib/combatRules';
 import {useEffect,useState} from 'react';
 import {Check,ChevronRight,ShieldCheck,Undo2} from 'lucide-react';
 import {describeOp,validSelection,type Selection} from '../lib/battleEvents';
@@ -58,6 +58,27 @@ function AttackPreview({actor,ops,row,store,battleId,uid,dm}:ShieldWatchProps&{
       <small>Hedef bilgileri gizli. Etiket koşulları DM onayında kontrol edilir.</small>}
   </div>;
 }
+function ScorchTarget({row,index,damage,choice,choose,store,battleId,uid,dm}:ShieldWatchProps&{
+  row:BattleCombatant;index:number;damage:Operation;choice?:ScorchChoice;
+  choose:(index:number,row:string,multiplier:1|3,automatic:boolean)=>void;
+}){
+  const {character,unavailable}=useBattleSheet(store,battleId,row,uid,dm);
+  const suggestion=character?scorchSuggestedMultiplier(character):undefined;
+  useEffect(()=>{
+    if(suggestion!==undefined&&(!choice||choice.automatic&&choice.multiplier!==suggestion))
+      choose(index,row.id,suggestion,true);
+  },[suggestion,choice,index,row.id,choose]);
+  return <fieldset className="bt-options bt-shield">
+    <legend>{row.name} · Purifying Scorch</legend>
+    <small>{suggestion===undefined
+      ? (unavailable||row.schemaVersion!==3?'Hedef bilgileri gizli veya erişilemiyor. Hasarı seç.':'Hedefin etiketleri kontrol ediliyor…')
+      : 'Etiket önerisi · ×'+suggestion+(choice?.automatic?' · Otomatik seçildi':' · Manuel değiştirilebilir')}</small>
+    {([1,3] as const).map(value=><button key={value} type="button" aria-pressed={choice?.multiplier===value}
+      onClick={()=>choose(index,row.id,value,false)}>
+      {value===1?'Normal ×1':'Zehir / hastalık ×3'} · {Math.floor((damage.amount??0)*value)} {damage.type||''}
+    </button>)}
+  </fieldset>;
+}
 function ShieldWatch({store,battleId,uid,dm,row,report}:ShieldWatchProps&{
   row:BattleCombatant;report:(id:string,status:string|null)=>void;
 }){
@@ -89,6 +110,13 @@ export function ResolvePanel({rows,entry,dm,submit,cancel,reaction,store,battleI
   const names=(c:Selection)=>c.targets.map(id=>rows.find(r=>r.id===id)?.name??'Hedef ayrıldı').join(', ');
   const update=(index:number,value:Selection)=>set(choices.map((c,i)=>i===index?{...value,
     ...(value.scorch?{scorch:value.scorch.filter(s=>value.targets.includes(s.row))}:{})}:c));
+  const [chooseScorch]=useState(()=>(index:number,row:string,multiplier:1|3,automatic:boolean)=>set(current=>current.map((c,i)=>{
+    if(i!==index||!c.targets.includes(row))return c;
+    const previous=c.scorch?.find(s=>s.row===row);
+    if(automatic&&previous&&!previous.automatic)return c;
+    if(previous?.multiplier===multiplier&&previous.automatic===automatic)return c;
+    return {...c,scorch:[...(c.scorch||[]).filter(s=>s.row!==row),{row,multiplier,automatic}]};
+  })));
   const [known,remember]=useState<Map<string,string|null>>(()=>new Map());
   const [report]=useState(()=>(row:string,status:string|null)=>remember(old=>old.get(row)===status?old:new Map(old).set(row,status)));
   const watched=choices.flatMap((c,i)=>(c.combo?groups[i].combo!:groups[i].effects).some(op=>op.spell)
@@ -153,17 +181,9 @@ export function ResolvePanel({rows,entry,dm,submit,cancel,reaction,store,battleI
         const ops=c.combo?groups[i].combo!:groups[i].effects;
         const damage=ops.find(op=>op.mechanic==='scorch'&&op.kind==='damage');
         if(!damage)return null;
-        return rows.filter(row=>c.targets.includes(row.id)).map(row=>{
-          const multiplier=c.scorch?.find(s=>s.row===row.id)?.multiplier;
-          return <fieldset key={row.id} className="bt-options bt-shield">
-            <legend>{row.name} · Purifying Scorch</legend>
-            <small>Zehir/hastalık etkisi veya bunları verme yeteneği varsa üç kat hasar seç.</small>
-            {([1,3] as const).map(value=><button key={value} type="button" aria-pressed={multiplier===value}
-              onClick={()=>update(i,{...c,scorch:[...(c.scorch||[]).filter(s=>s.row!==row.id),{row:row.id,multiplier:value}]})}>
-              {value===1?'Normal ×1':'Zehir / hastalık ×3'} · {Math.floor((damage.amount??0)*value)} {damage.type||''}
-            </button>)}
-          </fieldset>;
-        });
+        return rows.filter(row=>c.targets.includes(row.id)).map(row=>
+          <ScorchTarget key={row.id} {...{row,damage,index:i,store,battleId,uid,dm}}
+            choice={c.scorch?.find(s=>s.row===row.id)} choose={chooseScorch}/>);
       })}
       {actor&&targetRules(actor).length>0&&choices.map((c,i)=>{
         const ops=c.combo?groups[i].combo!:groups[i].effects;

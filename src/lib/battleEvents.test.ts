@@ -1,3 +1,4 @@
+import {scorchSuggestedMultiplier} from './combatRules';
 import {describe,it,expect} from 'vitest';
 import {combatSnapshot,quickCharacter,nextEncounterTurn,type BattleCombatant} from './battleEncounter';
 import {castMessage,validSelection,applyEffects,reverseEffects,validGroups,type Operation} from './battleEvents';
@@ -233,6 +234,16 @@ describe('Purifying Scorch per-target choice',()=>{
     expect(validSelection(groups,[{...selected,scorch:[{row:'ordinary',multiplier:1}]}])).toBe(false);
     expect(validSelection(groups,[{...selected,scorch:[{row:'ordinary',multiplier:1},{row:'sick',multiplier:3}]}])).toBe(true);
     expect(validSelection(groups,[{...selected,scorch:[{row:'ordinary',multiplier:3},{row:'ordinary',multiplier:1}]}])).toBe(false);
+  });
+  it('suggests triples for active poison, disease or carriers, and respects cleansing',()=>{
+    const poison={...entry,name:'Poison',tags:['Poison'],active:true};
+    const cleansed={...entry,name:'Cleansed',tags:['Cleansed'],active:true};
+    expect(scorchSuggestedMultiplier(actor())).toBe(1);
+    expect(scorchSuggestedMultiplier({...actor(),statuses:[poison]})).toBe(3);
+    expect(scorchSuggestedMultiplier({...actor(),statuses:[{...poison,active:false}]})).toBe(1);
+    expect(scorchSuggestedMultiplier({...actor(),tags:['Hastalık taşıyıcı']})).toBe(3);
+    expect(scorchSuggestedMultiplier({...actor(),tags:['Zehir taşıyıcı'],statuses:[cleansed]})).toBe(1);
+    expect(scorchSuggestedMultiplier({...actor(),tags:['Zehir taşıyıcı'],statuses:[cleansed,poison]})).toBe(3);
   });
   it('honors the manual choice independently of poison or disease tags',()=>{
     const sick={...actor(),tags:['Zehir taşıyıcı'],statuses:[{...entry,name:'Poison',tags:['Poison'],active:true}]};

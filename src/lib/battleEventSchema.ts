@@ -18,7 +18,7 @@ export type EventTemplate = Omit<EventGroup,'effects'|'combo'> & {effects:Templa
 export type TemplateOp = Operation & {amountRoll?:number;attackRoll?:number;dcRoll?:number};
 export type BattleMessage = {title:string;text:string;groups?:EventGroup[]};
 export type ShieldChoice={row:string;shieldId:string;decision:'spend'|'keep'};
-export type ScorchChoice = {row:string;multiplier:1|3};
+export type ScorchChoice = {row:string;multiplier:1|3;automatic?:boolean};
 export type Selection = {scorch?:ScorchChoice[];shields?:ShieldChoice[];age?:number;extreme?:boolean;willing?:boolean;stored?:number;targets:string[];combo:boolean};
 export type Proposal = {author:string; choices:Selection[]};
 export type CastRoll = Pick<Operation,'attackMode'|'attackDice'> & {dc?:number;name:string;value:number;natural?:number;type?:string;healPercent?:boolean;bonus?:boolean};
@@ -63,7 +63,7 @@ export function validSelection(groups:EventGroup[],choices:Selection[]) {
     if(scorchRequired||c?.scorch!==undefined){
       if(!Array.isArray(c?.targets)||!Array.isArray(c.scorch)||c.scorch.length!==(scorchRequired?c.targets.length:0)||
         new Set(c.scorch.map(s=>s?.row)).size!==c.scorch.length||
-        !c.scorch.every(s=>s&&c.targets.includes(s.row)&&(s.multiplier===1||s.multiplier===3)))return false;
+        !c.scorch.every(s=>s&&c.targets.includes(s.row)&&(s.multiplier===1||s.multiplier===3)&&(s.automatic===undefined||typeof s.automatic==='boolean')))return false;
     }
     return c && (c.age===undefined||number(c.age)&&c.age>=0) && [c.extreme,c.willing].every(x=>x===undefined||typeof x==='boolean') && Array.isArray(c.targets) && typeof c.combo==='boolean' && (!c.combo || !!g.combo)
       && c.targets.length<=(g.limit??Infinity) && c.targets.every(id=>{

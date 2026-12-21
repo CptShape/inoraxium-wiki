@@ -206,7 +206,7 @@ Battle Chat’te büyü mesajına sağ tıkla. Büyünün güncel kaynağını m
 
 ### Hedef başına hasar seçimi · Purifying Scorch
 
-Purifying Scorch (mechanic: scorch) tek Cast ve tek saldırı zarı kullanır. Her seçili hedef için Normal ×1 veya Zehir/hastalık ×3 seçilir. Etiketler hasar çarpanını belirlemez. Selection.scorch dizisinde satır ve 1/3 çarpanı bulunur; her seçili hedef için benzersiz karar zorunludur. DM oyuncunun önerisini değiştirebilir. Hasar çarpanı AC ve direnç kontrolünden önce uygulanır. Chat iki alternatifi, uygulanan çarpanı ve etkilenen hedefin zehir/hastalık etkilerinden ve bunları verme yeteneğinden arınması gerektiğini belirtir. Bilinen zehir/hastalık statülerinin arındırılması korunur. Bir kalkan engellerse o hedefte arınma gerçekleşmez.
+Purifying Scorch (mechanic: scorch) tek Cast ve tek saldırı zarı kullanır. Her seçili hedef için Normal ×1 veya Zehir/hastalık ×3 seçilir. Aktif Poison/Disease statüsü veya Cleansed ile bastırılmamış Zehir taşıyıcı/Hastalık taşıyıcı karakter etiketi ×3 ön seçer; diğer görünür hedefler ×1 ön seçer. Oyuncu veya DM her hedefin seçimini serbestçe değiştirebilir. Selection.scorch dizisinde satır, 1/3 çarpanı ve isteğe bağlı automatic işareti bulunur. Erişilemeyen hedef bilgisi gizli kalır ve seçim elle yapılır. DM oyuncunun önerisini değiştirebilir. Manuel seçim korunur, otomatik seçim canlı görünür veri değişirse güncellenir. DM onayında kesin seçilen çarpan uygulanır. Hasar çarpanı AC ve direnç kontrolünden önce uygulanır. Chat iki alternatifi, uygulanan çarpanı ve etkilenen hedefin zehir/hastalık etkilerinden ve bunları verme yeteneğinden arınması gerektiğini belirtir. Bilinen zehir/hastalık statülerinin arındırılması korunur. Bir kalkan engellerse o hedefte arınma gerçekleşmez.
 
 ### Spell Shield
 

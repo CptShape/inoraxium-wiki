@@ -44,7 +44,7 @@ Hedefi oyuncu önerebilir. DM sohbet olayını onayladığında sonuçlar hedefl
 |---|---|---|
 | Spell Shield | Yeni bağlı kalkan eskisini kaldırır. Long Rest süresi, hedef ve sahibinin takip statüsü, hedef başına kalkanı koru/harca kararı ve geri alma. | Sohbet olayı olmadan anlatılan büyüler ve savaş dışı kaynak bağlantılarının denetimi. |
 | Tools of Banishment | Üç tur. Kanıbozuk etiketli hedefte DM onayıyla avantaj, ilk avantaj/dezavantajla birleştirme, son Attack ve zar yüzleri, geri alma ve aynı zarı tekrar kullanma | Öldürmeyi Koşullu etkilerden bildir. |
-| Purifying Scorch | 125 × (INT MOD + 1), hedef başına elle ×1 veya ×3 seçimi, arınma hatırlatması | OBS konisindeki hedefleri seç. Her hedefin çarpanını DM belirler; tag otomatik çarpanı yok. Zehir/hastalık etkisi ve verme yeteneğinin arındırılmasını denetle. |
+| Purifying Scorch | 125 × (INT MOD + 1), hedef başına etiket önerili ve elle değiştirilebilir ×1 veya ×3 seçimi, arınma hatırlatması | OBS konisindeki hedefleri seç. Her hedefin tag önerisini kontrol et; gerektiğinde DM çarpanı elle değiştirir. Zehir/hastalık etkisi ve verme yeteneğinin arındırılmasını denetle. |
 | Detect Tainted | Sadece Cast kullanım kaydı ve AP maliyeti | DM 10 m içinde algılananları, görünmezlik ve Kadim tür istisnalarını değerlendirerek söyler. Hedef seçimi ve statü yok. |
 | Poxmaster’s Will | Kanıbozuk kaynaklı etiketli beş büyü debuff’ı yerine %20 HP | Yemin bozulduğunda karakter etiketini değiştir. Olay dışındaki etkilerde elle kullan. |
 | Infecto Parabellum | Üç bileşen seçimi, hazırlanan karışımın ilk isabette tüketimi, zehir, MAP, STR, ağrı kurtarması, zırh ve görüş statüleri | Karışımı hazırla. Decay, duvar arkası görüşü ve duyusal etkilerin sahne sonucunu yönet. |

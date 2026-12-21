@@ -12,6 +12,11 @@ export function infer(name:string){
 export const tagsOf=(s:Partial<Status>)=>Array.isArray(s.tags)?s.tags.filter(t=>typeof t==='string'):infer(s.name||'');
 export const tagged=(s:Status,key:string)=>s.active!==false&&tagsOf(s).includes(key);
 export const has=(ss:Status[]|undefined,key:string)=>!!ss?.some(s=>tagged(s,key));
+export function scorchSuggestedMultiplier(character:CharacterData):1|3 {
+ const statuses=character.statuses||[];
+ if(has(statuses,'Poison')||has(statuses,'Disease'))return 3;
+ return !has(statuses,'Cleansed')&&character.tags?.some(tag=>tag==='Zehir taşıyıcı'||tag==='Hastalık taşıyıcı')?3:1;
+}
 export function suppressed(s:Status,ss:Status[],tags:string[]=[],inventory:CharacterData['inventory']=[]){
  return s.active===false||s.disabledBy?.some(t=>tags.includes(t)||has(ss,t))||
    (s.linkedStatusSourceId&&has(ss,'Anti Magic')&&inventory.some(i=>i.id===s.linkedStatusSourceId&&i.magical));

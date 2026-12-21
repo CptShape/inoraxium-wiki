@@ -19,7 +19,7 @@ const characters = [
       {id:'bar_map',name:'Movement AP',currentValue:'5',maxValue:'6'},
       {id:'bar_rap',name:'Reaction AP',currentValue:'2',maxValue:'2'},
     ]},
-  {id:'goblin',tags:['Kanıbozuk'],name:'Mire Goblin',race:'Goblin',className:'Scout',visibility:'private',sendToSpreadsheet:false,mainAttributes:[{id:'wis',name:'WIS',value:'10'}],bars:[
+  {id:'goblin',tags:['Kanıbozuk','Zehir taşıyıcı'],name:'Mire Goblin',race:'Goblin',className:'Scout',visibility:'private',sendToSpreadsheet:false,mainAttributes:[{id:'wis',name:'WIS',value:'10'}],bars:[
     {id:'bar_cap',name:'Combat AP',currentValue:'2',maxValue:'3'},
     {id:'bar_map',name:'Movement AP',currentValue:'4',maxValue:'4'},
     {id:'bar_rap',name:'Reaction AP',currentValue:'1',maxValue:'1'},
@@ -333,6 +333,34 @@ test('public lobby, private additions, initiative and live DM transfer', async (
       await resolve.getByRole('button',{name:'Geri al'}).click();
       await expect(attackLog).toContainText('Hedef seç');
     }
+    const dmApp=initializeApp({projectId:'demo-tracked-battles'},'scorch-'+marker);
+    const dmDb=getFirestore(dmApp);
+    connectFirestoreEmulator(dmDb,'127.0.0.1',8087,{mockUserToken:{sub:'mara-'+marker}});
+    try{
+      const source=publicRows.docs.find(row=>row.data().name==='Elara Vane')!;
+      await setDoc(doc(dmDb,'trackedBattles',activeBattle.id,'results','scorch-test'),{
+        row:source.id,name:'Elara Vane',author:'mara-'+marker,time:serverTimestamp(),revision:0,title:'Purifying Scorch',text:'Hasar 10 Holy',
+        groups:[{label:'Koni',effects:[{kind:'damage',amount:10,type:'Holy',spell:true,mechanic:'scorch'}]}]
+      });
+    }finally{await deleteApp(dmApp);}
+    const scorch=owner.locator('.bt-chat button').filter({hasText:'Purifying Scorch'});
+    await scorch.click();
+    await resolve.getByRole('button',{name:'Mire Goblin 1',exact:true}).click();
+    await resolve.getByRole('button',{name:'Quick Knight',exact:true}).click();
+    const poisoned=resolve.locator('fieldset').filter({hasText:'Mire Goblin 1 · Purifying Scorch'});
+    const ordinary=resolve.locator('fieldset').filter({hasText:'Quick Knight · Purifying Scorch'});
+    await expect(poisoned.getByRole('button',{name:/×3/})).toHaveAttribute('aria-pressed','true');
+    await expect(ordinary.getByRole('button',{name:/×1/})).toHaveAttribute('aria-pressed','true');
+    await poisoned.getByRole('button',{name:/×1/}).click();
+    await ordinary.getByRole('button',{name:/×3/}).click();
+    await resolve.getByText('Seçimim bitti').click();
+    await expect(poisoned.getByRole('button',{name:/×1/})).toHaveAttribute('aria-pressed','true');
+    await expect(ordinary.getByRole('button',{name:/×3/})).toHaveAttribute('aria-pressed','true');
+    await resolve.getByRole('button',{name:'Uygula',exact:true}).click();
+    await expect(scorch).toContainText('Mire Goblin 1 · ×1');
+    await expect(scorch).toContainText('Quick Knight · ×3');
+    await scorch.click();
+    await resolve.getByRole('button',{name:'Geri al'}).click();
     await expect(quick.getByRole('meter',{name:'HP'})).toHaveAttribute('value','21');
     await expect(quick.getByRole('meter',{name:'Armor'})).toHaveAttribute('value','3');
     await owner.getByRole('button',{name:'Elara Vane',exact:true}).click();
