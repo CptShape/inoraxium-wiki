@@ -42,6 +42,8 @@ Select a name to inspect that combatant’s perspective. A yellow circle means N
 
 The sidebar shows the 60 latest results, newest first. Initiative, Toolbox rolls, Play actions and macro rolls inside the tracker send short results independently of Discord. Results rolled while Unknown stay DM-only even after revealing a row. Public rolls remain in history after hiding or removing a combatant. Routine direct HP, AC and AP adjustments do not create chat entries. A negative HP or Armor adjustment may generate a Divert event for a protected target. Deleting the battle clears both histories.
 
+Right-click a spell message to read its current source card, including spell school, level, description, selected mode, costs and macros. Sheet read permission and DM enrollment rules apply. The card is read-only and left-click remains the target resolution action. Informational spells such as Detect Tainted post a usage entry without target selection.
+
 The Armor / HP column reads HP and Armor bars and the AC and Armor Type attributes. Armor Type codes 0–4 represent No armor, Light, Medium, Heavy and Encumbered. The Toolbox rolls an attribute or skill for the selected readable sheet, with normal, advantage or disadvantage and an extra modifier. Main attribute checks use the calculated modifier. Active flat status roll modifiers are included.
 
 ## Ending turns and battles

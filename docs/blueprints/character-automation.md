@@ -198,6 +198,12 @@ Tags → Statüler altında saldırganın statüsünü aç. Hedef etiketine gör
 - `attackDice` orijinal yüz sırası, `attackMode` adv/disadv/cancelled (normalde boş), `natural` seçilen yüz, `attackId` ortak saldırı kimliğidir. `attackResults` çözülmüş sonuçları sohbet kartında gösterir. Bunlar çalışma zamanı alanlarıdır. Yeni Cast olmadan yeniden zar üretme. Eski mesajlarda iki yüz yoksa yalnız saklanan doğal yüz kullanılabilir. Hedef önizlemesinde yetkili olunan sheet bilgisini kullan, gizli hedefin etiketini DM onayına bırak.
 - `targetRolls` etkin statüye bağlıdır. Etiketler ve bonuslar DM uygularken canlı veriden hesaplanır. Bir silaha özel kural için uygun etkin statü kaynağı oluştur. Hedefe ait kuralları aynı saldırının her hasar parçasına ayrı zar attırmadan uygula.
 
+### Bilgi veren büyüler ve sohbetten kart inceleme
+
+Detect Tainted gibi sahne bilgisini DM’nin verdiği büyü tek Cast ve normal AP maliyetiyle kullanım kaydı üretir. Detect Tainted hedef şablonu ve kendine statü ekleyen eski efektler kaldırılır; hedef seçimi/Etki ekle gösterilmez. 10 m, görünmezlik ve Kadim tür istisnaları DM açıklamasına aittir.
+
+Battle Chat’te büyü mesajına sağ tıkla. Büyünün güncel kaynağını mesajın savaş satırı ve başlığı aracılığıyla izinli sheet’ten bul. Read-only kart, büyünün açıklamasını, seviyesini, okulunu, aksiyon maliyetini, makrolarını ve ilgili modu gösterir. Reroll başlığı ve çok modlu büyüler desteklenir. Geçmişteki mesaj kaynak büyü silinmiş/yeniden adlandırılmışsa veya izin yoksa eşleşme bulunamadığını bildir. Açılır pencere Cast işlemi yürütmez. Sol tık mevcut hedef çözümünü sürdürür.
+
 ### Hedef başına hasar seçimi · Purifying Scorch
 
 Purifying Scorch (mechanic: scorch) tek Cast ve tek saldırı zarı kullanır. Her seçili hedef için Normal ×1 veya Zehir/hastalık ×3 seçilir. Etiketler hasar çarpanını belirlemez. Selection.scorch dizisinde satır ve 1/3 çarpanı bulunur; her seçili hedef için benzersiz karar zorunludur. DM oyuncunun önerisini değiştirebilir. Hasar çarpanı AC ve direnç kontrolünden önce uygulanır. Chat iki alternatifi, uygulanan çarpanı ve etkilenen hedefin zehir/hastalık etkilerinden ve bunları verme yeteneğinden arınması gerektiğini belirtir. Bilinen zehir/hastalık statülerinin arındırılması korunur. Bir kalkan engellerse o hedefte arınma gerçekleşmez.

@@ -248,3 +248,9 @@ describe('Purifying Scorch per-target choice',()=>{
     expect(blocked.summary).not.toContain('arındır');
   });
 });
+
+it('posts Detect Tainted as an informational spell even with a legacy target template',()=>{
+  const detect={...action,name:'Cast',mechanic:'detect',battleEvent:[{label:'Adaylar',effects:[{kind:'status' as const,status:{name:'Detected'}}]}]};
+  const result=castMessage({...entry,name:'Detect Tainted'},detect,[],1,'');
+  expect(result).toEqual({title:'Detect Tainted',text:'Kullanıldı · DM algılananları bildirir.'});
+});

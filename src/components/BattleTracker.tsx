@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {DeathPanel,ResolvePanel,DefineEvent} from './BattleResolution';
 import type {BattleMessage} from '../lib/battleEvents';
 import type {BattleResult} from '../lib/battleEncounterStore';
+import {ChatSpellDetails} from './ChatSpellDetails';
 import { BattleChat, VisibilityPanel, VitalPanel, labels } from './BattlePanels';
 import { BattleStartDialog } from './BattleStartDialog';
 import type { EditableVital } from '../lib/battleVitals';
@@ -163,6 +164,8 @@ function EncounterView({ store,id,uid,name,back,start }: {
   const selected = rows.find(row => row.id === selectedId);
   const sheet = useBattleSheet(store,id,selected,uid,isDm);
   const [event,setEvent]=useState<BattleResult>();
+  const [spellDetails,setSpellDetails]=useState<BattleResult>();
+  const spellSource=rows.find(row=>row.id===spellDetails?.row);
   const protector=useBattleSheet(store,id,event?.groups?.[0]?.effects[0]?.redirect?rows.find(r=>r.id===event.row):undefined,uid,isDm);
   const canManage=!!uid&&(isDm||sheet.character?.userId===uid||!!sheet.character?.controlUserIds?.includes(uid));
   const updateSelected=async(patch:Partial<CharacterData>)=>{
@@ -197,6 +200,7 @@ function EncounterView({ store,id,uid,name,back,start }: {
   useEffect(() => {
     if (uid && start && !started.current) { started.current = true; setDialog('add'); }
     setEvent(undefined);
+    setSpellDetails(undefined);
     if (!isDm) {setPanel(undefined);setSetup(undefined);}
     if (!isDm) setDialog(current => current === 'attribute' || current === 'add' ? current : undefined);
   },[isDm,start,uid]);
@@ -324,7 +328,7 @@ function EncounterView({ store,id,uid,name,back,start }: {
           {!selected && <p>Select a character.</p>}
           {selected && <p>{selected.name}</p>}
         </div>
-        <BattleChat open={setEvent} uid={uid} key={[id,isDm,uid].join('/')} store={store} id={id} isDm={isDm}/>
+        <BattleChat open={setEvent} inspect={setSpellDetails} uid={uid} key={[id,isDm,uid].join('/')} store={store} id={id} isDm={isDm}/>
         {selected&&sheet.character&&<section className="battle-toolbox-inner pending-effects">
           <h3>Koşullu etkiler · {selected.name}</h3>
           {shields.map(s=><div className="bt-shield" key={s.id}><b>{s.name}</b>
@@ -382,6 +386,9 @@ function EncounterView({ store,id,uid,name,back,start }: {
     {relative && selected && uid && <BattleDialog title={selected.name+' → '+rows.find(r=>r.id===relative)?.name} close={()=>setRelative(undefined)}>
       <footer>{[['ally','🟢 Ally'],['neutral','🟡 Neutral'],['enemy','🔴 Enemy']].map(([value,label])=>
         <button key={value} onClick={()=>{setRelative(undefined);void run(()=>store.relation(id,uid,selected.id,relative,value,isDm));}}>{label}</button>)}</footer>
+    </BattleDialog>}
+    {spellDetails && <BattleDialog title="Büyü detayları" close={()=>setSpellDetails(undefined)}>
+      <ChatSpellDetails entry={spellDetails} row={spellSource} store={store} id={id} uid={uid} dm={isDm}/>
     </BattleDialog>}
     {event && uid && <BattleDialog title={event.applied?'Geri al':'Etkiyi uygula'} close={()=>setEvent(undefined)}>
       {!event.groups&&isDm?<DefineEvent entry={event} save={async groups=>{

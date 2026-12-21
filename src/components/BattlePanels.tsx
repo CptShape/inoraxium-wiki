@@ -3,6 +3,7 @@ import { MessagesSquare, LockKeyhole, Trash2 } from 'lucide-react';
 import { AP_VISIBILITY, combatSnapshot, VITALS, type ApVisibility, type BattleCombatant, type Vital } from '../lib/battleEncounter';
 import { acStatuses, manualDivert, adjustedValue, type EditableVital, type VitalEdit } from '../lib/battleVitals';
 import type { BattleResult, EncounterStore } from '../lib/battleEncounterStore';
+import {isInformationalResult} from '../lib/battleEvents';
 import type { CharacterData } from '../types/character';
 
 export const labels = {ap:'Action Points',armor:'Armor',hp:'HP',ac:'AC',armorType:'Armor Type'};
@@ -69,7 +70,7 @@ export function VitalPanel({sheet,field,apply,close}:{
   </form>;
 }
 
-export function BattleChat({store,id,isDm,open,uid}:{uid:string|null;open:(entry:BattleResult)=>void;store:EncounterStore;id:string;isDm:boolean}) {
+export function BattleChat({store,id,isDm,open,inspect,uid}:{uid:string|null;open:(entry:BattleResult)=>void;inspect:(entry:BattleResult)=>void;store:EncounterStore;id:string;isDm:boolean}) {
   const [shared,setShared]=useState<BattleResult[]>([]);
   const [secret,setSecret]=useState<BattleResult[]>([]);
   const [error,setError]=useState('');
@@ -82,12 +83,14 @@ export function BattleChat({store,id,isDm,open,uid}:{uid:string|null;open:(entry
   const entries=[...shared,...(isDm?secret:[])].sort((a,b)=>b.time-a.time).slice(0,60);
   return <section className="bt-chat" aria-label="Battle chat">
     <h2><MessagesSquare size={17}/> Battle chat</h2>
+    <small className="bt-inspect-hint">Sağ tık · Büyü detayları</small>
     {error && <p role="alert">{error}</p>}
     <ol aria-live="polite" aria-relevant="additions">
       {!entries.length && <li>Rolls and actions will appear here.</li>}
       {entries.map(entry=>{
-        const manual=!entry.groups&&isDm&&!!entry.title&&!['Initiative','Death Save'].includes(entry.title);
-        const actionable=manual||entry.groups&&uid&&(isDm||(!entry.applied&&!entry.proposal));
+        const informational=isInformationalResult(entry.title);
+        const manual=!informational&&!entry.groups&&isDm&&!!entry.title&&!['Initiative','Death Save'].includes(entry.title);
+        const actionable=(!informational||!!entry.applied)&&(manual||entry.groups&&uid&&(isDm||(!entry.applied&&!entry.proposal)));
         const attacks=entry.applied?entry.groups?.[0].attackResults:undefined;
         const single=attacks?.length===1&&entry.applied===attacks[0].name;
         const summary=single?entry.text.replace(/Attack -?\d+ · /,''):entry.text;
@@ -103,7 +106,7 @@ export function BattleChat({store,id,isDm,open,uid}:{uid:string|null;open:(entry
           {entry.applied?<small>{entry.applied}{entry.applied.includes('büyü engellendi')?'':' · Uygulandı'}{isDm?' · Geri al':''}</small>:
             entry.proposal?<small>DM onayı bekliyor{isDm?' · İncele':''}</small>:manual?<small>Etki ekle +</small>:actionable?<small>Hedef seç →</small>:null}
         </>;
-        return <li key={entry.id}>{actionable?<button onClick={()=>open(entry)}>{content}</button>:content}</li>;
+        return <li key={entry.id} onContextMenu={e=>{if(!entry.title)return;e.preventDefault();inspect(entry);}}>{actionable?<button onClick={()=>open(entry)}>{content}</button>:content}</li>;
       })}
     </ol>
   </section>;

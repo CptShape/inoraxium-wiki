@@ -246,6 +246,12 @@ test('public lobby, private additions, initiative and live DM transfer', async (
     await expect(knight.getByRole('meter',{name:'HP'})).toHaveAttribute('max','24');
     const resolve=owner.getByRole('dialog');
     const attackLog=observer.locator('.bt-chat button').filter({hasText:'Ice bolt'});
+    await owner.locator('.bt-chat button').filter({hasText:'Ice bolt'}).click({button:'right'});
+    const spellDetails=owner.getByRole('dialog',{name:'Büyü detayları'});
+    await expect(spellDetails).toContainText('Long instructions');
+    await expect(spellDetails).toContainText('Combat AP');
+    await expect(spellDetails).toContainText('Ice bolt');
+    await spellDetails.getByRole('button',{name:'Close dialog'}).click();
     await attackLog.click();
     await observer.getByRole('dialog').getByRole('button',{name:'Quick Knight'}).click();
     await observer.getByRole('dialog').getByText('Devam').click();

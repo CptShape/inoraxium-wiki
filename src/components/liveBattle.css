@@ -323,3 +323,16 @@
 .bt-shield legend {font-weight:700;color:#ffd584}
 .bt-shield small {grid-column:1/-1;line-height:1.45}
 .bt-shield button[aria-pressed=true] {box-shadow:inset 0 0 0 2px #f3c477}
+
+.bt-chat .bt-inspect-hint { color:var(--bt-muted); font-size:12px; margin-bottom:6px; }
+.bt-spell-card .bt-spell-title { display:block; padding:0 0 14px; background:none; border-bottom:1px solid #514536; }
+.bt-spell-title h2 { margin:5px 0 10px; font:650 23px 'Cinzel',Georgia,serif; color:#f1dcb3; }
+.bt-spell-meta { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0; }
+.bt-spell-meta span { padding:4px 8px; border:1px solid #68513a; border-radius:5px; background:#32291e; color:#f1dcb3; font-size:13px; }
+.bt-spell-card p { white-space:pre-wrap; line-height:1.5; overflow-wrap:anywhere; }
+.bt-spell-card .bt-spell-description { color:#e5ddce; margin:14px 0; }
+.bt-spell-action,.bt-spell-chat { padding:12px 0; border-top:1px solid #514536; }
+.bt-spell-action h3 { font:650 17px 'Cinzel',Georgia,serif; color:#ead0a1; }
+.bt-spell-action dl { margin:8px 0 0; }
+.bt-spell-action dl div { display:grid; grid-template-columns:minmax(80px,1fr) minmax(0,2fr); gap:8px; margin:4px 0; }
+.bt-spell-action dd { overflow-wrap:anywhere; color:#d5b988; }

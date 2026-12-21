@@ -32,9 +32,14 @@ export function eventText(group:EventGroup) {
   return body(group.effects)+(group.combo?' / '+(group.alternative||'Kombo ise')+' '+group.combo.map(op=>describeOp(op)).join(' · ').replace(/^Hasar /,''):'');
 }
 
+export function isInformationalResult(title:string){
+  return fold(title.replace(/^Reroll · /i,''))==='detect tainted';
+}
+
 export function castMessage(entry:Entry, action:CharacterAction, rolls:CastRoll[], count:number, summary:string, repeat=false,resonant=false):BattleMessage {
   const title=actionTitle(entry,action).replace(/\s*\(Level \d+\)$/i,'');
   const key=fold(entry.name);
+  if(action.mechanic==='detect'||isInformationalResult(title))return {title,text:'Kullanıldı · DM algılananları bildirir.'};
   const attack=rolls.filter(r=>/^(attack|saldırı|saldiri)\b/i.test(r.name));
   const damage=rolls.filter(r=>r.bonus || /damage|hasar/i.test(r.name));
   const heals=rolls.filter(r=>r.healPercent&&action.category==='Heal' || /^(heal|iyileş)/i.test(r.name));
