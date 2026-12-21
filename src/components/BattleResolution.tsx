@@ -87,7 +87,8 @@ export function ResolvePanel({rows,entry,dm,submit,cancel,reaction,store,battleI
   const redirect=!!group?.effects[0]?.redirect;
   const blocked=dm&&reaction===undefined||reaction!==undefined&&reaction<1;
   const names=(c:Selection)=>c.targets.map(id=>rows.find(r=>r.id===id)?.name??'Hedef ayrıldı').join(', ');
-  const update=(index:number,value:Selection)=>set(choices.map((c,i)=>i===index?value:c));
+  const update=(index:number,value:Selection)=>set(choices.map((c,i)=>i===index?{...value,
+    ...(value.scorch?{scorch:value.scorch.filter(s=>value.targets.includes(s.row))}:{})}:c));
   const [known,remember]=useState<Map<string,string|null>>(()=>new Map());
   const [report]=useState(()=>(row:string,status:string|null)=>remember(old=>old.get(row)===status?old:new Map(old).set(row,status)));
   const watched=choices.flatMap((c,i)=>(c.combo?groups[i].combo!:groups[i].effects).some(op=>op.spell)
@@ -147,6 +148,23 @@ export function ResolvePanel({rows,entry,dm,submit,cancel,reaction,store,battleI
         })}
         <p>{dm?'Hedeflerin güncel değerleri kullanılacak.':'DM onaylayana kadar değerler değişmez.'}</p>
       </>}
+      {!entry.applied&&choices.map((c,i)=>{
+        if(group&&step!==i)return null;
+        const ops=c.combo?groups[i].combo!:groups[i].effects;
+        const damage=ops.find(op=>op.mechanic==='scorch'&&op.kind==='damage');
+        if(!damage)return null;
+        return rows.filter(row=>c.targets.includes(row.id)).map(row=>{
+          const multiplier=c.scorch?.find(s=>s.row===row.id)?.multiplier;
+          return <fieldset key={row.id} className="bt-options bt-shield">
+            <legend>{row.name} · Purifying Scorch</legend>
+            <small>Zehir/hastalık etkisi veya bunları verme yeteneği varsa üç kat hasar seç.</small>
+            {([1,3] as const).map(value=><button key={value} type="button" aria-pressed={multiplier===value}
+              onClick={()=>update(i,{...c,scorch:[...(c.scorch||[]).filter(s=>s.row!==row.id),{row:row.id,multiplier:value}]})}>
+              {value===1?'Normal ×1':'Zehir / hastalık ×3'} · {Math.floor((damage.amount??0)*value)} {damage.type||''}
+            </button>)}
+          </fieldset>;
+        });
+      })}
       {actor&&targetRules(actor).length>0&&choices.map((c,i)=>{
         const ops=c.combo?groups[i].combo!:groups[i].effects;
         if(group&&step!==i||!ops.some(op=>op.attack!==undefined))return null;

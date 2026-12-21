@@ -153,6 +153,10 @@ export function castMessage(entry:Entry, action:CharacterAction, rolls:CastRoll[
     if(action.mechanic==='projectile'||/rifle|flintlock|ventrix|a\.e\.g\.i/i.test(entry.name))op.projectile=true;
     if((action.mechanic==='age'||action.mechanic==='ageOutside')&&rolls[0]){op.amount=rolls[0].value;op.natural=rolls[0].natural;}
   }
+  if(groups.some(g=>g.effects.some(op=>op.mechanic==='scorch'&&op.kind==='damage'))){
+    const damage=groups.flatMap(g=>g.effects).find(op=>op.mechanic==='scorch'&&op.kind==='damage')!;
+    text+=' / ×3 '+Math.floor((damage.amount??0)*3)+' '+(damage.type||'')+' · Hedef başına seç · DM: Etkilenen hedefleri zehir/hastalık etkilerinden ve bunları verme yeteneğinden arındır.';
+  }
   return {title:(repeat?'Reroll · ':'')+title,text:text||'Kullanıldı',groups:groups.length?groups:undefined};
 }
 function attackFields(hit:CastRoll|undefined,index:number){
@@ -186,7 +190,7 @@ function damageResistance(sheet:CharacterData,type?:string) {
   return attr ? buildCharacterFormulaContext(sheet)[attr.id]??0 : 0;
 }
 
-export type EventOrigin={shieldDecision?:'keep'|'spend';row?:string;stamp?:number;battle?:string;age?:number;willing?:boolean;extreme?:boolean;actorMod?:number;actorLevel?:number;projectileName?:string;ally?:boolean;actorTags?:string[];actorStatuses?:CharacterStatus[];target?:string};
+export type EventOrigin={scorchMultiplier?:1|3;shieldDecision?:'keep'|'spend';row?:string;stamp?:number;battle?:string;age?:number;willing?:boolean;extreme?:boolean;actorMod?:number;actorLevel?:number;projectileName?:string;ally?:boolean;actorTags?:string[];actorStatuses?:CharacterStatus[];target?:string};
 export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math.floor(Math.random()*20)+1,origin:EventOrigin={}) {
   let sheet=original;
   const check=(key:string,modifier:number,roll:()=>number,mode='normal')=>{
@@ -222,7 +226,6 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
     else messages.push('Spell Shield korundu');
   }
   const bad=sheet.tags?.includes('Kanıbozuk');
-  const ill=has(sheet.statuses,'Disease')||has(sheet.statuses,'Poison')||!has(sheet.statuses,'Cleansed')&&sheet.tags?.some(t=>['Zehir taşıyıcı','Hastalık taşıyıcı'].includes(t));
   const marked=sheet.statuses?.some(s=>tagged(s,'Project Analysis')&&(s.sourceRow===origin.row||origin.ally));
   const field=has(sheet.statuses,'Anti Projectile');
   const risk=origin.actorStatuses?.find(s=>tagged(s,'Risk Analysis')&&s.sourceRow===origin.target&&s.battleId===origin.battle);
@@ -246,7 +249,12 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
       if(core&&(tags.includes('Flash')||tags.includes('Disruptor'))){messages.push('PNEUMA Core · Etkilenmedi');continue}
       if(tags.includes('Flash')&&sheet.tags?.includes('Işığa hassas'))queue.push({kind:'damage',type:'Light',amount:Math.max(0,100*((buildCharacterFormulaContext(sheet).dex_mod||0)+1))});
     }
-    if(op.mechanic==='scorch'&&ill&&op.amount!==undefined)op.amount*=3;
+    if(op.mechanic==='scorch'&&op.kind==='damage'){
+      const multiplier=origin.scorchMultiplier??1;
+      op.amount=(op.amount??0)*multiplier;
+      if(op.soundBonus!==undefined)op.soundBonus*=multiplier;
+      messages.push('Purifying Scorch ×'+multiplier);
+    }
     if(op.mechanic==='command'){
       if(!bad&&!sheet.tags?.includes('Ölümcül hasta')){messages.push('Uygun hedef değil');continue}
       if(bad&&!sheet.tags?.includes('Kadim'))delete op.save;
@@ -352,6 +360,7 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
       }
       const value=afterResistance(base,damageResistance(sheet,op.type))+(extra?afterResistance(extra,damageResistance(sheet,'Sound')):0);
       if(op.mechanic==='scorch'){
+        messages.push('DM: Zehir/hastalık etkilerinden ve bunları verme yeteneğinden arındır.');
         clear(['Poison','Disease']);
         if(sheet.tags?.some(t=>t==='Zehir taşıyıcı'||t==='Hastalık taşıyıcı'))queue.push({kind:'status',status:{name:'Arındırıldı',description:'Pasif zehir ve hastalık yayma baskılandı.',tags:['Cleansed']}});
       }

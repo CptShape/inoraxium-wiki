@@ -223,3 +223,28 @@ describe('status-driven combat',()=>{
     expect(combatSnapshot(applyEffects(target,[{...projectile,spell:true,level:4}]).sheet).vitals.hp.current).toBe(901);
   });
 });
+
+describe('Purifying Scorch per-target choice',()=>{
+  const spell:Operation={kind:'damage',amount:125,type:'Holy',mechanic:'scorch',spell:true};
+  const groups=[{label:'Konideki hedefler',effects:[spell]}];
+  const selected={targets:['ordinary','sick'],combo:false};
+  it('requires an explicit valid multiplier for every selected target',()=>{
+    expect(validSelection(groups,[selected])).toBe(false);
+    expect(validSelection(groups,[{...selected,scorch:[{row:'ordinary',multiplier:1}]}])).toBe(false);
+    expect(validSelection(groups,[{...selected,scorch:[{row:'ordinary',multiplier:1},{row:'sick',multiplier:3}]}])).toBe(true);
+    expect(validSelection(groups,[{...selected,scorch:[{row:'ordinary',multiplier:3},{row:'ordinary',multiplier:1}]}])).toBe(false);
+  });
+  it('honors the manual choice independently of poison or disease tags',()=>{
+    const sick={...actor(),tags:['Zehir taşıyıcı'],statuses:[{...entry,name:'Poison',tags:['Poison'],active:true}]};
+    const normal=applyEffects(sick,[spell],()=>10,{scorchMultiplier:1});
+    const triple=applyEffects(actor(),[spell],()=>10,{scorchMultiplier:3});
+    expect(combatSnapshot(normal.sheet).vitals.hp.current).toBe(976);
+    expect(combatSnapshot(triple.sheet).vitals.hp.current).toBe(726);
+    expect(normal.summary).toContain('DM: Zehir/hastalık');
+    expect(normal.sheet.statuses?.some(s=>s.name==='Poison')).toBe(false);
+    const shield={...actor(),statuses:[{...entry,name:'Spell Shield',active:true,tags:['Spell Shield']}]};
+    const blocked=applyEffects(shield,[spell],()=>10,{scorchMultiplier:3,shieldDecision:'spend'});
+    expect(combatSnapshot(blocked.sheet).vitals.hp.current).toBe(1001);
+    expect(blocked.summary).not.toContain('arındır');
+  });
+});
