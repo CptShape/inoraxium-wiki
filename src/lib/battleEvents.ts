@@ -45,7 +45,7 @@ export function castMessage(entry:Entry, action:CharacterAction, rolls:CastRoll[
       if(value.kind==='damage') Object.assign(value,damageParts(roll,value.type));
       else value.amount=roll.value;
     }
-    if (attackRoll!==undefined) {value.attack=rolls[attackRoll]?.value;value.natural=rolls[attackRoll]?.natural;}
+    if (attackRoll!==undefined) {Object.assign(value,attackFields(rolls[attackRoll],attackRoll));}
     if (dcRoll!==undefined && value.save) value.save={...value.save,dc:rolls[dcRoll]?.value};
     return value;
   };
@@ -72,7 +72,7 @@ export function castMessage(entry:Entry, action:CharacterAction, rolls:CastRoll[
     const normal=damage.filter(r=>!variants.includes(r));
     const ops=(list:CastRoll[])=>Array.from({length:Math.max(list.length,attack.length)},(_,i)=>{
       const r=list[i%list.length], hit=attack[i%attack.length];
-      return {kind:'damage' as const,...damageParts(r),attack:hit?.value,natural:hit?.natural};
+      return {kind:'damage' as const,...damageParts(r),...attackFields(hit,rolls.indexOf(hit))};
     });
     const g=group(ops(normal.length?normal:variants));
     if (variants.length && normal.length) g.combo=ops(variants);
@@ -155,8 +155,17 @@ export function castMessage(entry:Entry, action:CharacterAction, rolls:CastRoll[
   }
   return {title:(repeat?'Reroll · ':'')+title,text:text||'Kullanıldı',groups:groups.length?groups:undefined};
 }
-export function castRoll(entry:Entry,macro:NonNullable<CharacterAction['macros']>[number],result:{total:number;dc?:number;steps:{label:string;value:number}[]},bonus:boolean):CastRoll {
-  return {name:macro.name,dc:result.dc,value:Math.floor(result.total),natural:result.steps.find(s=>/🎲 (?:1?d20|2d20k[hl]1)$/i.test(s.label))?.value,
+function attackFields(hit:CastRoll|undefined,index:number){
+  return hit?{attack:hit.value,natural:hit.natural,attackId:index,attackDice:hit.attackDice,attackMode:hit.attackMode}:{};
+}
+type DieStep={label:string;value:number;faces?:number[];cancelled?:boolean};
+function d20Fields(steps:DieStep[]){
+  const step=steps.find(s=>/🎲 (?:1?d20|2d20k[hl]1)$/i.test(s.label));
+  const attackMode:Operation['attackMode']=step?.cancelled?'cancelled':step?.label.includes('kh')?'adv':step?.label.includes('kl')?'disadv':undefined;
+  return {natural:step?.value,attackMode,attackDice:step?.faces};
+}
+export function castRoll(entry:Entry,macro:NonNullable<CharacterAction['macros']>[number],result:{total:number;dc?:number;steps:DieStep[]},bonus:boolean):CastRoll {
+  return {name:macro.name,dc:result.dc,value:Math.floor(result.total),...d20Fields(result.steps),
     bonus:bonus&&isBardDamage(entry,macro),healPercent:macro.resultFormat==='percent'};
 }
 
@@ -267,7 +276,6 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
       if(op.attack!==undefined)op.attack-=3;
       if(op.amount!==undefined)op.amount=Math.floor(op.amount/2);
     }
-    if(bad&&op.attack!==undefined&&has(origin.actorStatuses,'Tools of Banishment')&&op.advantageRoll!==undefined)op.attack=Math.max(op.attack,op.advantageRoll);
     if(op.status&&origin.actorTags?.includes('Kanıbozuk')&&op.spell&&!sheet.tags?.includes('Poxmaster yemini bozuk')&&sheet.spells?.some(s=>s.name.includes('Poxmaster'))&&
       tagsOf(op.status).some(t=>['Acid','Poison','Disease','Mad','Scared'].includes(t))){
       op.kind='healPercent';op.amount=20;delete op.status;delete op.save;messages.push('Poxmaster’s Will');
@@ -440,10 +448,10 @@ export function reverseEffects(sheet:CharacterData, receipt:Receipt):CharacterDa
   return {...sheet,bars,statuses:[...(sheet.statuses||[]).filter(s=>!receipt.statuses.includes(s.id)),...receipt.removed||[]]};
 }
 
-export function macroMessage(group:{macroName:string;total:number;steps:{label:string;value:number}[]}[],again:boolean):BattleMessage {
+export function macroMessage(group:{macroName:string;total:number;steps:DieStep[]}[],again:boolean):BattleMessage {
   const title=(again?'Reroll · ':'')+group[0].macroName.replace(/: /g,' · ');
   const rolls=group.map(r=>({name:r.macroName.split(': ').at(-1)||'',value:Math.floor(r.total),
-    natural:r.steps.find(s=>/🎲 (?:1?d20|2d20k[hl]1)$/i.test(s.label))?.value}));
+    ...d20Fields(r.steps)}));
   if (rolls.some(r=>/^(damage|hasar|healing)\b/i.test(r.name))) {
     const entry:CharacterStatus={id:'macro',name:title,description:'',effects:[],duration:'-'};
     return castMessage(entry,{id:'macro',name:'Cast',description:'',cost:'',usageRemaining:''},rolls,1,'');

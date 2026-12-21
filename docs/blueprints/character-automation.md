@@ -174,6 +174,19 @@ Battle Tracker ve çoklu ekran testleri için `demo-tracked-battles` Firestore e
 5. Açıklamada formülü tekrarlamak yeterli olmaz. Birikim, yenileme, tur sonu ve kaldırmayı tasarla. Örneğin `grantNotes`, `note`, `noteTurns` ve `sequence` bir büyünün sabit modlarına hak verir. Süreler hem sheet tur sonunda hem tracker ilerlerken azalır. Başka bir Play aksiyonu zinciri keser.
 6. Bar maliyetini Cast öncesi hesapla. Eşik aşağı geçilirse etkilenecek tüm kademeleri tek onayda göster. Vazgeçince zar atılmamalı ve kaynak harcanmamalı. Test Mode ile önce maliyeti ve sonucu, ardından gerçek işlem yerine emülatörde bağlantıları sına.
 
+### Hedef etiketine bağlı saldırı
+
+Tags → Statüler altında saldırganın statüsünü aç. Hedef etiketine göre saldırı bölümünde karakter etiketi, aktif statü etiketi veya zırh türü seç. Statü şablonundaki `targetRolls` örneği aşağıdadır. Bu örnek doğrudan karakter statüsü verisidir.
+
+```json
+{"targetRolls":[{"tag":"Kanıbozuk","mode":"adv","bonus":0},{"tag":"Undead","mode":"normal","bonus":3},{"tag":"Heavy Armor","mode":"disadv","bonus":0}]}
+```
+
+- Tools of Banishment etiketinin varsayılanı yalnızca ilk kuraldır. Boş liste varsayılanı kapatır. Kuralı yeni kullanımlara taşımak için kaynak statü şablonuna ekle.
+- Saldırı toplamıyla birlikte d20 yüzlerini orijinal sırada taşı. Aynı saldırının alt etkileri aynı `attackRoll` indeksini kullanır. Saldırı formülünün d20 ve ona eklenen sabit bonuslar şeklinde olması gerekir.
+- Önizleme zar atmaz. DM uygularken güncel etiketleri kontrol et. Aynı yöndeki avantajlar birikmez. Karşıtlar birbirini götürür ve ilk d20 kullanılır. Sayısal bonuslar toplanır. Son doğal sonuç AC ve kritik kontrolüne gider.
+- Ek d20’yi DM işlem kaydında sakla. Geri almak hedef etkilerini ve sonuç görünümünü geri çeker. Aynı mesaj tekrar uygulandığında aynı ek yüz kullanılır.
+
 ### Spell Shield
 
 Gideon’un hedef statüsünde `mechanic: "shield"` ve `Spell Shield` etiketi kullan. Hedefteki kalkan ve büyü sahibindeki `Shield Owner` takibi Long Rest sürelidir. Genel statüler için `folderId: null` yaz. Savaş satırı, oluşturulma zamanı ve savaş kimliğiyle bağlantıyı doğrula. Büyü hedefinde “Yine de uygula” kalkanı korur. “Spell Shield harca” yalnız o hedefteki bütün etkileri engeller. DM onayı öncesi kalkan silinirse ya da değişirse kararı yenile. Başka bir hedefe taşıma ve harcama sırasında iki taraftaki değişiklikleri aynı geri alma kaydına yaz.

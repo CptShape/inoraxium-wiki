@@ -88,10 +88,17 @@ export function BattleChat({store,id,isDm,open,uid}:{uid:string|null;open:(entry
       {entries.map(entry=>{
         const manual=!entry.groups&&isDm&&!!entry.title&&!['Initiative','Death Save'].includes(entry.title);
         const actionable=manual||entry.groups&&uid&&(isDm||(!entry.applied&&!entry.proposal));
+        const attacks=entry.applied?entry.groups?.[0].attackResults:undefined;
+        const single=attacks?.length===1&&entry.applied===attacks[0].name;
+        const summary=single?entry.text.replace(/Attack -?\d+ · /,''):entry.text;
         const content=<>
           <span className="bt-chat-head">{entry.private&&<LockKeyhole size={13} aria-label="DM only"/>}<strong>{entry.name}{entry.title?' · '+entry.title:''}</strong>
             <time>{new Date(entry.time).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</time></span>
-          <span className="bt-chat-body">{entry.text.split(' / Kombo ise ').map((part,i)=>
+          {attacks?.map((a,i)=><span className="bt-chat-body" key={i}>
+            <strong>{a.name} · Attack {a.before!==a.total&&<del>{a.before}</del>} {a.total}</strong>
+            <small>{a.detail}</small>
+          </span>)}
+          <span className="bt-chat-body">{summary.split(' / Kombo ise ').map((part,i)=>
             i?<span key={i}> / Kombo ise {part}</span>:<span key={i}>{part}</span>)}</span>
           {entry.applied?<small>{entry.applied}{entry.applied.includes('büyü engellendi')?'':' · Uygulandı'}{isDm?' · Geri al':''}</small>:
             entry.proposal?<small>DM onayı bekliyor{isDm?' · İncele':''}</small>:manual?<small>Etki ekle +</small>:actionable?<small>Hedef seç →</small>:null}

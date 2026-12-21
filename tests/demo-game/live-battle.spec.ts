@@ -5,7 +5,7 @@ import { collection, connectFirestoreEmulator, doc, getDocFromServer, getDocs, g
 test.skip(process.env.BATTLE_TEST_EMULATOR !== '1','Start the demo-tracked-battles Firestore emulator and set BATTLE_TEST_EMULATOR=1.');
 
 const characters = [
-  {id:'elara',name:'Elara Vane',race:'Elf',className:'Arcanist',visibility:'public',sendToSpreadsheet:false,mainAttributes:[{id:'wis',name:'WIS',value:'14'}],
+  {id:'elara',statuses:[{name:'Tools of Banishment',tags:['Tools of Banishment'],duration:'3',durationType:'round',active:true,id:'tools',effects:[],description:''}],name:'Elara Vane',race:'Elf',className:'Arcanist',visibility:'public',sendToSpreadsheet:false,mainAttributes:[{id:'wis',name:'WIS',value:'14'}],
     spells:[{id:'bolt',name:'Ice bolt',description:'Long instructions',level:1,resourceCost:'',usageRemaining:'',totalUsage:'',
       actions:[{id:'cast',name:'Cast',description:'',cost:'',usageRemaining:'',category:'Attack',
         macros:[{id:'hit',name:'Attack',formula:'1d20'},{id:'damage',name:'Damage (Sound)',formula:'120'},{id:'strong',name:'Damage+ (Sound)',formula:'455'}],
@@ -19,7 +19,7 @@ const characters = [
       {id:'bar_map',name:'Movement AP',currentValue:'5',maxValue:'6'},
       {id:'bar_rap',name:'Reaction AP',currentValue:'2',maxValue:'2'},
     ]},
-  {id:'goblin',name:'Mire Goblin',race:'Goblin',className:'Scout',visibility:'private',sendToSpreadsheet:false,mainAttributes:[{id:'wis',name:'WIS',value:'10'}],bars:[
+  {id:'goblin',tags:['Kanıbozuk'],name:'Mire Goblin',race:'Goblin',className:'Scout',visibility:'private',sendToSpreadsheet:false,mainAttributes:[{id:'wis',name:'WIS',value:'10'}],bars:[
     {id:'bar_cap',name:'Combat AP',currentValue:'2',maxValue:'3'},
     {id:'bar_map',name:'Movement AP',currentValue:'4',maxValue:'4'},
     {id:'bar_rap',name:'Reaction AP',currentValue:'1',maxValue:'1'},
@@ -309,6 +309,24 @@ test('public lobby, private additions, initiative and live DM transfer', async (
     await manual.click();
     await resolve.getByRole('button',{name:'Geri al'}).click();
     await expect(manual).toContainText('Hedef seç');
+    let firstDice='';
+    const bolt=owner.locator('.bt-chat button').filter({hasText:'Ice bolt'});
+    for(let turn=0;turn<2;turn++){
+      await bolt.click();
+      await resolve.getByRole('button',{name:'Mire Goblin 1'}).click();
+      await expect(resolve).toContainText('Tools of Banishment · Kanıbozuk');
+      await expect(resolve).toContainText('Uygula ile ikinci d20 atılır');
+      await resolve.getByText('Devam').click();
+      await resolve.getByText('Uygula',{exact:true}).click();
+      const visibleResult=observer.locator('.bt-chat li').filter({hasText:'Ice bolt'});
+      await expect(visibleResult).toContainText(/Avantaj · \[\d+, \d+\]/);
+      const dice=(await visibleResult.innerText()).match(/\[\d+, \d+\]/)![0];
+      if(turn===0)firstDice=dice;
+      else expect(dice).toBe(firstDice);
+      await bolt.click();
+      await resolve.getByRole('button',{name:'Geri al'}).click();
+      await expect(attackLog).toContainText('Hedef seç');
+    }
     await expect(quick.getByRole('meter',{name:'HP'})).toHaveAttribute('value','21');
     await expect(quick.getByRole('meter',{name:'Armor'})).toHaveAttribute('value','3');
     await owner.getByRole('button',{name:'Elara Vane',exact:true}).click();

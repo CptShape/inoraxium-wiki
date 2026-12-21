@@ -1,3 +1,5 @@
+import {attackPlan,resolveAttack,targetRules} from './targetRolls';
+import type {AttackResult} from './battleEventSchema';
 import {consumeArmed,prepareCheck,has,tagged,d20Check} from './combatRules';
 import {buildCharacterFormulaContext} from './characterContext';
 import {instrumentEffects} from './actionBlueprint';
@@ -168,7 +170,7 @@ export async function openEncounterStore(dbOverride?: Firestore) {
     async resolve(id:string,uid:string,entry:Pick<BattleResult,'id'|'private'|'revision'|'name'|'title'>,action:'apply'|'undo'|'request'|'reject',choices:Selection[]=[]) {
       const ref=doc(results(id,entry.private),entry.id);
       const receiptRef=doc(receipts(id),entry.id);
-      const rolls:number[]=[];
+      const rolls:number[]=[],newDice:Record<string,number>={};
       return runTransaction(db,async tx=>{
         if (action!=='request') await dm(tx,id,uid);
         const record=(await tx.get(ref)).data();
@@ -187,7 +189,10 @@ export async function openEncounterStore(dbOverride?: Firestore) {
           tx.update(ref,{proposal:{author:uid,choices},revision});
           return '';
         }
-        const receipt=undo?(await tx.get(receiptRef)).data():undefined;
+        const receipt=(await tx.get(receiptRef)).data();
+        const dice:Record<string,number>={...receipt?.attackDice};
+        const reports:AttackResult[]=[];
+        const reported=new Set<string>();
         const previous:Receipt[]=undo?receipt?.changes:[];
         if(!previous)throw Error('İşlem geçmişi bulunamadı.');
         const ids:string[]=undo?previous.map(p=>p.row):choices.flatMap(c=>c.targets);
@@ -250,7 +255,8 @@ export async function openEncounterStore(dbOverride?: Firestore) {
               details.push(actor.data.name+' −1 Reaction AP');
             }
           }
-          for(const op of blocked?[]:ops){
+          const rules=!blocked&&actor&&ops.some(op=>op.attack!==undefined)?targetRules(actor.next,target.next):[];
+          for(const [index,op] of (blocked?[]:ops).entries()){
             if(op.status?.capture){
               if(row!==record.row)throw Error('Büyüyü yakalayan karakteri seç.');
               if(op.status.capture==='store'){
@@ -259,9 +265,16 @@ export async function openEncounterStore(dbOverride?: Firestore) {
                 op.amount=v;
               }
             }
-            if(op.attack!==undefined&&op.natural&&has(actorStatus,'Tools of Banishment')&&target.next.tags?.includes('Kanıbozuk')){
-              const second=die();
-              if(second>op.natural){op.attack+=second-op.natural;op.natural=second}
+            const plan=attackPlan(op,rules);
+            if(plan){
+              // Shared damage components, transaction retries and undo reuse this attack's die.
+              const key=op.attackId===undefined?'legacy-'+i+'-'+index:'roll-'+op.attackId;
+              const report=resolveAttack(op,plan,()=>dice[key]??=(newDice[key]??=1+Math.floor(Math.random()*20)));
+              if(!reported.has(row+':'+key)){
+                reported.add(row+':'+key);
+                details.push(data.name+' · Attack '+report.total+' · '+report.detail);
+                if(data.status!=='unknown'||entry.private)reports.push({...report,name:data.name});
+              }
             }
           }
           if(mechanic==='disguise'){
@@ -344,9 +357,13 @@ export async function openEncounterStore(dbOverride?: Firestore) {
         const historyRef=doc(journal.log(id),'chat-'+entry.id);
         if(undo) tx.set(historyRef,{undone:true},{merge:true});
         else tx.set(historyRef,{time:serverTimestamp(),label:entry.name+' · '+entry.title,detail:details.join(' / '),payload:'',chat:{id:entry.id,private:entry.private,revision}});
-        if (undo) tx.delete(receiptRef);
-        else tx.set(receiptRef,stripUndefinedDeep({changes,children}));
-        tx.update(ref,{revision,proposal:deleteField(),applied:undo?deleteField():applied.join(', ')});
+        if(undo&&!Object.keys(dice).length)tx.delete(receiptRef);
+        else tx.set(receiptRef,stripUndefinedDeep(undo?{attackDice:dice}:{changes,children,attackDice:dice}));
+        const updatedGroups=groups.map((g:EventGroup,i:number)=>{
+          const {attackResults:previousReports,...base}=g;
+          return i===0&&reports.length?{...base,attackResults:reports}:base;
+        });
+        tx.update(ref,{groups:updatedGroups,revision,proposal:deleteField(),applied:undo?deleteField():applied.join(', ')});
         return undo?'Etki geri alındı.':details.join(' / ');
       });
     },

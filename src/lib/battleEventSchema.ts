@@ -8,21 +8,26 @@ export type Operation = {
   actorMod?:number; actorTags?:string[]; advantageRoll?:number; disadvantageRoll?:number;
   redirect?:boolean; protectorStamp?:number; ignoreAC?:boolean;
   leech?:boolean; amount?:number; type?:string; soundBonus?:number; status?:TargetStatus;
+  attackId?:number; attackMode?:'adv'|'disadv'|'cancelled'; attackDice?:number[];
   attack?:number; natural?:number; onHit?:boolean;
   save?:{stat:Stat;dc:number;half?:boolean};
 };
-export type EventGroup = {label:string;alternative?:string;limit?:number;effects:Operation[];combo?:Operation[]};
+export type AttackResult={name:string;before:number;total:number;detail:string};
+export type EventGroup = {attackResults?:AttackResult[];label:string;alternative?:string;limit?:number;effects:Operation[];combo?:Operation[]};
 export type EventTemplate = Omit<EventGroup,'effects'|'combo'> & {effects:TemplateOp[];combo?:TemplateOp[]};
 export type TemplateOp = Operation & {amountRoll?:number;attackRoll?:number;dcRoll?:number};
 export type BattleMessage = {title:string;text:string;groups?:EventGroup[]};
 export type ShieldChoice={row:string;shieldId:string;decision:'spend'|'keep'};
 export type Selection = {shields?:ShieldChoice[];age?:number;extreme?:boolean;willing?:boolean;stored?:number;targets:string[];combo:boolean};
 export type Proposal = {author:string; choices:Selection[]};
-export type CastRoll = {dc?:number;name:string;value:number;natural?:number;type?:string;healPercent?:boolean;bonus?:boolean};
+export type CastRoll = Pick<Operation,'attackMode'|'attackDice'> & {dc?:number;name:string;value:number;natural?:number;type?:string;healPercent?:boolean;bonus?:boolean};
 const number = (v:unknown)=>typeof v==='number' && Number.isSafeInteger(v) && Math.abs(v)<=1e9;
 const short = (v:unknown,n=120)=>typeof v==='string' && v.length>0 && v.length<=n;
 function validOp(op:Operation) {
   if (!op || (op.leech!==undefined&&typeof op.leech!=='boolean') || !['drainMovement','gainMovement','bleed','damage','heal','healPercent','armorPercent','currentHpDamage','armor','setArmor','restoreArmor','status'].includes(op.kind)) return false;
+  if(op.attackId!==undefined&&(!number(op.attackId)||op.attackId<0||op.attackId>999))return false;
+  if(op.attackMode!==undefined&&!['adv','disadv','cancelled'].includes(op.attackMode))return false;
+  if(op.attackDice!==undefined&&(!Array.isArray(op.attackDice)||!op.attackDice.length||op.attackDice.length>2||op.attackDice.some(x=>!number(x)||x<1||x>20)))return false;
   if(op.mechanic!==undefined&&!short(op.mechanic,60))return false;
   if([op.spell,op.weapon,op.projectile,op.dexAttack,op.redirect,op.ignoreAC].some(v=>v!==undefined&&typeof v!=='boolean'))return false;
   if([op.level,op.actorMod,op.advantageRoll,op.disadvantageRoll,op.protectorStamp].some(v=>v!==undefined&&!Number.isSafeInteger(v)))return false;
@@ -42,7 +47,7 @@ function validOp(op:Operation) {
 // Only declarative, bounded effects can cross the player → DM boundary.
 export function validGroups(list:unknown):list is EventGroup[] {
   const ops=(v:unknown)=>Array.isArray(v)&&v.length>0&&v.length<=40&&v.every(validOp);
-  return Array.isArray(list)&&list.length>0&&list.length<=12&&list.every(g=>g&&short(g.label)&&(!g.alternative||short(g.alternative))&&
+  return Array.isArray(list)&&list.length>0&&list.length<=12&&list.every(g=>g&&(!g.attackResults||Array.isArray(g.attackResults)&&g.attackResults.every((r:AttackResult)=>r&&short(r.name,160)&&number(r.before)&&number(r.total)&&short(r.detail,20000)))&&short(g.label)&&(!g.alternative||short(g.alternative))&&
     (g.limit===undefined||number(g.limit)&&g.limit>=1)&&ops(g.effects)&&(!g.combo||ops(g.combo)));
 }
 export function validSelection(groups:EventGroup[],choices:Selection[]) {

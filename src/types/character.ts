@@ -341,6 +341,7 @@ export type CharacterStatusDurationEndBehavior = 'delete' | 'deactivate';
 export interface CharacterStatus {
   tags?:string[];
   disabledBy?:string[];
+  targetRolls?:{tag:string;mode:'normal'|'adv'|'disadv';bonus:number}[];
   sourceRow?:string;
   sourceStamp?:number;
   linkedRows?:string[];

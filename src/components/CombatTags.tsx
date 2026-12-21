@@ -1,3 +1,4 @@
+import {rulesFor,targetTags} from '../lib/targetRolls';
 import {useState} from 'react';
 import {races,traits,tagsOf,suppressed,thresholds} from '../lib/combatRules';
 import type {CharacterStatus,CharacterInventoryItem} from '../types/character';
@@ -13,9 +14,27 @@ export function CombatTags(p:{tags:string[];change:(v:string[])=>void;statuses:C
  <h4>Karakter</h4>{buttons(races.filter(matches),p.tags,p.change)}
  <h4>Statüler</h4>
  {p.statuses.filter(s=>matches(s.name)||tagsOf(s).some(matches)||traits.some(matches)).map(s=>{
+ const rules=rulesFor(s);
  const patch=(x:Partial<CharacterStatus>)=>p.update(p.statuses.map(v=>v===s?{...s,...x}:v));
  return <details className="py-2" key={s.id}><summary className="cursor-pointer">{s.name} · {tagsOf(s).join(', ')||'Etiket ekle'} {suppressed(s,p.statuses,p.tags,p.inventory)?' · Devre dışı':''}</summary>
  {buttons(traits,tagsOf(s),tags=>patch({tags}))}
+ <details open={rules.length>0||undefined}><summary>Hedef etiketine göre saldırı · {rules.length}</summary>
+ <small>Hedefte seçili karakter etiketi, statü etiketi veya zırh türü varsa uygulanır. Bonuslar toplanır.</small>
+ <fieldset disabled={!p.editable}>{rules.map((rule,index)=>{
+   const edit=(change:Partial<typeof rule>)=>patch({targetRolls:rules.map((r,i)=>i===index?{...r,...change}:r)});
+   return <div className="flex flex-wrap gap-2 py-2" key={index}>
+     <select aria-label="Hedef etiketi" value={rule.tag} onChange={e=>edit({tag:e.target.value})}>
+       {targetTags.map(tag=><option key={tag}>{tag}</option>)}</select>
+     <select aria-label="Saldırı zarı" value={rule.mode} onChange={e=>edit({mode:e.target.value as typeof rule.mode})}>
+       <option value="normal">Normal</option><option value="adv">Avantaj</option><option value="disadv">Dezavantaj</option>
+     </select>
+     <label>Attack <input type="number" className="w-20" min="-1000" max="1000" value={rule.bonus}
+       onChange={e=>edit({bonus:Math.min(1000,Math.max(-1000,Math.trunc(Number(e.target.value))))})}/></label>
+     <button type="button" onClick={()=>patch({targetRolls:rules.filter((_,i)=>index!==i)})}>Kaldır</button>
+   </div>;
+ })}
+ <button type="button" className="rule-tag" onClick={()=>patch({targetRolls:[...rules,{tag:'Kanıbozuk',mode:'adv',bonus:0}]})}>+ Kural ekle</button></fieldset>
+ </details>
  <details><summary>Şu etiketlerden biri varken etkisini durdur</summary>{buttons([...traits,...races],s.disabledBy||[],disabledBy=>patch({disabledBy}))}</details>
  </details>})}
  <h4 className="mt-4">Büyülü ekipman</h4><p>Vos Can Magicae alanında bu eşyaların bonus ve eylemleri durur. Kuşanma durumu korunur.</p>

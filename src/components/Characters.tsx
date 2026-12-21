@@ -143,6 +143,8 @@ import { GalleryCharacterBinding } from './GalleryCharacterBinding';
 import { assignCharacterGalleryRole, CharacterGalleryRole, galleryImageUrl, getCharacterGalleryTags } from '../lib/gallery';
 
 interface RollStep {
+  faces?: number[];
+  cancelled?: boolean;
   label: string;
   value: number;
   detail?: string;
@@ -651,7 +653,7 @@ function evaluateCharacterMacro(
       const detail = dice.rolls.length > 1
         ? `[${dice.rolls.join(', ')}]${dice.dropped.length > 0 ? ` dropped [${dice.dropped.join(', ')}]` : ''}`
         : `${dice.sum}`;
-      steps.push({ label: `🎲 ${trimmed}`, value: dice.sum, detail });
+      steps.push({ label: `🎲 ${trimmed}`, value: dice.sum, faces:dice.rolls, detail });
       resolvedParts.push(dice.sum.toString());
       continue;
     }
@@ -1857,7 +1859,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
         return rule.sides?'('+roll+(rule.sides>0?'+':'-')+'1d4)':roll;
       });
       const modifier=rollModifier+(dice.test(formula)?rule.bonus:0);
-      return {formula,modifier,range:formulaRange(formula,context,local||{},modifier)?.join('–')||formula};
+      return {formula,modifier,cancelled:rule.cancelled||curse&&initial==='adv',range:formulaRange(formula,context,local||{},modifier)?.join('–')||formula};
     };
     let proposed=prepare(macro.formula,stat);
     const spent=dice.test(macro.formula)?armed.map(s=>s.id):[];
@@ -1873,7 +1875,11 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
       spent.forEach(id=>spentRolls.current.add(id));
       setCharStatuses(old=>old.filter(s=>!spent.includes(s.id)));
     }
-    const run = () => evaluateCharacterMacro({...macro,formula:proposed.formula}, context, ids, local, proposed.modifier);
+    const run = () => {
+      const rolled=evaluateCharacterMacro({...macro,formula:proposed.formula}, context, ids, local, proposed.modifier);
+      if(proposed.cancelled)for(const step of rolled.steps)if(step.faces)step.cancelled=true;
+      return rolled;
+    };
     const result = run();
     if (result.steps.some(step => step.label.startsWith('🎲 '))) replayRoll.set(result, run);
     return result;
@@ -3965,7 +3971,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
   ): CharacterStatus => ({
     id: `st_${crypto.randomUUID()}`,
     ...(entry.deathSave ? {deathSave:structuredClone(entry.deathSave)} : {}),
-    tags:entry.tags,disabledBy:entry.disabledBy,pending:entry.pending,chargeBonus:entry.chargeBonus,
+    tags:entry.tags,targetRolls:entry.targetRolls,disabledBy:entry.disabledBy,pending:entry.pending,chargeBonus:entry.chargeBonus,
     ...(typeof entry.rollModifier === 'number' && Number.isFinite(entry.rollModifier) ? { rollModifier: entry.rollModifier } : {}),
     ...(typeof entry.rollModifierKey === 'string' ? { rollModifierKey: entry.rollModifierKey } : {}),
     name: typeof entry.name === 'string' ? entry.name : 'Imported Status',

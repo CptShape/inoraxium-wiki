@@ -1,3 +1,5 @@
+import {attackPlan,targetRules} from '../lib/targetRolls';
+import type {Operation} from '../lib/battleEventSchema';
 import {EventEditor} from './EventEditor';
 import {validGroups,type EventGroup} from '../lib/battleEventSchema';
 import {useBattleSheet} from './useBattleSheet';
@@ -42,6 +44,20 @@ export function DeathPanel({sheet,current,save,cancel}:{
 }
 
 type ShieldWatchProps={store:EncounterStore;battleId:string;uid:string;dm:boolean};
+function AttackPreview({actor,ops,row,store,battleId,uid,dm}:ShieldWatchProps&{
+  actor:CharacterData;ops:Operation[];row:BattleCombatant;
+}){
+  const {character,unavailable}=useBattleSheet(store,battleId,row,uid,dm);
+  if(!character&&!unavailable)return null;
+  const rules=targetRules(actor,character);
+  if(!rules.length)return null;
+  const previews=[...new Set(ops.map(op=>attackPlan(op,rules)?.preview).filter(Boolean))];
+  if(!previews.length)return null;
+  return <div className="bt-shield"><b>{row.name}</b>
+    {character?previews.map(text=><small key={text}>{text}</small>):
+      <small>Hedef bilgileri gizli. Etiket koşulları DM onayında kontrol edilir.</small>}
+  </div>;
+}
 function ShieldWatch({store,battleId,uid,dm,row,report}:ShieldWatchProps&{
   row:BattleCombatant;report:(id:string,status:string|null)=>void;
 }){
@@ -59,6 +75,8 @@ export function ResolvePanel({rows,entry,dm,submit,cancel,reaction,store,battleI
   submit:(action:Parameters<EncounterStore['resolve']>[3],choices:Selection[])=>Promise<void>;cancel:()=>void;
 }) {
   const groups=entry.groups!;
+  const attacking=groups.some(g=>[...g.effects,...g.combo||[]].some(op=>op.attack!==undefined));
+  const {character:actor}=useBattleSheet(store,battleId,attacking&&!entry.applied?rows.find(r=>r.id===entry.row):undefined,uid,dm);
   const fixedTarget=groups.length===1&&groups[0].effects[0].mechanic==='fieldHit';
   const [choices,set]=useState<Selection[]>(()=>entry.proposal?.choices.map(c=>({...c}))??groups.map(()=>({targets:fixedTarget?[entry.row]:[],combo:false})));
   const [step,go]=useState(entry.proposal||fixedTarget?groups.length:0);
@@ -129,6 +147,12 @@ export function ResolvePanel({rows,entry,dm,submit,cancel,reaction,store,battleI
         })}
         <p>{dm?'Hedeflerin güncel değerleri kullanılacak.':'DM onaylayana kadar değerler değişmez.'}</p>
       </>}
+      {actor&&targetRules(actor).length>0&&choices.map((c,i)=>{
+        const ops=c.combo?groups[i].combo!:groups[i].effects;
+        if(group&&step!==i||!ops.some(op=>op.attack!==undefined))return null;
+        return rows.filter(r=>c.targets.includes(r.id)&&!c.shields?.some(s=>s.row===r.id&&s.shieldId===known.get(r.id)&&s.decision==='spend'))
+          .map(row=><AttackPreview key={row.id} {...{actor,ops,row,store,battleId,uid,dm}}/>);
+      })}
       {!entry.applied&&watched.map(({row,i})=>{
         const shieldId=known.get(row.id),c=choices[i];
         const decision=c.shields?.find(s=>s.row===row.id&&s.shieldId===shieldId)?.decision;

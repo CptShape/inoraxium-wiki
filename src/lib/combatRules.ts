@@ -1,5 +1,5 @@
 import type {CharacterStatus as Status,CharacterData,CharacterSpell,CharacterBar} from '../types/character';
-export const races=['Humanoid','Kanıbozuk','Kadim','Vampir','Kurtadam','Cadı','Ölümcül hasta','Zehir taşıyıcı','Hastalık taşıyıcı','Legendary Armor','Su altında','İmparatorluk toprakları','Büyülü alan','Şekil değiştiren','Yaşlanmaz','Metal','Cüce metali','Işığa hassas','PNEUMA Core','Poxmaster yemini bozuk'];
+export const races=['Undead','Humanoid','Kanıbozuk','Kadim','Vampir','Kurtadam','Cadı','Ölümcül hasta','Zehir taşıyıcı','Hastalık taşıyıcı','Legendary Armor','Su altında','İmparatorluk toprakları','Büyülü alan','Şekil değiştiren','Yaşlanmaz','Metal','Cüce metali','Işığa hassas','PNEUMA Core','Poxmaster yemini bozuk'];
 export const traits=['Buff','Debuff','Mental','Physical','Magic','Silence','Poison','Disease','Curse','Acid','Scared','Mad','Bleed','Stun','Invisible','Sleep','Unconscious','Advantage','Disadvantage','Passive','Transformation','Spell Shield','Anti Projectile','Risk Analysis','Project Analysis','Kinetic','Rebalance','Tools of Banishment','Disguise','Stat Exchange','Protection','Anti Magic','Body Elasticity','Concentration','Reroll','Immune','Resource','Equipment','Vision','Skill','Knowledge','Social','Control','Inspiration','Stamina','Pain','Blurred Vision','Decay','Infection','Trapped Projectile','Darkvision','Breath','Polymorph','Shield Owner','Disruptor','Flash','Obscura','Smoke','Cage','Disarmed','Retry','Next Attack','Pox-Seer','Cleansed'];
 const defaults:[RegExp,string][]=[
  [/silence|sustur|sessizlik/i,'Silence Debuff'],[/poison|zehir/i,'Poison Debuff'],[/disease|hastalık/i,'Disease Debuff'],[/curse|lanet/i,'Curse Debuff'],[/acid|asit/i,'Acid'],[/stun|sersem/i,'Stun Debuff'],[/scared|korku/i,'Scared Mental Debuff'],[/^mad$|delilik/i,'Mad Mental Debuff'],[/kanama|bleed/i,'Bleed Physical Debuff'],[/^sleep$|uyku/i,'Sleep Mental Control'],[/unconscious|baygın/i,'Unconscious Debuff'],[/melody|^taunt$|^friend$|^hopeless$/i,'Mental Magic'],[/exhaustion|blood level|hipoksi|zayıflık/i,'Debuff Physical'],[/immunity/i,'Immune'],[/disguise/i,'Invisible Buff Disguise'],[/^react|inspiration/i,'Inspiration Buff'],[/reroll/i,'Reroll'],[/invisible|görünmez/i,'Invisible'],[/therianthropy/i,'Transformation Control Magic'],[/^spell shield$/i,'Magic Buff']
@@ -32,7 +32,7 @@ export function mentalMode(ss:Status[]=[],stat:string,bars:CharacterBar[]=[],ini
    bonus+=s.armedBonus||0;
    if(mental)sides+=s.mental==='plus'?1:s.mental==='minus'?-1:0;
  }
- return {mode:plus===minus?'normal' as const:plus?'adv' as const:'disadv' as const,sides,bonus};
+ return {cancelled:plus&&minus,mode:plus===minus?'normal' as const:plus?'adv' as const:'disadv' as const,sides,bonus};
 }
 export function d20Check(c:CharacterData,stat:string,modifier:number,die:()=>number,initial='normal'){
  const {mode,sides,bonus}=mentalMode(c.statuses,stat,c.bars,initial);
