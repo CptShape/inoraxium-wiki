@@ -1,9 +1,9 @@
 import {attackPlan,targetRules} from '../lib/targetRolls';
-import type {Operation,ScorchChoice} from '../lib/battleEventSchema';
+import type {Operation,ScorchChoice,CleanseChoice} from '../lib/battleEventSchema';
 import {EventEditor} from './EventEditor';
 import {validGroups,type EventGroup} from '../lib/battleEventSchema';
 import {useBattleSheet} from './useBattleSheet';
-import {scorchSuggestedMultiplier,tagged} from '../lib/combatRules';
+import {cleanseDefaultReason,scorchSuggestedMultiplier,tagged} from '../lib/combatRules';
 import {useEffect,useState} from 'react';
 import {Check,ChevronRight,ShieldCheck,Undo2} from 'lucide-react';
 import {describeOp,validSelection,type Selection} from '../lib/battleEvents';
@@ -79,6 +79,39 @@ function ScorchTarget({row,index,damage,choice,choose,store,battleId,uid,dm}:Shi
     </button>)}
   </fieldset>;
 }
+function CleanseTarget({row,index,choice,choose,store,battleId,uid,dm}:ShieldWatchProps&{
+  row:BattleCombatant;index:number;choice?:CleanseChoice;
+  choose:(index:number,choice:CleanseChoice)=>void;
+}){
+  const {character,unavailable}=useBattleSheet(store,battleId,row,uid,dm);
+  const statuses=character?.statuses?.filter(s=>dm||!s.hidden||character.userId===uid||character.controlUserIds?.includes(uid))||[];
+  const knownIds=statuses.map(s=>s.id);
+  const priorKnown=new Set(choice?.knownIds||[]);
+  const selected=statuses.filter(s=>choice?.statusIds.includes(s.id)||!priorKnown.has(s.id)&&!!cleanseDefaultReason(s)).map(s=>s.id);
+  useEffect(()=>{
+    if(!character)return;
+    if(!choice||JSON.stringify(choice.knownIds)!==JSON.stringify(knownIds)||JSON.stringify(choice.statusIds)!==JSON.stringify(selected))
+      choose(index,{row:row.id,statusIds:selected,knownIds});
+  },[character,choice,index,row.id,choose,JSON.stringify(knownIds),JSON.stringify(selected)]);
+  return <fieldset className="bt-options bt-shield bt-cleanse"><legend>{row.name} · Statüleri kaldır</legend>
+    {!character?<small>{unavailable||row.schemaVersion!==3?'Statüler erişilemiyor. DM onayda seçim yapabilir.':'Statüler yükleniyor…'}</small>:
+      <>
+        <small>3. seviye ve altı büyüler ile zehir/lanet/hastalık etkileri önerilir. Seçimi değiştirebilirsin.</small>
+        <div className="bt-cleanse-list">
+          {!statuses.length?<small>Bu hedefte statü yok.</small>:statuses.map(status=>{
+            const reason=cleanseDefaultReason(status);
+            return <label key={status.id}>
+              <input type="checkbox" checked={selected.includes(status.id)} onChange={e=>{
+                choose(index,{row:row.id,knownIds,statusIds:e.target.checked?[...selected,status.id]:selected.filter(id=>id!==status.id)});
+              }}/>
+              <span><b>{status.name}</b><small>{status.spellLevel!==undefined&&status.spellLevel>0?'Level '+status.spellLevel:'Büyü seviyesi bilinmiyor'}{status.active===false?' · Pasif':''}{reason&&reason!=='Seviye '+status.spellLevel+' büyüsü'?' · '+reason:''}</small></span>
+            </label>;
+          })}
+        </div>
+        <small>{selected.length} statü seçili</small>
+      </>}
+  </fieldset>;
+}
 function ShieldWatch({store,battleId,uid,dm,row,report}:ShieldWatchProps&{
   row:BattleCombatant;report:(id:string,status:string|null)=>void;
 }){
@@ -109,7 +142,10 @@ export function ResolvePanel({rows,entry,dm,submit,cancel,reaction,store,battleI
   const blocked=dm&&reaction===undefined||reaction!==undefined&&reaction<1;
   const names=(c:Selection)=>c.targets.map(id=>rows.find(r=>r.id===id)?.name??'Hedef ayrıldı').join(', ');
   const update=(index:number,value:Selection)=>set(choices.map((c,i)=>i===index?{...value,
-    ...(value.scorch?{scorch:value.scorch.filter(s=>value.targets.includes(s.row))}:{})}:c));
+    ...(value.scorch?{scorch:value.scorch.filter(s=>value.targets.includes(s.row))}:{}),
+    ...(value.cleanse?{cleanse:value.cleanse.filter(s=>value.targets.includes(s.row))}:{})}:c));
+  const [chooseCleanse]=useState(()=>(index:number,choice:CleanseChoice)=>set(current=>current.map((c,i)=>
+    i===index&&c.targets.includes(choice.row)?{...c,cleanse:[...(c.cleanse||[]).filter(s=>s.row!==choice.row),choice]}:c)));
   const [chooseScorch]=useState(()=>(index:number,row:string,multiplier:1|3,automatic:boolean)=>set(current=>current.map((c,i)=>{
     if(i!==index||!c.targets.includes(row))return c;
     const previous=c.scorch?.find(s=>s.row===row);
@@ -130,7 +166,8 @@ export function ResolvePanel({rows,entry,dm,submit,cancel,reaction,store,battleI
     setBusy(true);setError('');
     try {await submit(action,choices.map(c=>({...c,shields:(c.shields||[]).filter(s=>c.targets.includes(s.row)&&known.get(s.row)===s.shieldId)})));cancel();} catch(e){setError(String(e));setBusy(false);}
   };
-  const valid=choices.every((c,i)=>(!groups[i].effects.some(o=>o.mechanic==='age'||o.mechanic==='ageOutside')||Number.isSafeInteger(c.age)&&c.age!>=0)&&
+  const cleanseReady=!dm||choices.every((c,i)=>!(c.combo?groups[i].combo!:groups[i].effects).some(op=>op.mechanic==='cleanse')||c.targets.every(row=>c.cleanse?.some(s=>s.row===row)));
+  const valid=cleanseReady&&choices.every((c,i)=>(!groups[i].effects.some(o=>o.mechanic==='age'||o.mechanic==='ageOutside')||Number.isSafeInteger(c.age)&&c.age!>=0)&&
     (!groups[i].effects[0].redirect||!blocked||c.targets[0]===entry.row))&&validSelection(groups,choices)&&choices.every(c=>c.targets.every(id=>rows.some(row=>row.id===id)));
   return <>
     <div className="battle-dialog-body bt-adjust">
@@ -176,6 +213,10 @@ export function ResolvePanel({rows,entry,dm,submit,cancel,reaction,store,battleI
         })}
         <p>{dm?'Hedeflerin güncel değerleri kullanılacak.':'DM onaylayana kadar değerler değişmez.'}</p>
       </>}
+      {!entry.applied&&choices.map((c,i)=>{
+        if(group&&step!==i||!(c.combo?groups[i].combo!:groups[i].effects).some(op=>op.mechanic==='cleanse'))return null;
+        return rows.filter(row=>c.targets.includes(row.id)).map(row=><CleanseTarget key={row.id} {...{row,index:i,store,battleId,uid,dm}} choice={c.cleanse?.find(s=>s.row===row.id)} choose={chooseCleanse}/>);
+      })}
       {!entry.applied&&choices.map((c,i)=>{
         if(group&&step!==i)return null;
         const ops=c.combo?groups[i].combo!:groups[i].effects;

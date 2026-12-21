@@ -361,6 +361,55 @@ test('public lobby, private additions, initiative and live DM transfer', async (
     await expect(scorch).toContainText('Quick Knight · ×3');
     await scorch.click();
     await resolve.getByRole('button',{name:'Geri al'}).click();
+    const cleanseApp=initializeApp({projectId:'demo-tracked-battles'},'cleanse-'+marker);
+    const cleanseDb=getFirestore(cleanseApp);
+    connectFirestoreEmulator(cleanseDb,'127.0.0.1',8087,{mockUserToken:{sub:'mara-'+marker}});
+    try{
+      const targetRef=doc(cleanseDb,'trackedBattles',activeBattle.id,'combatants',instance.id,'details','sheet');
+      const current=(await getDocFromServer(targetRef)).data()!.character;
+      const conditions=[
+        {id:'low-spell',name:'Low spell',spellLevel:3},
+        {id:'high-spell',name:'High spell',spellLevel:4},
+        {id:'poison-effect',name:'Poison effect',tags:['Poison']},
+        {id:'manual-effect',name:'Manual effect'}
+      ].map(s=>({...s,active:true,duration:'1',durationType:'battle',description:'Test',effects:[]}));
+      await updateDoc(targetRef,{'character.statuses':[...(current.statuses||[]),...conditions]});
+      const source=publicRows.docs.find(row=>row.data().name==='Elara Vane')!;
+      await setDoc(doc(cleanseDb,'trackedBattles',activeBattle.id,'results','cleanse-test'),{
+        row:source.id,name:'Elara Vane',author:'mara-'+marker,time:serverTimestamp(),revision:0,title:'Poxigor Bioknight’s Bless',text:'Heal 10',
+        groups:[{label:'Hedef',limit:1,effects:[{kind:'heal',amount:10,spell:true,mechanic:'cleanse'}]}]
+      });
+      const cleanse=owner.locator('.bt-chat button').filter({hasText:'Poxigor Bioknight'});
+      await cleanse.click();
+      await resolve.getByRole('button',{name:'Mire Goblin 1',exact:true}).click();
+      const low=resolve.getByRole('checkbox',{name:/Low spell/});
+      const high=resolve.getByRole('checkbox',{name:/High spell/});
+      const poison=resolve.getByRole('checkbox',{name:/Poison effect/});
+      const manualEffect=resolve.getByRole('checkbox',{name:/Manual effect/});
+      await expect(low).toBeChecked();
+      await expect(high).not.toBeChecked();
+      await expect(poison).toBeChecked();
+      await expect(manualEffect).not.toBeChecked();
+      await low.uncheck();
+      await high.check();
+      await resolve.getByText('Devam').click();
+      await expect(low).not.toBeChecked();
+      await expect(high).toBeChecked();
+      await resolve.getByRole('button',{name:'Uygula',exact:true}).click();
+      await expect(cleanse).toContainText('2 statü kaldırıldı');
+      const remaining=(await getDocFromServer(targetRef)).data()!.character.statuses.map((s:any)=>s.id);
+      expect(remaining).toContain('low-spell');
+      expect(remaining).not.toContain('high-spell');
+      expect(remaining).not.toContain('poison-effect');
+      expect(remaining).toContain('manual-effect');
+      await cleanse.click();
+      await resolve.getByRole('button',{name:'Geri al'}).click();
+      await expect(cleanse).toContainText('Hedef seç');
+      const restored=(await getDocFromServer(targetRef)).data()!.character.statuses.map((s:any)=>s.id);
+      expect(restored).toEqual(expect.arrayContaining(conditions.map(s=>s.id)));
+      await updateDoc(targetRef,{'character.statuses':current.statuses||[]});
+    }finally{await deleteApp(cleanseApp);}
+
     await expect(quick.getByRole('meter',{name:'HP'})).toHaveAttribute('value','21');
     await expect(quick.getByRole('meter',{name:'Armor'})).toHaveAttribute('value','3');
     await owner.getByRole('button',{name:'Elara Vane',exact:true}).click();

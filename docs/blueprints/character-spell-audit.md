@@ -50,7 +50,7 @@ Hedefi oyuncu önerebilir. DM sohbet olayını onayladığında sonuçlar hedefl
 | Infecto Parabellum | Üç bileşen seçimi, chat üzerinden doğrudan uygulama, anlık ve periyodik zehir, Decay, azami MAP, STR, ağrı kurtarması, zırh ve görüş statüleri | Üç üretim hakkını karargah kuralına göre elle yenile. OBS duvar arkası görüşü ve Darkvision sahne sonucunu yönet. |
 | Pox-Seer | Hastalık statüsü, görüş süresi ve HP ile uzatma | Bakterilerin toplandığı yeri seç. |
 | Pox Bomb | Heavy zırh türü ve MAP/AC modifier’ları | 12 m alan, zehir alt etkileri ve bitiş zamanı |
-| Poxigor Bioknight’s Bless | İyileşme ve zehir, hastalık, lanet, 1–3 seviye büyü temizliği | Seviyesi veya etiketi bulunmayan eski etkileri kontrol et. |
+| Poxigor Bioknight’s Bless | İyileşme ve seçilebilir statü temizliği. Aktif 1–3 seviye büyüler ile zehir/hastalık/lanet ön işaretli | Hedefte seçimi gözden geçir, başka statü ekle veya önerilenleri kaldır. |
 | Sanctum Savior | İmparatorluk etiketi, aktif engeller, HP ve WIS 11 kontrolü | Işınlanma havuzu ve daha önce alınmış 4. seviye anlık hasar |
 | Command Bad-blood | Tür filtresi, Kadim için WIS ve diğer ölümcül hastalarda avantaj | Menzili ve hedef etiketlerini doğrula. |
 

@@ -1,5 +1,5 @@
 import {CombatTags} from './CombatTags';
-import {expireNotes,has,suppressed,oxygenContext,movementContext,movementPenalty,mentalMode,tagsOf,bestStat,warning} from '../lib/combatRules';
+import {expireNotes,has,suppressed,oxygenContext,movementContext,movementPenalty,spellLevel,mentalMode,tagsOf,bestStat,warning} from '../lib/combatRules';
 import {formulaRange} from '../lib/actionPreview';
 import {applyArmorSuppression} from '../lib/battleStart';
 import {DeathRuleEditor} from './EventEditor';
@@ -3974,7 +3974,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
   ): CharacterStatus => ({
     id: `st_${crypto.randomUUID()}`,
     ...(entry.deathSave ? {deathSave:structuredClone(entry.deathSave)} : {}),
-    tags:entry.tags,targetRolls:entry.targetRolls,disabledBy:entry.disabledBy,pending:entry.pending,chargeBonus:entry.chargeBonus,
+    tags:entry.tags,spellLevel:entry.spellLevel,targetRolls:entry.targetRolls,disabledBy:entry.disabledBy,pending:entry.pending,chargeBonus:entry.chargeBonus,
     ...(typeof entry.rollModifier === 'number' && Number.isFinite(entry.rollModifier) ? { rollModifier: entry.rollModifier } : {}),
     ...(typeof entry.rollModifierKey === 'string' ? { rollModifierKey: entry.rollModifierKey } : {}),
     name: typeof entry.name === 'string' ? entry.name : 'Imported Status',
@@ -7578,6 +7578,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
               const copies = paid.resonating ? 2 : 1;
               for (let i = 0; i < copies; i++) {
                 const status = buildImportedStatus(effect.statusEntry, effect.statusFolderId || null);
+                if(source==='spells'&&used.isSpellCast!==false&&'level' in entry)status.spellLevel=spellLevel(entry.level)??status.spellLevel;
                 if (copies > 1) status.name += ' (' + (i + 1) + ')';
                 paid.statuses.push(status);
               }

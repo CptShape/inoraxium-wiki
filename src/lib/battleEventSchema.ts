@@ -19,7 +19,8 @@ export type TemplateOp = Operation & {amountRoll?:number;attackRoll?:number;dcRo
 export type BattleMessage = {title:string;text:string;groups?:EventGroup[]};
 export type ShieldChoice={row:string;shieldId:string;decision:'spend'|'keep'};
 export type ScorchChoice = {row:string;multiplier:1|3;automatic?:boolean};
-export type Selection = {scorch?:ScorchChoice[];shields?:ShieldChoice[];age?:number;extreme?:boolean;willing?:boolean;stored?:number;targets:string[];combo:boolean};
+export type CleanseChoice = {row:string;statusIds:string[];knownIds?:string[]};
+export type Selection = {cleanse?:CleanseChoice[];scorch?:ScorchChoice[];shields?:ShieldChoice[];age?:number;extreme?:boolean;willing?:boolean;stored?:number;targets:string[];combo:boolean};
 export type Proposal = {author:string; choices:Selection[]};
 export type CastRoll = Pick<Operation,'attackMode'|'attackDice'> & {dc?:number;name:string;value:number;natural?:number;type?:string;healPercent?:boolean;bonus?:boolean};
 const number = (v:unknown)=>typeof v==='number' && Number.isSafeInteger(v) && Math.abs(v)<=1e9;
@@ -59,6 +60,13 @@ export function validSelection(groups:EventGroup[],choices:Selection[]) {
     if(c?.shields!==undefined&&(!Array.isArray(c.shields)||!Array.isArray(c.targets)||c.shields.length>c.targets.length||
       new Set(c.shields.map(s=>s?.row)).size!==c.shields.length||
       !c.shields.every(s=>s&&c.targets.includes(s.row)&&short(s.shieldId,500)&&['spend','keep'].includes(s.decision))))return false;
+    if(c?.cleanse!==undefined){
+      const allowsCleanse=(c.combo?g.combo:g.effects)?.some(op=>op.mechanic==='cleanse');
+      if(!allowsCleanse||!Array.isArray(c.targets)||!Array.isArray(c.cleanse)||c.cleanse.length>c.targets.length||
+         new Set(c.cleanse.map(s=>s?.row)).size!==c.cleanse.length||
+         !c.cleanse.every(s=>s&&c.targets.includes(s.row)&&Array.isArray(s.statusIds)&&new Set(s.statusIds).size===s.statusIds.length&&s.statusIds.every(id=>short(id,500))&&
+           (s.knownIds===undefined||Array.isArray(s.knownIds)&&new Set(s.knownIds).size===s.knownIds.length&&s.knownIds.every(id=>short(id,500))&&s.statusIds.every(id=>s.knownIds!.includes(id)))))return false;
+    }
     const scorchRequired=(c?.combo?g.combo:g.effects)?.some(op=>op.mechanic==='scorch'&&op.kind==='damage');
     if(scorchRequired||c?.scorch!==undefined){
       if(!Array.isArray(c?.targets)||!Array.isArray(c.scorch)||c.scorch.length!==(scorchRequired?c.targets.length:0)||

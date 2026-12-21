@@ -1,5 +1,5 @@
 import {infectionEvent} from './infection';
-import {scorchSuggestedMultiplier,suppressed,mentalMode} from './combatRules';
+import {scorchSuggestedMultiplier,suppressed,mentalMode,cleanseDefaultReason} from './combatRules';
 import {describe,it,expect} from 'vitest';
 import {combatSnapshot,quickCharacter,nextEncounterTurn,type BattleCombatant} from './battleEncounter';
 import {castMessage,validSelection,applyEffects,reverseEffects,validGroups,type Operation} from './battleEvents';
@@ -302,5 +302,30 @@ describe('Infecto Parabellum components',()=>{
     expect(combatSnapshot(result.sheet).vitals).toMatchObject({armor:{current:0},hp:{current:981}});
     const dwarf=apply([1,8,9],{...actor(),tags:['Cüce metali']}).sheet;
     expect(combatSnapshot(applyEffects(dwarf,[{kind:'damage',amount:70}]).sheet).vitals).toMatchObject({armor:{current:30},hp:{current:1001}});
+  });
+});
+
+describe('Poxigor Bioknight’s Bless selection',()=>{
+  const low={...entry,id:'low',name:'Low spell',spellLevel:3,active:true};
+  const high={...entry,id:'high',name:'High spell',spellLevel:4,active:true};
+  const legacy={...entry,id:'legacy',name:'Legacy effect',spellLevel:0,active:true};
+  const poison={...entry,id:'poison',name:'Poison',tags:['Poison'],active:true};
+  const inactive={...entry,id:'inactive',name:'Inactive spell',spellLevel:1,active:false};
+  const heal:Operation={kind:'heal',mechanic:'cleanse',spell:true,amount:50};
+  const c={...actor(),statuses:[low,high,legacy,poison,inactive]};
+  it('recommends only known low-level active spells and explicit disease/curse/poison effects',()=>{
+    expect(c.statuses.filter(cleanseDefaultReason).map(s=>s.id)).toEqual(['low','poison']);
+  });
+  it('removes exactly the chosen statuses, including optional higher-level effects, and reverses them',()=>{
+    const result=applyEffects(c,[heal],()=>10,{cleanseIds:['high','legacy']});
+    expect(result.removed.map(s=>s.id)).toEqual(['high','legacy']);
+    expect(result.sheet.statuses?.map(s=>s.id)).toEqual(['low','poison','inactive']);
+    expect(applyEffects(c,[heal],()=>10,{cleanseIds:[]}).removed).toEqual([]);
+  });
+  it('validates target-bound, unique status choices',()=>{
+    const groups=[{label:'Hedef',limit:1,effects:[heal]}],base={targets:['a'],combo:false};
+    expect(validSelection(groups,[{...base,cleanse:[{row:'a',statusIds:['low'],knownIds:['low','high']}]}])).toBe(true);
+    expect(validSelection(groups,[{...base,cleanse:[{row:'b',statusIds:['low']}]}])).toBe(false);
+    expect(validSelection(groups,[{...base,cleanse:[{row:'a',statusIds:['low','low']}]}])).toBe(false);
   });
 });

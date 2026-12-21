@@ -1,3 +1,4 @@
+import {cleanseDefaultReason,spellLevel} from './combatRules';
 import {infectionEvent} from './infection';
 import {consumeArmed,has,tagged,tagsOf,infer,d20Check,stats} from './combatRules';
 import type {CharacterAction, CharacterData, CharacterStatus} from '../types/character';
@@ -150,7 +151,7 @@ export function castMessage(entry:Entry, action:CharacterAction, rolls:CastRoll[
   if(action.note&&action.chained)text+=' · Kombo · '+(action.note==='Fa'?6:3)+' m itme';
   for(const g of groups)for(const op of [...g.effects,...g.combo||[]]){
     if(('magicSchool' in entry||'totalUsage' in entry)&&action.isSpellCast!==false){
-      op.spell=true;op.level=Number(String('level' in entry?entry.level:'').match(/\d+/)?.[0]||0);
+      op.spell=true;op.level=spellLevel(String('level' in entry?entry.level:''));
     }
     if('quantity' in entry)op.weapon=true;
     if(action.macros?.some(m=>/attack|saldırı/i.test(m.name)&&/@dex_mod/i.test(m.formula)))op.dexAttack=true;
@@ -160,6 +161,7 @@ export function castMessage(entry:Entry, action:CharacterAction, rolls:CastRoll[
     if(action.mechanic==='projectile'||/rifle|flintlock|ventrix|a\.e\.g\.i|crossbow|longbow|shortbow|pistol/i.test(entry.name))op.projectile=true;
     if((action.mechanic==='age'||action.mechanic==='ageOutside')&&rolls[0]){op.amount=rolls[0].value;op.natural=rolls[0].natural;}
   }
+  if(groups.some(g=>g.effects.some(op=>op.mechanic==='cleanse')))text+=' · Statüleri seç ve arındır';
   if(groups.some(g=>g.effects.some(op=>op.mechanic==='scorch'&&op.kind==='damage'))){
     const damage=groups.flatMap(g=>g.effects).find(op=>op.mechanic==='scorch'&&op.kind==='damage')!;
     text+=' / ×3 '+Math.floor((damage.amount??0)*3)+' '+(damage.type||'')+' · Hedef başına seç · DM: Etkilenen hedefleri zehir/hastalık etkilerinden ve bunları verme yeteneğinden arındır.';
@@ -197,7 +199,7 @@ function damageResistance(sheet:CharacterData,type?:string) {
   return attr ? buildCharacterFormulaContext(sheet)[attr.id]??0 : 0;
 }
 
-export type EventOrigin={scorchMultiplier?:1|3;shieldDecision?:'keep'|'spend';row?:string;stamp?:number;battle?:string;age?:number;willing?:boolean;extreme?:boolean;actorMod?:number;actorLevel?:number;projectileName?:string;ally?:boolean;actorTags?:string[];actorStatuses?:CharacterStatus[];target?:string};
+export type EventOrigin={cleanseIds?:string[];scorchMultiplier?:1|3;shieldDecision?:'keep'|'spend';row?:string;stamp?:number;battle?:string;age?:number;willing?:boolean;extreme?:boolean;actorMod?:number;actorLevel?:number;projectileName?:string;ally?:boolean;actorTags?:string[];actorStatuses?:CharacterStatus[];target?:string};
 export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math.floor(Math.random()*20)+1,origin:EventOrigin={}) {
   let sheet=original;
   const check=(key:string,modifier:number,roll:()=>number,mode='normal')=>{
@@ -235,9 +237,12 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
   const field=has(sheet.statuses,'Anti Projectile');
   const risk=origin.actorStatuses?.find(s=>tagged(s,'Risk Analysis')&&s.sourceRow===origin.target&&s.battleId===origin.battle);
   let riskWon=false;
-  const clear=(list:string[],lowMagic=false)=>{
-    for(const s of sheet.statuses||[])if(s.active!==false&&(tagsOf(s).some(t=>list.includes(t))||
-      lowMagic&&s.spellLevel!==undefined&&s.spellLevel>=1&&s.spellLevel<=3))remove(s);
+  const clear=(list:string[])=>{
+    for(const s of sheet.statuses||[])if(s.active!==false&&tagsOf(s).some(t=>list.includes(t)))remove(s);
+  };
+  const cleanse=()=>{
+    const ids=origin.cleanseIds??(sheet.statuses||[]).filter(cleanseDefaultReason).map(s=>s.id);
+    for(const s of sheet.statuses||[])if(ids.includes(s.id)){remove(s);messages.push(s.name+' kaldırıldı');}
   };
   const set=(field:'hp'|'armor',value:number)=>{
     const old=combatSnapshot(sheet).vitals[field].current;
@@ -295,7 +300,7 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
     }
     const {hp,armor,ac,armorType}=combatSnapshot(sheet).vitals;
     if((op.kind==='heal'||op.kind==='healPercent')&&has(sheet.statuses,'Decay')){
-      if(op.mechanic==='cleanse')clear(['Poison','Curse','Disease'],true);
+      if(op.mechanic==='cleanse')cleanse();
       op.amount=op.kind==='healPercent'?Math.floor(hp.max*(op.amount??0)/100):op.amount;
       op.kind='damage';messages.push('Decay · İyileşme hasara dönüştü');
     }
@@ -367,10 +372,11 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
       if(op.leech)healing+=Math.max(0,block+hpDamage);
       messages.push(corrosion&&block?'Zırh −'+block+' · HP −'+hpDamage:value+' hasar');
     } else if (op.kind==='heal'||op.kind==='healPercent') {
-      if(op.mechanic==='cleanse')clear(['Poison','Curse','Disease'],true);
-      const heal=op.kind==='healPercent'?Math.floor(hp.max*amount/100):amount;
-      const gain=Math.max(0,Math.min(heal,hp.max-hp.current));
-      set('hp',hp.current+gain);
+      if(op.mechanic==='cleanse')cleanse();
+      const currentHp=op.mechanic==='cleanse'?combatSnapshot(sheet).vitals.hp:hp;
+      const heal=op.kind==='healPercent'?Math.floor(currentHp.max*amount/100):amount;
+      const gain=Math.max(0,Math.min(heal,currentHp.max-currentHp.current));
+      set('hp',currentHp.current+gain);
       messages.push('+'+gain+' HP');
     } else if(op.kind==='armorPercent'){
       const gain=Math.max(0,Math.min(armor.max-armor.current,Math.floor(armor.max*amount/100)));

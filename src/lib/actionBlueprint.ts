@@ -1,5 +1,5 @@
 import {infectionEvent} from './infection';
-import {has,infer,movementPenalty} from './combatRules';
+import {has,infer,movementPenalty,spellLevel} from './combatRules';
 import {validTemplate,type EventTemplate} from './battleEventSchema';
 import type {
   CharacterAction, CharacterDiceMacro, CharacterBar, CharacterGeneralItem, CharacterInventoryItem, CharacterSpell,
@@ -524,6 +524,7 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
     }
     return next;
   }
+  const originLevel=source==='spells'&&action.isSpellCast!==false&&'level' in entry?spellLevel(entry.level):undefined;
   const statuses = action.automation.statuses;
   const applied: CharacterStatus[] = (resonating ? statuses.concat(statuses) : statuses).map(status => ({
     id: freshId(), tags: status.tags??infer(status.name), name: status.name, description: status.description, active: true, folderId: null,
@@ -549,7 +550,7 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
     if(action.note&&a.id===actionId)turns.shift();
     return {...a,noteTurns:turns,usageRemaining:String(turns.length),maxUsage:String(Math.max(1,turns.length))};
   })});
-  for(const s of applied)s.tags??=infer(s.name);
+  for(const s of applied){s.tags??=infer(s.name);if(originLevel!==undefined)s.spellLevel=originLevel;}
   const generalItems=sheet.generalItems.map(i=>update(i,'generalItems'));
   if(action.creates)generalItems.push({id:freshId(),name:action.creates,quantity:1,macros:[],status:'unequipped',description:entry.name});
   return {

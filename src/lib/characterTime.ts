@@ -185,7 +185,7 @@ const buildScriptAppliedStatus = (
 ): CharacterStatus => ({
   id: `st_${uid()}`,
   name: template.name || 'Script Status',
-  tags:template.tags,disabledBy:template.disabledBy,
+  tags:template.tags,spellLevel:template.spellLevel,disabledBy:template.disabledBy,
   duration: template.duration || 'Script',
   durationType: template.durationType || 'custom',
   durationEndBehavior: template.durationEndBehavior || 'delete',

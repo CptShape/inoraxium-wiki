@@ -282,3 +282,10 @@ it('turns an automated HP gain into damage under Decay, without charging extra c
   expect(result.bars.find(b=>b.id==='bar_armor')?.currentValue).toBe('0');
   expect(result.generalItems[0].actions?.[0].usageRemaining).toBe('1');
 });
+
+it('records the actual source spell level on created caster statuses',()=>{
+  const {sheet}=fixture(false);
+  const {name,id,actions}=readBlueprint(JSON.stringify({version:1,type:'spell',name:'Ward',school:'Magic',level:'Level 3',actions:[{name:'Cast',statuses:[{name:'Ward',description:'',duration:2,unit:'round',modifiers:[]}]}]}));
+  sheet.spells=[{name,id,magicSchool:'Magic',level:'Level 3',resourceCost:'',usageRemaining:'',totalUsage:'',description:'',color:'',macros:[],actions}];
+  expect(executeAction(sheet,'spells',id,actions[0].id).statuses[0].spellLevel).toBe(3);
+});

@@ -229,12 +229,17 @@ export async function openEncounterStore(dbOverride?: Firestore) {
           const {data}=target;
           const i=choices.findIndex(c=>c.targets.includes(row)),choice=choices[i];
           const ops=structuredClone(choice.combo?groups[i].combo!:groups[i].effects);
+          const cleanseChoice=choice.cleanse?.find(s=>s.row===row);
           const scorchMultiplier=choice.scorch?.find(s=>s.row===row)?.multiplier;
           const decision=choice.shields?.find(s=>s.row===row);
           const shield=ops.some(op=>op.spell)&&target.next.statuses?.find(s=>tagged(s,'Spell Shield'));
           if((shield?shield.id:undefined)!==decision?.shieldId)throw Error(data.name+' · Spell Shield değişti. Hedefi ve kalkan kararını kontrol et.');
           const blocked=decision?.decision==='spend';
           const mechanic=blocked?undefined:ops[0].mechanic;
+          if(!blocked&&ops.some(op=>op.mechanic==='cleanse')){
+            if(!cleanseChoice)throw Error(data.name+' · Kaldırılacak statüleri onayla.');
+            if(cleanseChoice.statusIds.some(id=>!target.next.statuses?.some(s=>s.id===id)))throw Error(data.name+' · Statü listesi değişti. Seçimini tekrar kontrol et.');
+          }
           const who=actor?.row;
           const actorStats=actor?buildCharacterFormulaContext(actor.next):{};
           const actorStatus=actor?.next.statuses||[];
@@ -301,7 +306,7 @@ export async function openEncounterStore(dbOverride?: Firestore) {
           const kinetic=actorStatus.find(s=>tagged(s,'Kinetic')&&s.battleId===id);
           const speaker=kinetic?.sourceRow?await load(kinetic.sourceRow,true):undefined;
           const effective=kinetic&&(!speaker||speaker.data.createdAt!==kinetic.sourceStamp||has(speaker.next.statuses,'Silence')||has(speaker.next.statuses,'Unconscious'))?actorStatus.filter(s=>!tagged(s,'Kinetic')):actorStatus;
-          const result=applyEffects(target.next,ops,die,{scorchMultiplier,shieldDecision:decision?.decision,battle:id,row:who,stamp:actor?.data.createdAt,age:choice.age,willing:choice.willing,extreme:choice.extreme,
+          const result=applyEffects(target.next,ops,die,{cleanseIds:cleanseChoice?.statusIds,scorchMultiplier,shieldDecision:decision?.decision,battle:id,row:who,stamp:actor?.data.createdAt,age:choice.age,willing:choice.willing,extreme:choice.extreme,
             actorMod:actorStats.int_mod,actorLevel:actorStats.level,projectileName:entry.title,actorTags:actor?.next.tags,actorStatuses:effective,target:row,
             ally:target.next.statuses?.some(s=>tagged(s,'Project Analysis')&&s.sourceRow&&actor?.data.relations?.[s.sourceRow]==='ally')});
           target.next=result.sheet;
@@ -339,7 +344,7 @@ export async function openEncounterStore(dbOverride?: Firestore) {
             }
           }
           details.push(data.name+' · '+result.summary);
-          applied.push(data.status==='unknown'&&!entry.private?'Gizli hedef':data.name+(blocked?' · Spell Shield harcandı, büyü engellendi':(scorchMultiplier?' · ×'+scorchMultiplier:'')+(shield?' · Kalkan korundu':'')));
+          applied.push(data.status==='unknown'&&!entry.private?'Gizli hedef':data.name+(blocked?' · Spell Shield harcandı, büyü engellendi':(cleanseChoice?' · '+result.removed.length+' statü kaldırıldı':'')+(scorchMultiplier?' · ×'+scorchMultiplier:'')+(shield?' · Kalkan korundu':'')));
         }
         for(const {row,message,secret} of pending){
           const ref=doc(results(id,secret));

@@ -336,3 +336,10 @@
 .bt-spell-action dl { margin:8px 0 0; }
 .bt-spell-action dl div { display:grid; grid-template-columns:minmax(80px,1fr) minmax(0,2fr); gap:8px; margin:4px 0; }
 .bt-spell-action dd { overflow-wrap:anywhere; color:#d5b988; }
+
+.bt-cleanse-list { display:grid; gap:6px; max-height:290px; overflow:auto; padding:3px; grid-column:1/-1; }
+.bt-cleanse-list label { display:flex; align-items:flex-start; gap:10px; border:1px solid #5c4c38; border-radius:7px; padding:8px 10px; background:#241e18; cursor:pointer; }
+.bt-cleanse-list label:has(input:checked) { border-color:#8fbb91; background:#20382c; }
+.bt-cleanse-list input { margin-top:4px; flex:0 0 auto; accent-color:#89bb94; }
+.bt-cleanse-list b { display:block; font-weight:600; }
+.bt-cleanse-list small { color:var(--bt-muted); }
