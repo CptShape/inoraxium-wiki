@@ -1,3 +1,4 @@
+import {ensurePotionFolders} from './inventoryFolders';
 import { useEffect, useRef, useState } from 'react';
 import type { CharacterData } from '../types/character';
 import { commitSheetEdit, subscribeCharacterById } from './firestore';
@@ -71,7 +72,11 @@ function session(options:Options & {status:(text:string)=>void}) {
   function queued() { return pending; }
   function pendingAfter() { return pending?.after; }
   function observe(draft:Partial<CharacterData>) {
-    const base = previous;
+    // Persist missing defaults on the first hydrated, editable sheet observation.
+    const folders = current.inventoryFolders ?? [];
+    const defaults = ensurePotionFolders(folders);
+    const base = previous ?? (!sameField(defaults,folders)&&sameField(draft.inventoryFolders,defaults)
+      ? {...draft,inventoryFolders:folders} : undefined);
     // Some legacy editors mutate a row before replacing its array. Snapshot changed fields.
     const changed = base ? keys(draft).filter(k=>!sameField(base[k],draft[k])) : [];
     previous = base ? {...base} : structuredClone(draft);

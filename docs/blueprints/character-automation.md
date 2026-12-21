@@ -45,7 +45,7 @@ Formüller eylemin çalıştığı karakterin bağlamını kullanır. `@cha_mod`
 
 ## 4. Ekipman ve bağlı statüler
 
-Kuşanıldığı sürece geçerli zırh ve stat bonuslarını eşyanın pasif efektlerinde tut. Oyuncunun başlattığı eylemi eşyanın `actions` dizisine koy. Eski bir statüyü taşırken hem kaynaktaki statü efektini hem `linkedStatusSourceId` ve `linkedStatusSourceEffectId` ile bağlı mevcut örneği incele. Sadece kanıtlanmış eşleşmeyi kaldır. Kalan kullanım hakkı ve sayaçları aktar. İlişkisiz aynı adlı bir statüyü silme. Eski kaynak kalırsa yeniden kuşanma statüyü geri getirebilir.
+Her sheet, Consumable altında Potions klasörüyle açılır. Mevcut klasörler ve alt klasörler korunur. Bu ağacın inventory kayıtları Play ve Combo ekranlarında Item olarak sınıflandırılır. Stok ve aksiyon referansları inventory kimliğini korur, Hemorrphology reçeteleri de aynı şekilde görünür. Kuşanıldığı sürece geçerli zırh ve stat bonuslarını eşyanın pasif efektlerinde tut. Oyuncunun başlattığı eylemi eşyanın `actions` dizisine koy. Eski bir statüyü taşırken hem kaynaktaki statü efektini hem `linkedStatusSourceId` ve `linkedStatusSourceEffectId` ile bağlı mevcut örneği incele. Sadece kanıtlanmış eşleşmeyi kaldır. Kalan kullanım hakkı ve sayaçları aktar. İlişkisiz aynı adlı bir statüyü silme. Eski kaynak kalırsa yeniden kuşanma statüyü geri getirebilir.
 
 ### Arşe Bıçağı
 

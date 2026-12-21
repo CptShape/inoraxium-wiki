@@ -1,3 +1,4 @@
+import {ensurePotionFolders} from '../lib/inventoryFolders';
 import {CombatTags} from './CombatTags';
 import {expireNotes,has,suppressed,oxygenContext,movementContext,movementPenalty,spellLevel,mentalMode,tagsOf,bestStat,warning} from '../lib/combatRules';
 import {formulaRange} from '../lib/actionPreview';
@@ -1206,7 +1207,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
     if (!fields || fields.has('collapsedStatusFolderIds')) setCollapsedStatusFolders(selectedCharacter.collapsedStatusFolderIds || []);
     if (!fields || fields.has('generalItems')) setCharGeneralItems((selectedCharacter.generalItems || []).map(normalizeGeneralItem));
     if (!fields || fields.has('inventory')) setCharInventory(selectedCharacter.inventory || []);
-    if (!fields || fields.has('inventoryFolders')) setInventoryFolders(selectedCharacter.inventoryFolders || []);
+    if (!fields || fields.has('inventoryFolders')) setInventoryFolders(ensurePotionFolders(selectedCharacter.inventoryFolders));
     if (!fields) setActiveInventoryCategoryId(null);
     if (!fields || fields.has('collapsedInventoryFolderIds')) setCollapsedInventoryFolders(selectedCharacter.collapsedInventoryFolderIds || []);
     if (!fields || fields.has('collapsedSheetQuickRoll')) setCollapsedSheetQuickRoll(selectedCharacter.collapsedSheetQuickRoll ?? false);
@@ -6521,7 +6522,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
       collapsedStatusFolderIds: [],
       generalItems: [],
       inventory: [],
-      inventoryFolders: [],
+      inventoryFolders: ensurePotionFolders(),
       collapsedInventoryFolderIds: [],
       collapsedSheetQuickRoll: false,
       spells: [],
@@ -6604,7 +6605,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
       return;
     }
 
-    const inventoryFolderClone = cloneEntryFolders(template.inventoryFolders || []);
+    const inventoryFolderClone = cloneEntryFolders(ensurePotionFolders(template.inventoryFolders));
     const spellFolderClone = cloneEntryFolders(template.spellFolders || []);
     const statusFolderClone = cloneEntryFolders(template.statusFolders || []);
     const diceMacroFolderClone = cloneEntryFolders(template.diceMacroFolders || []);
@@ -10008,7 +10009,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
               editable={isCharacterOwner} temporary={temporary||selectedAccessRole==='Battle DM'} sync={live.status} restore={(data,keys)=>hydrate(data,keys)}
               combos={combos} values={finalContext} history={attributeEffectHistory} immune={immunities}
               attributes={[...mainAttrs,...mainAttrs.map(a=>({...a,id:a.id+'_mod',name:a.name+' MOD'})),...secondaryAttrs,...skills,...otherAttrs,...resistances]}/>
-            <PlayDesk testing={testing} pins={pins} pin={isCharacterOwner ? setPins : undefined} combos={combos} changeCombos={isCharacterOwner ? setCombos : undefined} resistanceList={<ResistanceList rows={resistances.map(({id,name})=>({
+            <PlayDesk inventoryFolders={inventoryFolders} testing={testing} pins={pins} pin={isCharacterOwner ? setPins : undefined} combos={combos} changeCombos={isCharacterOwner ? setCombos : undefined} resistanceList={<ResistanceList rows={resistances.map(({id,name})=>({
               id,name,value:finalContext[id] ?? 0,immunity:immunities.has(id)
             }))}/>} reportKey={castReport?.key} key={selectedCharacter.id + lastImport} latest={lastImport} sheet={sheet} choices={choices} renderAction={actionButtons}
               openImport={isCharacterOwner ? () => setStudio('import') : undefined}

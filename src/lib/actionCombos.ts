@@ -4,7 +4,7 @@ import type { Entry, Source } from './actionBlueprint';
 export type ActionRef = { source: Source; entryId: string; actionId: string };
 export type ComboStep = ActionRef & { id:string; label:string };
 export type ActionCombo = { id:string; name:string; steps:ComboStep[] };
-export type ActionRow = { source:Source; entry:Entry; action:CharacterAction };
+export type ActionRow = { displaySource?:Source; source:Source; entry:Entry; action:CharacterAction };
 export const sources: Source[] = ['spells', 'inventory', 'generalItems', 'statuses'];
 export const sourceLabels = { spells: 'Spell', inventory: 'Equipment', generalItems: 'Item', statuses: 'Status' };
 export const fold = (s:string) => s.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/ı/g, 'i').trim();

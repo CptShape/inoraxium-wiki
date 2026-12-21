@@ -101,7 +101,7 @@ export function ComboWorkspace({combos,change,rows,dialog,show,active,query,rend
                   {edit && <span className="combo-grip" draggable title="Sürükle"
                     onDragStart={e=>{e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',step.id);setDrag({combo:combo.id,step:step.id})}}
                     onDragEnd={()=>setDrag(undefined)}><GripVertical size={19}/></span>}
-                  <b>{index+1}</b><div><small>{sourceLabels[step.source]}</small><h4>{name}</h4></div>
+                  <b>{index+1}</b><div><small>{sourceLabels[row?.displaySource??step.source]}</small><h4>{name}</h4></div>
                   {edit && <div className="combo-tools">
                     <button title="Yukarı taşı" disabled={!index} onClick={()=>reorder(step.id,steps[index-1].id)}><ArrowUp size={16}/></button>
                     <button title="Aşağı taşı" disabled={index===steps.length-1} onClick={()=>reorder(step.id,steps[index+1].id)}><ArrowDown size={16}/></button>
@@ -162,8 +162,8 @@ function ComboModal({dialog,combo,combos,quick,rows,label,close,confirm,append,p
   const taken = combos.some(c=>c.id!==combo?.id && fold(c.name)===fold(name));
   const last = combo?.steps[combo.steps.length-1];
   const missing = ('id' in dialog && !combo) || (dialog.kind==='quick' && !quick);
-  const choices = rows.filter(row=>(category==='All' || category===row.source) &&
-    comboMatches(value,[stepTitle(row),sourceLabels[row.source]]));
+  const choices = rows.filter(row=>(category==='All' || category===(row.displaySource??row.source)) &&
+    comboMatches(value,[stepTitle(row),sourceLabels[row.displaySource??row.source]]));
   const targets = combos.filter(c=>comboMatches(value,[c.name]));
   const title = {create:'Yeni combo',quick:'Combo’ya ekle',pick:'Adım ekle',delete:'Combo silinsin mi?',rename:'Adı değiştir'}[dialog.kind];
   return <dialog className="studio-dialog combo-dialog" aria-label={title}
@@ -186,7 +186,7 @@ function ComboModal({dialog,combo,combos,quick,rows,label,close,confirm,append,p
           const ref = {source:row.source,entryId:row.entry.id,actionId:row.action.id};
           const count = combo.steps.filter(s=>actionKey(s)===actionKey(ref)).length;
           return <button key={actionKey(ref)} onClick={()=>{const id=pick(row); if(id)setAdded(prev=>[...prev,id])}}>
-            <span><small>{sourceLabels[row.source]}</small>{stepTitle(row)}</span>
+            <span><small>{sourceLabels[row.displaySource??row.source]}</small>{stepTitle(row)}</span>
             {count>0 && <b>×{count}</b>}<Plus size={17}/>
           </button>
         })}

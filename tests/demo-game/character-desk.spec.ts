@@ -590,3 +590,49 @@ test('infection chooses three components and refills limited productions manuall
   await expect(card).toContainText('3 / 3 uses');
   await expect(card.getByRole('button',{name:'Üretim hakkı +1'})).toBeDisabled();
 });
+
+test('default potion folders and inventory potion actions stay in Item', async ({page})=>{
+  const open=page.getByRole('button',{name:'Load Character Sheet'});
+  await open.click();
+  const savedFolders=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('battleTrackerLocalCharacters')!)[0].inventoryFolders);
+  await expect.poll(savedFolders).toEqual(expect.arrayContaining([
+    expect.objectContaining({name:'Consumable',parentId:null}),
+    expect.objectContaining({name:'Potions',parentId:'default_inventory_consumable'})
+  ]));
+  await page.evaluate(()=>{
+    const key='battleTrackerLocalCharacters', data=JSON.parse(localStorage.getItem(key)!);
+    const sheet=data[0], potions=sheet.inventoryFolders.find((f:any)=>f.name==='Potions');
+    sheet.inventoryFolders.push({id:'recipe',name:'Recipes',parentId:potions.id,color:'#66ff00'});
+    const item=(id:string,name:string,folderId:string|null)=>({id,name,folderId,description:'',quantity:2,equipped:false,effects:[],actions:[{
+      id:id+'-use',name:'Use',description:'Use item',cost:'',usageRemaining:'',
+      automation:{conditions:[],costs:[{kind:'item',name,targetId:id,amount:1}],gains:[],statuses:[]}
+    }]});
+    sheet.inventory=[item('potion','Test Potion',potions.id),item('recipe-potion','Recipe Potion','recipe'),item('gear','Other Gear',null)];
+    localStorage.setItem(key,JSON.stringify(data));
+  });
+  await page.reload();
+  await open.click();
+  const filter=(name:string)=>page.locator('.desk-tabs').getByRole('button',{name,exact:true});
+  await filter('Item').click();
+  const potion=page.getByRole('group',{name:'Test Potion',exact:true});
+  await expect(potion).toContainText('Item');
+  await expect(page.getByRole('group',{name:'Recipe Potion',exact:true})).toBeVisible();
+  await expect(page.getByRole('group',{name:'Other Gear',exact:true})).toHaveCount(0);
+  await potion.getByText('Use',{exact:true}).click();
+  await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('battleTrackerLocalCharacters')!)[0].inventory[0].quantity)).toBe(1);
+  await potion.getByRole('button',{name:'Combo’ya ekle · Test Potion'}).click();
+  const modal=page.getByRole('dialog');
+  await modal.getByLabel('Combo adı').fill('Potions');
+  await modal.getByText('Oluştur ve ekle').click();
+  await filter('Combo').click();
+  const combo=page.getByRole('article',{name:'Potions'});
+  await expect(combo.getByRole('listitem')).toContainText('Item');
+  await combo.getByTitle('Adım ekle').click();
+  await modal.getByRole('button',{name:'Item',exact:true}).click();
+  await expect(modal.getByRole('button',{name:/Recipe Potion/})).toBeVisible();
+  await expect(modal.getByRole('button',{name:/Other Gear/})).toHaveCount(0);
+  await modal.getByText('Bitti').click();
+  await filter('Equipment').click();
+  await expect(potion).toHaveCount(0);
+  await expect(page.getByRole('group',{name:'Other Gear',exact:true})).toBeVisible();
+});

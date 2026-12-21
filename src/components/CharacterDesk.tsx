@@ -1,3 +1,4 @@
+import {isPotionFolder} from '../lib/inventoryFolders';
 import {ResourceTrack} from './CombatTags';
 import {thresholds} from '../lib/combatRules';
 import {weaponChoices} from '../lib/actionBlueprint';
@@ -8,7 +9,7 @@ import {
   ArrowRight, BookOpen, ChevronRight, CircleCheck, Dices, FlaskConical, HeartPulse, LayoutGrid,
   List, ListPlus, ListOrdered, LockKeyhole, Pencil, Plus, RefreshCw, Search, Sparkles, Star, Swords, Trash2, Users, WandSparkles, X,
 } from 'lucide-react';
-import { CHARACTER_CATEGORIES, type CharacterAction, type CharacterCategory, type CharacterData } from '../types/character';
+import { CHARACTER_CATEGORIES, type CharacterEntryFolder, type CharacterAction, type CharacterCategory, type CharacterData } from '../types/character';
 import { ALL_FOLDERS, dragCharacter, folderLabel, RosterFolders, type FolderScope } from './RosterFolders';
 import { type RosterChange, type RosterLayout } from '../lib/characterRoster';
 import { actionPreview } from '../lib/actionPreview';
@@ -327,7 +328,8 @@ export function ActionButtons({ refillSpell, reroll, instrument, values, modifie
   </div>;
 }
 
-export function PlayDesk({ testing,pins,pin,combos, changeCombos, resistanceList, reportKey, sheet, choices, renderAction, openImport, openTab, roll, visible, latest }: {
+export function PlayDesk({ inventoryFolders,testing,pins,pin,combos, changeCombos, resistanceList, reportKey, sheet, choices, renderAction, openImport, openTab, roll, visible, latest }: {
+  inventoryFolders:CharacterEntryFolder[];
   testing:boolean; pins:string[]; pin?:(keys:string[])=>void;
   combos: ActionCombo[]; changeCombos?: SetCombos;
   resistanceList: React.ReactNode;
@@ -347,14 +349,14 @@ export function PlayDesk({ testing,pins,pin,combos, changeCombos, resistanceList
   const filters = ['All','Ready','Favorites',...Object.values(sourceLabels),'Combo'];
   const manualRolls = ({entry,action,source}:ActionRow) => !testing && !action.automation && (action.macros || []).map((macro,i) =>
     <button key={macro.id} onClick={()=>roll(entry,action,source,i)}><Dices size={15}/>{macro.name || macro.formula}</button>);
-  const entries = sources.flatMap(source => sheet[source].filter(e => visible(e, source)).flatMap(entry =>
-    (entry.actions || []).map(action => ({ source, entry, action }))));
+  const entries:ActionRow[] = sources.flatMap(source => sheet[source].filter(e => visible(e, source)).flatMap(entry =>
+    (entry.actions || []).map(action => ({ source, entry, action, displaySource:source==='inventory'&&'folderId' in entry&&isPotionFolder(inventoryFolders,entry.folderId)?'generalItems':source }))));
   if (latest) entries.sort((a,b) => Number(b.entry.id === latest) - Number(a.entry.id === latest));
   const pinned = ({source,entry,action}:ActionRow)=>pins.includes(actionKey({source,entryId:entry.id,actionId:action.id}));
   if (filter==='All') entries.sort((a,b)=>Number(pinned(b))-Number(pinned(a)));
-  const shown = entries.filter(({ source, entry, action }) =>
+  const shown = entries.filter(({ source, entry, action,displaySource }) =>
     (filter === 'All' || (filter==='Favorites' && pinned({source,entry,action})) || (filter === 'Ready'
-      ? reportKey === actionKey({source,entryId:entry.id,actionId:action.id}) || !previewAction(entry,action,choices,sheet.inCombat).reason : sourceLabels[source] === filter))
+      ? reportKey === actionKey({source,entryId:entry.id,actionId:action.id}) || !previewAction(entry,action,choices,sheet.inCombat).reason : sourceLabels[displaySource??source] === filter))
     && (kind === 'All' || actionKind(entry,action) === kind)
     && fold([entry.name,action.name,action.description,entry.description,...(action.options||[]).map(o=>o.label)].join(' ')).includes(fold(search)));
   // One spell or equipment card, separate resource checks and reports for each mode.
@@ -416,9 +418,9 @@ export function PlayDesk({ testing,pins,pin,combos, changeCombos, resistanceList
           {shared && <p>{shared}</p>}
           {first.entry.description && <details className="action-background"><summary>Detaylar</summary><p>{first.entry.description}</p></details>}
         </div>}
-        {rows.map(({entry,action,source}, index) => <div className="play-mode" key={action.id} role="group" aria-label={actionTitle(entry,action)}>
+        {rows.map(({entry,action,source,displaySource}, index) => <div className="play-mode" key={action.id} role="group" aria-label={actionTitle(entry,action)}>
         <div className="play-title"><div>
-          {!multi && index === 0 && <small>{sourceLabels[source]} · {action.instrumentAction ? 'Instrument' : actionKind(entry,action)}</small>}
+          {!multi && index === 0 && <small>{sourceLabels[displaySource??source]} · {action.instrumentAction ? 'Instrument' : actionKind(entry,action)}</small>}
           <h4>{!multi && index === 0 ? actionTitle(entry,action) : action.name}{!action.automation && <small> · Manual</small>}</h4>
         </div>
           {manualRolls({entry,action,source})}
