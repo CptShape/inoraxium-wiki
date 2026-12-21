@@ -185,6 +185,7 @@ export async function openEncounterStore(dbOverride?: Firestore) {
         const groups=record.groups;
         if (!validGroups(groups) || (!undo&&!validSelection(groups,choices))) throw Error('Hedef seçimini kontrol et.');
         if (action==='request') {
+          if(choices.some(c=>c.commandFatal?.length))throw Error('Ölümcül hasta olarak uygulama seçimi DM’e ait.');
           if (record.proposal) throw Error('DM onayı zaten bekleniyor.');
           tx.update(ref,{proposal:{author:uid,choices},revision});
           return '';
@@ -229,6 +230,7 @@ export async function openEncounterStore(dbOverride?: Firestore) {
           const {data}=target;
           const i=choices.findIndex(c=>c.targets.includes(row)),choice=choices[i];
           const ops=structuredClone(choice.combo?groups[i].combo!:groups[i].effects);
+          const commandFatal=choice.commandFatal?.includes(row);
           const cleanseChoice=choice.cleanse?.find(s=>s.row===row);
           const scorchMultiplier=choice.scorch?.find(s=>s.row===row)?.multiplier;
           const decision=choice.shields?.find(s=>s.row===row);
@@ -306,7 +308,7 @@ export async function openEncounterStore(dbOverride?: Firestore) {
           const kinetic=actorStatus.find(s=>tagged(s,'Kinetic')&&s.battleId===id);
           const speaker=kinetic?.sourceRow?await load(kinetic.sourceRow,true):undefined;
           const effective=kinetic&&(!speaker||speaker.data.createdAt!==kinetic.sourceStamp||has(speaker.next.statuses,'Silence')||has(speaker.next.statuses,'Unconscious'))?actorStatus.filter(s=>!tagged(s,'Kinetic')):actorStatus;
-          const result=applyEffects(target.next,ops,die,{cleanseIds:cleanseChoice?.statusIds,scorchMultiplier,shieldDecision:decision?.decision,battle:id,row:who,stamp:actor?.data.createdAt,age:choice.age,willing:choice.willing,extreme:choice.extreme,
+          const result=applyEffects(target.next,ops,die,{commandFatal,cleanseIds:cleanseChoice?.statusIds,scorchMultiplier,shieldDecision:decision?.decision,battle:id,row:who,stamp:actor?.data.createdAt,age:choice.age,willing:choice.willing,extreme:choice.extreme,
             actorMod:actorStats.int_mod,actorLevel:actorStats.level,projectileName:entry.title,actorTags:actor?.next.tags,actorStatuses:effective,target:row,
             ally:target.next.statuses?.some(s=>tagged(s,'Project Analysis')&&s.sourceRow&&actor?.data.relations?.[s.sourceRow]==='ally')});
           target.next=result.sheet;
@@ -344,7 +346,8 @@ export async function openEncounterStore(dbOverride?: Firestore) {
             }
           }
           details.push(data.name+' · '+result.summary);
-          applied.push(data.status==='unknown'&&!entry.private?'Gizli hedef':data.name+(blocked?' · Spell Shield harcandı, büyü engellendi':(cleanseChoice?' · '+result.removed.length+' statü kaldırıldı':'')+(scorchMultiplier?' · ×'+scorchMultiplier:'')+(shield?' · Kalkan korundu':'')));
+          const commandResult=mechanic==='command'?(' · '+(result.statuses.length?'Diz çöktü':result.summary.includes('Uygun hedef değil')?'Uygun hedef değil':'Direndi')):'';
+          applied.push(data.status==='unknown'&&!entry.private?'Gizli hedef':data.name+commandResult+(blocked?' · Spell Shield harcandı, büyü engellendi':(cleanseChoice?' · '+result.removed.length+' statü kaldırıldı':'')+(scorchMultiplier?' · ×'+scorchMultiplier:'')+(shield?' · Kalkan korundu':'')));
         }
         for(const {row,message,secret} of pending){
           const ref=doc(results(id,secret));

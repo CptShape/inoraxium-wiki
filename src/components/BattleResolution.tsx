@@ -3,7 +3,7 @@ import type {Operation,ScorchChoice,CleanseChoice} from '../lib/battleEventSchem
 import {EventEditor} from './EventEditor';
 import {validGroups,type EventGroup} from '../lib/battleEventSchema';
 import {useBattleSheet} from './useBattleSheet';
-import {cleanseDefaultReason,scorchSuggestedMultiplier,tagged} from '../lib/combatRules';
+import {cleanseDefaultReason,scorchSuggestedMultiplier,tagged,commandTargetMode} from '../lib/combatRules';
 import {useEffect,useState} from 'react';
 import {Check,ChevronRight,ShieldCheck,Undo2} from 'lucide-react';
 import {describeOp,validSelection,type Selection} from '../lib/battleEvents';
@@ -79,6 +79,23 @@ function ScorchTarget({row,index,damage,choice,choose,store,battleId,uid,dm}:Shi
     </button>)}
   </fieldset>;
 }
+function CommandTarget({row,override,choose,store,battleId,uid,dm}:ShieldWatchProps&{
+  row:BattleCombatant;override:boolean;choose:(enabled:boolean)=>void;
+}){
+  const {character,unavailable}=useBattleSheet(store,battleId,row,uid,dm);
+  if(!character)return <div className="bt-shield"><b>{row.name} · Command Bad-blood</b>
+    <small>{unavailable||row.schemaVersion!==3?'Etiketler DM onayında kontrol edilir.':'Hedef bilgileri yükleniyor…'}</small></div>;
+  const mode=commandTargetMode(character.tags);
+  const description=mode==='automatic'?'Kanıbozuk · Doğrudan diz çöker':
+    mode==='contest'?'Kadim Kanıbozuk · WIS kapıştırması':
+    mode==='advantage'?'Ölümcül hasta · Avantajlı WIS kapıştırması':
+    override?'Ölümcül hasta olarak uygula · Avantajlı WIS kapıştırması':'Etkilenmez · Uygun etiket yok';
+  return <fieldset className="bt-options bt-shield">
+    <legend>{row.name} · Command Bad-blood</legend><small>{description}</small>
+    {dm&&mode==='ineligible'&&<label className="bt-command-choice"><input type="checkbox" checked={override} onChange={e=>choose(e.target.checked)}/>
+      Ölümcül hasta olarak uygula</label>}
+  </fieldset>;
+}
 function CleanseTarget({row,index,choice,choose,store,battleId,uid,dm}:ShieldWatchProps&{
   row:BattleCombatant;index:number;choice?:CleanseChoice;
   choose:(index:number,choice:CleanseChoice)=>void;
@@ -143,7 +160,8 @@ export function ResolvePanel({rows,entry,dm,submit,cancel,reaction,store,battleI
   const names=(c:Selection)=>c.targets.map(id=>rows.find(r=>r.id===id)?.name??'Hedef ayrıldı').join(', ');
   const update=(index:number,value:Selection)=>set(choices.map((c,i)=>i===index?{...value,
     ...(value.scorch?{scorch:value.scorch.filter(s=>value.targets.includes(s.row))}:{}),
-    ...(value.cleanse?{cleanse:value.cleanse.filter(s=>value.targets.includes(s.row))}:{})}:c));
+    ...(value.cleanse?{cleanse:value.cleanse.filter(s=>value.targets.includes(s.row))}:{}),
+    ...(value.commandFatal?{commandFatal:value.commandFatal.filter(row=>value.targets.includes(row))}:{})}:c));
   const [chooseCleanse]=useState(()=>(index:number,choice:CleanseChoice)=>set(current=>current.map((c,i)=>
     i===index&&c.targets.includes(choice.row)?{...c,cleanse:[...(c.cleanse||[]).filter(s=>s.row!==choice.row),choice]}:c)));
   const [chooseScorch]=useState(()=>(index:number,row:string,multiplier:1|3,automatic:boolean)=>set(current=>current.map((c,i)=>{
@@ -213,6 +231,12 @@ export function ResolvePanel({rows,entry,dm,submit,cancel,reaction,store,battleI
         })}
         <p>{dm?'Hedeflerin güncel değerleri kullanılacak.':'DM onaylayana kadar değerler değişmez.'}</p>
       </>}
+      {!entry.applied&&choices.map((c,i)=>{
+        if(group&&step!==i||!(c.combo?groups[i].combo!:groups[i].effects).some(op=>op.mechanic==='command'))return null;
+        return rows.filter(row=>c.targets.includes(row.id)).map(row=><CommandTarget key={row.id} {...{row,store,battleId,uid,dm}}
+          override={c.commandFatal?.includes(row.id)??false}
+          choose={enabled=>update(i,{...c,commandFatal:enabled?[...(c.commandFatal||[]).filter(id=>id!==row.id),row.id]:(c.commandFatal||[]).filter(id=>id!==row.id)})}/>);
+      })}
       {!entry.applied&&choices.map((c,i)=>{
         if(group&&step!==i||!(c.combo?groups[i].combo!:groups[i].effects).some(op=>op.mechanic==='cleanse'))return null;
         return rows.filter(row=>c.targets.includes(row.id)).map(row=><CleanseTarget key={row.id} {...{row,index:i,store,battleId,uid,dm}} choice={c.cleanse?.find(s=>s.row===row.id)} choose={chooseCleanse}/>);

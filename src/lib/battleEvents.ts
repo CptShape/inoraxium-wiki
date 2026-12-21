@@ -1,4 +1,4 @@
-import {cleanseDefaultReason,spellLevel} from './combatRules';
+import {cleanseDefaultReason,spellLevel,commandTargetMode} from './combatRules';
 import {infectionEvent} from './infection';
 import {consumeArmed,has,tagged,tagsOf,infer,d20Check,stats} from './combatRules';
 import type {CharacterAction, CharacterData, CharacterStatus} from '../types/character';
@@ -199,7 +199,7 @@ function damageResistance(sheet:CharacterData,type?:string) {
   return attr ? buildCharacterFormulaContext(sheet)[attr.id]??0 : 0;
 }
 
-export type EventOrigin={cleanseIds?:string[];scorchMultiplier?:1|3;shieldDecision?:'keep'|'spend';row?:string;stamp?:number;battle?:string;age?:number;willing?:boolean;extreme?:boolean;actorMod?:number;actorLevel?:number;projectileName?:string;ally?:boolean;actorTags?:string[];actorStatuses?:CharacterStatus[];target?:string};
+export type EventOrigin={commandFatal?:boolean;cleanseIds?:string[];scorchMultiplier?:1|3;shieldDecision?:'keep'|'spend';row?:string;stamp?:number;battle?:string;age?:number;willing?:boolean;extreme?:boolean;actorMod?:number;actorLevel?:number;projectileName?:string;ally?:boolean;actorTags?:string[];actorStatuses?:CharacterStatus[];target?:string};
 export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math.floor(Math.random()*20)+1,origin:EventOrigin={}) {
   let sheet=original;
   const check=(key:string,modifier:number,roll:()=>number,mode='normal')=>{
@@ -266,8 +266,9 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
       messages.push('Purifying Scorch ×'+multiplier);
     }
     if(op.mechanic==='command'){
-      if(!bad&&!sheet.tags?.includes('Ölümcül hasta')){messages.push('Uygun hedef değil');continue}
-      if(bad&&!sheet.tags?.includes('Kadim'))delete op.save;
+      const targetMode=commandTargetMode(sheet.tags,origin.commandFatal);
+      if(targetMode==='ineligible'){messages.push('Uygun hedef değil');continue}
+      if(targetMode==='automatic')delete op.save;
     }
     if(op.mechanic==='detect'&&(!bad||sheet.tags?.includes('Kadim')&&sheet.tags.some(t=>['Vampir','Kurtadam','Cadı'].includes(t)))){messages.push('İz yok');continue}
     if(op.mechanic==='age'||op.mechanic==='ageOutside'){

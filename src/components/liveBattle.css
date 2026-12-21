@@ -343,3 +343,6 @@
 .bt-cleanse-list input { margin-top:4px; flex:0 0 auto; accent-color:#89bb94; }
 .bt-cleanse-list b { display:block; font-weight:600; }
 .bt-cleanse-list small { color:var(--bt-muted); }
+
+.bt-command-choice { display:flex; align-items:center; gap:8px; grid-column:1/-1; padding:6px 0; cursor:pointer; }
+.bt-command-choice input { accent-color:#89bb94; }

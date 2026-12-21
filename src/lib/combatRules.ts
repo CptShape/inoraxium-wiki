@@ -16,6 +16,10 @@ export function spellLevel(value:string|number|undefined):number|undefined {
  const match=String(value??'').match(/\d+/);
  return match?Number(match[0]):undefined;
 }
+export function commandTargetMode(tags:string[]=[],fatalOverride=false){
+ if(tags.includes('Kanıbozuk'))return tags.includes('Kadim')?'contest':'automatic';
+ return tags.includes('Ölümcül hasta')||fatalOverride?'advantage':'ineligible';
+}
 export function cleanseDefaultReason(status:Status):string|undefined {
  if(status.active===false)return;
  if(status.spellLevel!==undefined&&status.spellLevel>=1&&status.spellLevel<=3)return 'Seviye '+status.spellLevel+' büyüsü';

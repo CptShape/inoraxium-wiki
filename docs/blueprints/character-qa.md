@@ -38,7 +38,7 @@ Aşağıdaki tablo mevcut otomasyonun kapsadığı davranışı ve test edilecek
 | Pox Bomb | Seçilen alandaki hedeflerde Poison/Disease, Heavy armor, AC −5 ve MAP −5 etkisi. Alan 12 m. Alan üyeliğini ve süresi dolduğunda modların geri gelmesini kontrol et. |
 | Poxigor Bioknight’s Bless | İyileştirme ve hedefin seçim listesi. Aktif 1–3 seviye büyüler ve ayrıca Poison/Curse/Disease varsayılan seçili. Diğer statüler kapalı; DM her birini ekleyip çıkarabilir. Yalnız seçilen kimlikler kaldırılır, undo geri getirir. Eski seviye bilgisi olmayan statüleri manuel denetle. |
 | Sanctum Savior | İmparatorluk toprakları etiketi, %25 maksimum HP bedeli, WIS 11+ seçilen havuz, aksi halde rastgele havuz. Silence, Unconscious ve aktif seviye 4 büyü engelleri. Önceden alınan anlık seviye 4 hasar ve harita havuzu DM takibinde. |
-| Command Bad-blood | 30 m adayları. Normal Kanıbozuk otomatik, Kadim için Gideon WIS DC karşısında WIS, ölümcül hasta Kanıbozuk olmayanlar için avantajlı WIS. Etiketler, eşitlik ve çoklu hedef sonucu denetlenir. |
+| Command Bad-blood | 30 m adayları. Normal Kanıbozuk otomatik, Kadim için Gideon WIS DC karşısında WIS, ölümcül hasta Kanıbozuk olmayanlar için avantajlı WIS. Uygun etiketi olmayan hedefte DM bir defalık Ölümcül hasta olarak uygula seçebilir; kalıcı tag değişmez. Etiketler, eşitlik ve çoklu hedef sonucu denetlenir. |
 
 ### Gideon ekipmanları
 

@@ -20,7 +20,7 @@ export type BattleMessage = {title:string;text:string;groups?:EventGroup[]};
 export type ShieldChoice={row:string;shieldId:string;decision:'spend'|'keep'};
 export type ScorchChoice = {row:string;multiplier:1|3;automatic?:boolean};
 export type CleanseChoice = {row:string;statusIds:string[];knownIds?:string[]};
-export type Selection = {cleanse?:CleanseChoice[];scorch?:ScorchChoice[];shields?:ShieldChoice[];age?:number;extreme?:boolean;willing?:boolean;stored?:number;targets:string[];combo:boolean};
+export type Selection = {commandFatal?:string[];cleanse?:CleanseChoice[];scorch?:ScorchChoice[];shields?:ShieldChoice[];age?:number;extreme?:boolean;willing?:boolean;stored?:number;targets:string[];combo:boolean};
 export type Proposal = {author:string; choices:Selection[]};
 export type CastRoll = Pick<Operation,'attackMode'|'attackDice'> & {dc?:number;name:string;value:number;natural?:number;type?:string;healPercent?:boolean;bonus?:boolean};
 const number = (v:unknown)=>typeof v==='number' && Number.isSafeInteger(v) && Math.abs(v)<=1e9;
@@ -60,6 +60,10 @@ export function validSelection(groups:EventGroup[],choices:Selection[]) {
     if(c?.shields!==undefined&&(!Array.isArray(c.shields)||!Array.isArray(c.targets)||c.shields.length>c.targets.length||
       new Set(c.shields.map(s=>s?.row)).size!==c.shields.length||
       !c.shields.every(s=>s&&c.targets.includes(s.row)&&short(s.shieldId,500)&&['spend','keep'].includes(s.decision))))return false;
+    if(c?.commandFatal!==undefined){
+      if(!(c.combo?g.combo:g.effects)?.some(op=>op.mechanic==='command')||!Array.isArray(c.targets)||!Array.isArray(c.commandFatal)||
+        new Set(c.commandFatal).size!==c.commandFatal.length||!c.commandFatal.every(row=>short(row,500)&&c.targets.includes(row)))return false;
+    }
     if(c?.cleanse!==undefined){
       const allowsCleanse=(c.combo?g.combo:g.effects)?.some(op=>op.mechanic==='cleanse');
       if(!allowsCleanse||!Array.isArray(c.targets)||!Array.isArray(c.cleanse)||c.cleanse.length>c.targets.length||

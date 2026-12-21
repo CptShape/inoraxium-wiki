@@ -1,5 +1,5 @@
 import {infectionEvent} from './infection';
-import {scorchSuggestedMultiplier,suppressed,mentalMode,cleanseDefaultReason} from './combatRules';
+import {scorchSuggestedMultiplier,suppressed,mentalMode,cleanseDefaultReason,commandTargetMode} from './combatRules';
 import {describe,it,expect} from 'vitest';
 import {combatSnapshot,quickCharacter,nextEncounterTurn,type BattleCombatant} from './battleEncounter';
 import {castMessage,validSelection,applyEffects,reverseEffects,validGroups,type Operation} from './battleEvents';
@@ -327,5 +327,42 @@ describe('Poxigor Bioknight’s Bless selection',()=>{
     expect(validSelection(groups,[{...base,cleanse:[{row:'a',statusIds:['low'],knownIds:['low','high']}]}])).toBe(true);
     expect(validSelection(groups,[{...base,cleanse:[{row:'b',statusIds:['low']}]}])).toBe(false);
     expect(validSelection(groups,[{...base,cleanse:[{row:'a',statusIds:['low','low']}]}])).toBe(false);
+  });
+});
+
+describe('Command Bad-blood target types',()=>{
+  const command:Operation={kind:'status',mechanic:'command',spell:true,save:{stat:'wis',dc:10},status:{name:'Command Bad-blood'}};
+  const perform=(tags:string[],rolls:number[],override=false)=>{
+    let count=0;
+    const sheet={...actor(),tags};
+    const result=applyEffects(sheet,[command],()=>rolls[count++]??20,{commandFatal:override});
+    return {result,count};
+  };
+  it('automatically commands normal bad blood, and uses one WIS die for ancient bad blood',()=>{
+    const normal=perform(['Kanıbozuk'],[20]);
+    expect(normal.count).toBe(0);
+    expect(normal.result.statuses).toHaveLength(1);
+    const ancient=perform(['Kanıbozuk','Kadim'],[11,1],true);
+    expect(ancient.count).toBe(1);
+    expect(ancient.result.statuses).toHaveLength(0);
+  });
+  it('applies advantage to tagged or manually confirmed fatal illness and keeps tags unchanged',()=>{
+    const tagged=perform(['Ölümcül hasta'],[1,20]);
+    expect(tagged.count).toBe(2);
+    expect(tagged.result.statuses).toHaveLength(0);
+    const missing=perform([],[1,1]);
+    expect(missing.count).toBe(0);
+    expect(missing.result.statuses).toHaveLength(0);
+    const override=perform([],[1,2],true);
+    expect(override.count).toBe(2);
+    expect(override.result.statuses).toHaveLength(1);
+    expect(override.result.sheet.tags).toEqual([]);
+    expect(commandTargetMode(['Kanıbozuk','Ölümcül hasta'],true)).toBe('automatic');
+  });
+  it('validates that every override is a unique selected target in a command group',()=>{
+    const groups=[{label:'Alan',effects:[command]}],base={targets:['a','b'],combo:false};
+    expect(validSelection(groups,[{...base,commandFatal:['b']}])).toBe(true);
+    expect(validSelection(groups,[{...base,commandFatal:['c']}])).toBe(false);
+    expect(validSelection(groups,[{...base,commandFatal:['b','b']}])).toBe(false);
   });
 });

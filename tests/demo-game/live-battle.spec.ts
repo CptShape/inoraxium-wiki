@@ -409,6 +409,37 @@ test('public lobby, private additions, initiative and live DM transfer', async (
       expect(restored).toEqual(expect.arrayContaining(conditions.map(s=>s.id)));
       await updateDoc(targetRef,{'character.statuses':current.statuses||[]});
     }finally{await deleteApp(cleanseApp);}
+    const commandApp=initializeApp({projectId:'demo-tracked-battles'},'command-'+marker);
+    const commandDb=getFirestore(commandApp);
+    connectFirestoreEmulator(commandDb,'127.0.0.1',8087,{mockUserToken:{sub:'mara-'+marker}});
+    try{
+      const source=publicRows.docs.find(row=>row.data().name==='Elara Vane')!;
+      await setDoc(doc(commandDb,'trackedBattles',activeBattle.id,'results','command-test'),{
+        row:source.id,name:'Elara Vane',author:'mara-'+marker,time:serverTimestamp(),revision:0,title:'Command Bad-blood',text:'WIS DC 100',
+        groups:[{label:'Hedefler',effects:[{kind:'status',spell:true,mechanic:'command',save:{stat:'wis',dc:100},status:{name:'Command Bad-blood'}}]}]
+      });
+      const command=owner.locator('.bt-chat button').filter({hasText:'Command Bad-blood'});
+      await command.click();
+      await resolve.getByRole('button',{name:'Mire Goblin 1',exact:true}).click();
+      await resolve.getByRole('button',{name:'Quick Knight',exact:true}).click();
+      await expect(resolve).toContainText('Kanıbozuk · Doğrudan diz çöker');
+      const manual=resolve.getByRole('checkbox',{name:'Ölümcül hasta olarak uygula'});
+      await expect(manual).not.toBeChecked();
+      await manual.check();
+      await resolve.getByText('Seçimim bitti').click();
+      await expect(manual).toBeChecked();
+      await resolve.getByRole('button',{name:'Uygula',exact:true}).click();
+      await expect(command).toContainText('Mire Goblin 1 · Diz çöktü');
+      await expect(command).toContainText('Quick Knight · Diz çöktü');
+      const quickDoc=doc(commandDb,'trackedBattles',activeBattle.id,'combatants',quickRow.id,'details','sheet');
+      const result=(await getDocFromServer(quickDoc)).data()!.character;
+      expect(result.tags||[]).not.toContain('Ölümcül hasta');
+      expect(result.statuses.some((s:any)=>s.name==='Command Bad-blood')).toBe(true);
+      await command.click();
+      await resolve.getByRole('button',{name:'Geri al'}).click();
+      await expect(command).toContainText('Hedef seç');
+    }finally{await deleteApp(commandApp);}
+
 
     await expect(quick.getByRole('meter',{name:'HP'})).toHaveAttribute('value','21');
     await expect(quick.getByRole('meter',{name:'Armor'})).toHaveAttribute('value','3');
