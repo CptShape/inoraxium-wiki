@@ -32,6 +32,12 @@ Open the gear in Action → Visibility to set Action Points, Armor, HP, AC and A
 
 The DM can click HP or Armor to subtract (-5), add (+5) or set (5). The dialog previews the result. Values can go below zero or above the maximum. AC uses the same notation and stores the difference as a named status expiring after one battle. Removing a status removes all of its effects. The original AC formula and gear stay intact. Linked changes require sheet edit access.
 
+## Perspective and history
+
+Select a name to inspect that combatant’s perspective. A yellow circle means Neutral. The DM or the selected character’s owner or controller can choose green Ally or red Enemy. Relationships are directional and scoped to this battle. They are annotations, not permission checks. Visible active statuses with recognized names appear as icons below the name.
+
+**Savaş geçmişi** lists the latest 100 DM operations. It covers HP, armor, AC, AP, initiative, turn progression, statuses, DM relationship and visibility changes, DM edits in the embedded sheet, and applied chat effects. A chat reversal uses the same receipt as the message. Other undo operations compare touched fields with their saved values in a transaction, so undo newer changes to those fields first. Encounter membership, deletion, permission changes, Discord messages and DM transfers are outside undo. Independent player sheet edits use Version History. History is DM-only and is removed with the battle.
+
 ## Battle chat
 
 The sidebar shows the 60 latest results, newest first. Initiative, Toolbox rolls, Play actions and macro rolls inside the tracker send short results independently of Discord. Results rolled while Unknown stay DM-only even after revealing a row. Public rolls remain in history after hiding or removing a combatant. No manual HP, AC or AP changes are broadcast. Deleting the battle clears both histories.
@@ -40,7 +46,7 @@ The Armor / HP column reads HP and Armor bars and the AC and Armor Type attribut
 
 ## Ending turns and battles
 
-Next Turn applies the saved sheet’s End Turn rules to the selected character, or to the acting character when no sheet is selected. Start Turn only starts the encounter. Resource bars follow their configured reset trigger. Standard AP bars on older sheets without resource settings refill to their maximum at End Turn.
+Next Turn always applies the saved sheet’s End Turn rules to the acting character. Inspecting another sheet or changing perspective has no effect on turn progression. Start Turn only starts the encounter. Resource bars follow their configured reset trigger. Standard AP bars on older sheets without resource settings refill to their maximum at End Turn.
 
 Remove applies End Battle to that character. Delete battle applies it to all remaining combatants before removing the battle. This uses the enrollment or the DM’s independent sheet permissions before removing each row. The tracker reports read-only or unavailable sheets. A deletion interrupted by a connection error can be resumed from the battle.
 

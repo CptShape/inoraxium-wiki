@@ -20,12 +20,13 @@ export function describeOp(op:Operation,breakdown=false) {
     Object.entries(op.status?.modifiers||{}).map(([k,v])=>' · '+k+' '+(v>=0?'+':'')+v).join('')
     :op.kind==='damage'?('Hasar '+amount+' '+(op.soundBonus&&breakdown?'('+(amount-op.soundBonus)+' '+op.type+', '+op.soundBonus+' Ses)':(damageLabel(op.type)||'')+(op.soundBonus?' / Ses':''))).trim()
     :op.kind==='healPercent'?'%'+amount+' HP':op.kind==='heal'?'+'+amount+' HP':
+    op.kind==='armorPercent'?'Zırh +%'+amount:op.kind==='currentHpDamage'?'Mevcut HP %'+amount+' '+(op.type||''):
     op.kind==='restoreArmor'?'Zırh yenile':op.kind==='armor'?'Armor '+(amount>0?'+':'')+amount:'Armor → '+amount;
   return (op.save?op.save.stat.toUpperCase()+' DC '+op.save.dc+' · ':'')+label;
 }
 export function eventText(group:EventGroup) {
   const body=(ops:Operation[])=>ops.map(op=>(op.attack!==undefined?'Attack '+op.attack+' · ':'')+describeOp(op)).join(' · ');
-  return body(group.effects)+(group.combo?' / Kombo ise '+group.combo.map(op=>describeOp(op)).join(' · ').replace(/^Hasar /,''):'');
+  return body(group.effects)+(group.combo?' / '+(group.alternative||'Kombo ise')+' '+group.combo.map(op=>describeOp(op)).join(' · ').replace(/^Hasar /,''):'');
 }
 
 export function castMessage(entry:Entry, action:CharacterAction, rolls:CastRoll[], count:number, summary:string, repeat=false,resonant=false):BattleMessage {
@@ -162,9 +163,9 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
     }
     if (!factor) continue;
     const amount=Math.floor((op.amount??0)*factor);
-    if (op.kind==='damage') {
+    if (op.kind==='damage'||op.kind==='currentHpDamage') {
       const sound=op.soundBonus||0;
-      const base=Math.max(0,Math.floor(((op.amount??0)-sound)*factor));
+      const base=Math.max(0,op.kind==='currentHpDamage'?Math.floor(hp.current*amount/100):Math.floor(((op.amount??0)-sound)*factor));
       const value=afterResistance(base,damageResistance(sheet,op.type))+
         (sound?afterResistance(Math.floor(sound*factor),damageResistance(sheet,'Sound')):0);
       const block=Math.min(Math.max(0,armor.current),value);
@@ -176,6 +177,9 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
       const gain=Math.max(0,Math.min(heal,hp.max-hp.current));
       set('hp',hp.current+gain);
       messages.push('+'+gain+' HP');
+    } else if(op.kind==='armorPercent'){
+      const gain=Math.max(0,Math.min(armor.max-armor.current,Math.floor(armor.max*amount/100)));
+      set('armor',armor.current+gain);messages.push('+'+gain+' Armor');
     } else if (op.kind==='restoreArmor') {
       set('armor',Math.max(armor.current,armor.max));messages.push('Zırh yenilendi');
     } else if (op.kind==='armor'||op.kind==='setArmor') {

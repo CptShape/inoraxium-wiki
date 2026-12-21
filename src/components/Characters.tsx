@@ -1,6 +1,6 @@
 import {applyArmorSuppression} from '../lib/battleStart';
 import {DeathRuleEditor} from './EventEditor';
-import { copyCombos, type ActionCombo } from '../lib/actionCombos';
+import { copyCombos, copyPins, type ActionCombo } from '../lib/actionCombos';
 import { useLiveSheet } from '../lib/useLiveSheet';
 import type { SheetEdit } from '../lib/sheetEdit';
 import { immune, resistanceLabel, afterResistance } from '../lib/resistance';
@@ -15,6 +15,7 @@ import { ALL_FOLDERS, type FolderScope } from './RosterFolders';
 import { ALIGNMENTS, type CharacterBlueprint } from '../lib/characterBlueprint';
 import { useCharacterRoster } from '../lib/useCharacterRoster';
 import { CHARACTER_CATEGORIES, type CharacterCategory } from '../types/character';
+import { PlayUtilities } from './PlayUtilities';
 import { castMessage, macroMessage, targetsOthers, castRoll, type CastRoll, type BattleMessage } from '../lib/battleEvents';
 import { targets, bardDamageText, isBardDamage, instrumentEffects, clearResonance, executeAction, expireFollowUps, updateFollowUps, replenishNatural20, rules, isAutomation, type Automation, type Blueprint, type Sheet, type Entry, type Source } from '../lib/actionBlueprint';
 import BattleSettingsEditor from './BattleSettingsEditor';
@@ -790,10 +791,11 @@ interface CharactersProps {
   embeddedMode?: boolean;
   embeddedSheet?: CharacterData;
   embeddedBattleDm?: boolean;
+  saveBattleEdit?: (edit: SheetEdit)=>Promise<CharacterData>;
   saveEmbeddedTemporary?: (edit: SheetEdit) => Promise<CharacterData>;
 }
 
-export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embeddedCharacterId = null, embeddedMode = false, embeddedSheet, embeddedBattleDm = false, saveEmbeddedTemporary }) => {
+export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embeddedCharacterId = null, embeddedMode = false, embeddedSheet, embeddedBattleDm = false, saveBattleEdit, saveEmbeddedTemporary }) => {
   const temporary = !!saveEmbeddedTemporary;
   const providedSheet = !!embeddedSheet;
   const [userId, setUserId] = useState<string | null>(null);
@@ -944,6 +946,9 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
   const [expandedInventoryDescriptions, setExpandedInventoryDescriptions] = useState<string[]>([]);
   const [expandedInventoryActionDescriptions, setExpandedInventoryActionDescriptions] = useState<string[]>([]);
   const [collapsedSheetQuickRoll, setCollapsedSheetQuickRoll] = useState(false);
+  const [pins,setPins] = useState<string[]>([]);
+  const [testing,setTesting] = useState(false);
+  useEffect(()=>{setTesting(false); setCastReport(null);},[selectedCharacter?.id]);
   const [combos,setCombos] = useState<ActionCombo[]>([]);
   const [charSpells, setCharSpells] = useState<CharacterSpell[]>([]);
   const [spellFolders, setSpellFolders] = useState<CharacterEntryFolder[]>([]);
@@ -1138,7 +1143,9 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
     setSelectedCharacter(current => current?.id === embeddedSheet.id ? current : embeddedSheet);
   }, [embeddedSheet]);
 
+  const [hydratedId, setHydratedId] = useState('');
   const hydrate = (selectedCharacter:CharacterData, fields?:Set<keyof CharacterData>) => {
+    if (!fields) setHydratedId(selectedCharacter.id);
     if (!fields || fields.has('name')) setEditName(selectedCharacter.name);
     if (!fields || fields.has('race')) setEditRace(selectedCharacter.race);
     if (!fields || fields.has('className')) setEditClass(selectedCharacter.className);
@@ -1201,6 +1208,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
     if (!fields || fields.has('battleResources')) setBattle(selectedCharacter.battleResources);
     if (!fields || fields.has('rerolls')) setBank(selectedCharacter.rerolls ?? 0);
     if (!fields || fields.has('inCombat')) setInCombat(selectedCharacter.inCombat ?? !!embeddedSheet);
+    if (!fields || fields.has('favoriteActions')) setPins(selectedCharacter.favoriteActions ?? []);
     if (!fields || fields.has('combos')) setCombos(selectedCharacter.combos ?? []);
     if (!fields || fields.has('spells')) setCharSpells(selectedCharacter.spells || []);
     if (!fields || fields.has('spellFolders')) setSpellFolders(selectedCharacter.spellFolders || []);
@@ -3631,6 +3639,8 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
   const cloneActionForImport = (action: Partial<CharacterAction> = {}): CharacterAction => {
     const effects = Array.isArray(action.effects) ? action.effects.map(cloneEffectForImport) : [];
     return {
+      magazine:action.magazine,options:action.options?structuredClone(action.options):undefined,spend:action.spend,
+      manualOutcome:action.manualOutcome,requiresEquipped:action.requiresEquipped,combatOnly:action.combatOnly,
       ...(action.instrumentAction ? { instrumentAction: action.instrumentAction } : {}),
       ...(action.requiresSpellSchool ? { requiresSpellSchool: action.requiresSpellSchool } : {}),
       ...(action.isSpellCast === false ? { isSpellCast: false } : {}),
@@ -3653,6 +3663,15 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
       effects,
       battleSettings: remapBattleSettings(action, effects),
     };
+  };
+
+  const copyActions = (actions:CharacterAction[], clone:(action:CharacterAction)=>CharacterAction) => {
+    const copies=actions.map(clone);
+    const ids=new Map(actions.map((a,i)=>[a.id,copies[i].id]));
+    actions.forEach((a,i)=>{
+      if(a.rechargeActionId) copies[i].rechargeActionId=ids.get(a.rechargeActionId)??a.rechargeActionId;
+    });
+    return copies;
   };
 
   const getEffectTargetLabelById = (targetId: string): string => (
@@ -3853,6 +3872,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
 
   const buildImportedGeneralItem = (entry: Partial<CharacterGeneralItem | CharacterInventoryItem>): CharacterGeneralItem => normalizeGeneralItem({
     id: `gen_${uid()}`,
+    ...(entry.magazine ? {magazine:structuredClone(entry.magazine)} : {}),
     ...(entry.deathSave ? {deathSave:structuredClone(entry.deathSave)} : {}),
     name: typeof entry.name === 'string' ? entry.name : 'Imported Item',
     description: typeof entry.description === 'string' ? entry.description : '',
@@ -3864,7 +3884,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
     equipped: entry.equipped ?? false,
     macros: Array.isArray(entry.macros) ? entry.macros.map(cloneMacroForImport) : [],
     effects: Array.isArray(entry.effects) ? entry.effects.map(cloneEffectForImport) : [],
-    actions: Array.isArray(entry.actions) ? entry.actions.map(cloneActionForImport) : [],
+    actions: Array.isArray(entry.actions) ? copyActions(entry.actions,cloneActionForImport) : [],
     localVariables: Array.isArray(entry.localVariables) ? entry.localVariables.map(cloneLocalVariableForImport) : [],
     scripts: Array.isArray(entry.scripts) ? entry.scripts.map(script => buildImportedScript(script as Partial<CharacterScript>, null)) : [],
     hidden: entry.hidden ?? false,
@@ -3892,7 +3912,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
     magicSchool: typeof entry.magicSchool === 'string' ? entry.magicSchool : '',
     color: typeof entry.color === 'string' ? entry.color : '#7c3aed',
     macros: Array.isArray(entry.macros) ? entry.macros.map(cloneMacroForImport) : [],
-    actions: Array.isArray(entry.actions) ? entry.actions.map(cloneActionForImport) : [],
+    actions: Array.isArray(entry.actions) ? copyActions(entry.actions,cloneActionForImport) : [],
     localVariables: Array.isArray(entry.localVariables) ? entry.localVariables.map(cloneLocalVariableForImport) : [],
     hidden: entry.hidden ?? false,
     folderId,
@@ -3916,7 +3936,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
     replenishAmount: typeof entry.replenishAmount === 'string' ? entry.replenishAmount : '',
     description: typeof entry.description === 'string' ? entry.description : '',
     effects: Array.isArray(entry.effects) ? entry.effects.map(cloneEffectForImport) : [],
-    actions: Array.isArray(entry.actions) ? entry.actions.map(cloneActionForImport) : [],
+    actions: Array.isArray(entry.actions) ? copyActions(entry.actions,cloneActionForImport) : [],
     localVariables: Array.isArray(entry.localVariables) ? entry.localVariables.map(cloneLocalVariableForImport) : [],
     scripts: Array.isArray(entry.scripts) ? entry.scripts.map(script => buildImportedScript(script as Partial<CharacterScript>, null)) : [],
     active: entry.active ?? true,
@@ -3942,7 +3962,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
     replenishAmount: template.replenishAmount || '',
     description: template.description || '',
     effects: (template.effects || []).map(cloneEffectForImport),
-    actions: (template.actions || []).map(cloneActionForImport),
+    actions: copyActions(template.actions || [],cloneActionForImport),
     localVariables: (template.localVariables || []).map(cloneLocalVariableForImport),
     scripts: (template.scripts || []).map(script => buildImportedScript(script as Partial<CharacterScript>, null)),
     active: true,
@@ -4190,6 +4210,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
   };
 
   useEffect(() => {
+    if (!selectedCharacter || hydratedId !== selectedCharacter.id) return;
     type LinkedStatusSource = {
       type: NonNullable<CharacterStatus['linkedStatusSourceType']>;
       id: string;
@@ -4270,10 +4291,10 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
 
       return changed ? next : prev;
     });
-  }, [charGeneralItems, charInventory, charStatuses, statusFolders]);
+  }, [selectedCharacter, hydratedId, charGeneralItems, charInventory, charStatuses, statusFolders]);
 
   useEffect(() => {
-    if (!selectedCharacter) return;
+    if (!selectedCharacter || hydratedId !== selectedCharacter.id) return;
 
     type LinkedScriptSource = {
       type: NonNullable<CharacterScript['linkedScriptSourceType']>;
@@ -4387,7 +4408,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
 
       return changed ? next : prev;
     });
-  }, [selectedCharacter, charGeneralItems, charInventory, charStatuses]);
+  }, [selectedCharacter, hydratedId, charGeneralItems, charInventory, charStatuses]);
 
   const applyBarUpdateEffect = async (effect: StatusEffect, localVariables?: CharacterLocalVariable[]) => {
     if (effect.effectType !== 'bar-update' || !effect.targetId) return;
@@ -4604,7 +4625,8 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
       const item = folderId ? buildImportedInventoryItem(original, folderId) : buildImportedGeneralItem(original);
       for (const action of item.actions || []) {
         if (!isAutomation(action.automation)) continue;
-        for (const rule of rules(action.automation)) {
+        const optionRules=(action.options||[]).flatMap(o=>[...o.costs||[],...o.conditions||[],...o.gains||[]]);
+        for (const rule of [...rules(action.automation),...optionRules]) {
           if (rule.kind === 'item' && original.id && rule.targetId === original.id) rule.targetId = item.id;
         }
       }
@@ -6614,7 +6636,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
         id: `st_${uid()}`,
         folderId: status.folderId ? statusFolderClone.idMap.get(status.folderId) || null : null,
         effects: (status.effects || []).map(cloneStatusEffect),
-        actions: (status.actions || []).map(cloneAction),
+        actions: copyActions(status.actions || [],cloneAction),
         localVariables: (status.localVariables || []).map(cloneLocalVariable),
         scripts: (status.scripts || []).map(cloneEmbeddedScript),
       })),
@@ -6627,7 +6649,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
         id: `gen_${uid()}`,
         macros: (item.macros || []).map((macro) => cloneDiceMacro(macro)),
         effects: (item.effects || []).map(cloneStatusEffect),
-        actions: (item.actions || []).map(cloneAction),
+        actions: copyActions(item.actions || [],cloneAction),
         localVariables: (item.localVariables || []).map(cloneLocalVariable),
         scripts: (item.scripts || []).map(cloneEmbeddedScript),
       })),
@@ -6637,7 +6659,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
         folderId: item.folderId ? inventoryFolderClone.idMap.get(item.folderId) || null : null,
         macros: (item.macros || []).map((macro) => cloneDiceMacro(macro)),
         effects: (item.effects || []).map(cloneStatusEffect),
-        actions: (item.actions || []).map(cloneAction),
+        actions: copyActions(item.actions || [],cloneAction),
         localVariables: (item.localVariables || []).map(cloneLocalVariable),
         scripts: (item.scripts || []).map(cloneEmbeddedScript),
       })),
@@ -6651,7 +6673,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
         id: `sp_${uid()}`,
         folderId: spell.folderId ? spellFolderClone.idMap.get(spell.folderId) || null : null,
         macros: (spell.macros || []).map((macro) => cloneDiceMacro(macro)),
-        actions: (spell.actions || []).map(cloneAction),
+        actions: copyActions(spell.actions || [],cloneAction),
         localVariables: (spell.localVariables || []).map(cloneLocalVariable),
       })),
       spellFolders: spellFolderClone.folders,
@@ -6661,6 +6683,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
       modifierFormula: template.modifierFormula || modFormula,
       createdAt: Date.now(),
     };
+    if(template.favoriteActions?.length)newChar.favoriteActions=copyPins(template,newChar);
     if (template.combos?.length) newChar.combos = copyCombos(template,newChar);
     // Item IDs change on character duplication. Rebind costs and requirements together.
     const itemIds = new Map<string,string>();
@@ -6671,7 +6694,9 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
       for (const action of entry.actions || []) {
         if (!isAutomation(action.automation)) continue;
         action.automation = structuredClone(action.automation);
-        for (const rule of rules(action.automation)) {
+        action.options=structuredClone(action.options);
+        const optionRules=(action.options||[]).flatMap(o=>[...o.costs||[],...o.conditions||[],...o.gains||[]]);
+        for (const rule of [...rules(action.automation),...optionRules]) {
           if (rule.kind === 'item' && rule.targetId) rule.targetId = itemIds.get(rule.targetId) || rule.targetId;
         }
       }
@@ -6704,7 +6729,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
   const spreadsheetTimers = useRef(new Map<string,number>());
   const live = useLiveSheet({
     selected:selectedCharacter, uid:userId, editable:isCharacterOwner, admin:isAdmin,
-    embedded:embeddedSheet, temporary:saveEmbeddedTemporary,
+    embedded:embeddedSheet, temporary:saveEmbeddedTemporary ?? saveBattleEdit,
     draft:selectedCharacter ? {
       name: editName.trim() || selectedCharacter.name,
       race: editRace.trim() || selectedCharacter.race,
@@ -6753,7 +6778,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
       inventoryFolders,
       collapsedInventoryFolderIds: collapsedInventoryFolders,
       collapsedSheetQuickRoll,
-      inCombat, battleResources:battle, rerolls:bank, combos,
+      inCombat, battleResources:battle, rerolls:bank, combos, favoriteActions:pins,
       spells: charSpells,
       spellFolders,
       collapsedSpellFolderIds: collapsedSpellFolders,
@@ -7474,15 +7499,15 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
           ...current, discord: error ? 'Discord: ' + error : 'Sent to Discord',
         } : current);
       };
-      const cast = async (ref: ActionRef, count: number, stepId?:string) => {
+      const cast = async (ref: ActionRef, count: number, stepId?:string,option=0,units?:number) => {
         const { source, entryId, actionId } = ref;
         if (!isCharacterOwner || pendingCast.current) return;
         pendingCast.current = true;
         setCastBusy(true);
         try {
-          const paid = executeAction(sheet, source, entryId, actionId, count);
+          const paid = executeAction(testing ? structuredClone(sheet) : sheet, source, entryId, actionId, count,option,units);
           const entry = sheet[source].find(e => e.id === entryId)!;
-          const used = entry.actions!.find(a => a.id === actionId)!;
+          const used = paid.resolvedAction;
           const resolution = used.rollResolution;
           const rolledFormulas = used.macros || [];
           const calculationContext = resolution || !rolledFormulas.length ? {} : await getLocalVariableContextWithInputs(
@@ -7589,7 +7614,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
               const value = next.attributeChanges.get('attribute:' + attr.id);
               return value === undefined ? attr : { ...attr, value: String(value) };
             };
-            if (!again) {
+            if (!again && !testing) {
               setBars(next.bars);
               setMainAttrs(mainAttrs.map(apply));
               setSecondaryAttrs(secondaryAttrs.map(apply));
@@ -7601,11 +7626,11 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
             }
             const natural20 = inCombat && rolls.some(result => result.natural20);
             const inventoryAfterRoll = natural20 ? replenishNatural20(next.inventory) : next.inventory;
-            setCharInventory(inventoryAfterRoll);
+            if (!testing) setCharInventory(inventoryAfterRoll);
             const statusesAfterRoll = natural20 ? replenishNatural20(next.statuses) : next.statuses;
             if (statusesAfterRoll !== next.statuses || inventoryAfterRoll !== next.inventory) details.push('Natural 20 · eligible uses restored');
-            setCharStatuses(statusesAfterRoll);
-            if (rolls.length) {
+            if (!testing) setCharStatuses(statusesAfterRoll);
+            if (!testing && rolls.length) {
               setRollResults(prev => [...rolls, ...prev.slice(again ? rolls.length : 0)]);
             }
             if (outcomes.length) summary = [summary, ...outcomes].filter(Boolean).join(' · ');
@@ -7630,6 +7655,10 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
               summary: again ? 'Reroll · ' + summary : summary,
               id: crypto.randomUUID(), stepId, key: actionKey(ref), title: actionTitle(entry, used), instructions, details, discord: '',
             };
+            if (testing) {
+              setCastReport({...report,summary:'Test · '+summary,discord:'Test Mode · Kaynak harcanmadı, sonuç paylaşılmadı.'});
+              return;
+            }
             setLastRoll(rolls.some(r=>replayRoll.has(r)) ? {
               reportId: report.id, snapshot: JSON.stringify([inventoryAfterRoll,statusesAfterRoll]), repeat: () => finishCast(true),
             } : undefined);
@@ -7650,7 +7679,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
       const actionButtons = (entry: Entry, action: CharacterAction, source: Source, stepId?:string) => (
         <ActionButtons instrument={instrument} values={finalContext} modifier={rollModifier} inCombat={inCombat} entry={entry} action={action} source={source} choices={choices} editable={isCharacterOwner}
           reroll={lastRoll?.reportId === castReport?.id && castReport ? rerollButton : null}
-          edit={setStudio} cast={(ref, count) => void cast(ref, count, stepId)} report={!stepId || castReport?.stepId===stepId ? castReport : null} busy={castBusy}
+          edit={setStudio} cast={(ref, count,index,units) => void cast(ref, count, stepId,index,units)} report={!stepId || castReport?.stepId===stepId ? castReport : null} busy={castBusy}
           resend={() => { if (castReport) void publishCast(castReport); }}/>
       );
       const inventoryRootCategories = inventoryFolders.filter(folder => (folder.parentId ?? null) === null);
@@ -9906,7 +9935,13 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
 
         <div className="space-y-8">
           {activeSheetTab === 'bio' && activeBioSubTab === 'play' && (
-            <PlayDesk combos={combos} changeCombos={isCharacterOwner ? setCombos : undefined} resistanceList={<ResistanceList rows={resistances.map(({id,name})=>({
+            <>
+            <PlayUtilities key={selectedCharacter.id} character={selectedCharacter} sheet={sheet} choices={choices}
+              testing={testing} toggle={()=>{setTesting(!testing);setCastReport(null);setActionNotice('');}}
+              editable={isCharacterOwner} temporary={temporary||selectedAccessRole==='Battle DM'} sync={live.status} restore={(data,keys)=>hydrate(data,keys)}
+              combos={combos} values={finalContext} history={attributeEffectHistory} immune={immunities}
+              attributes={[...mainAttrs,...mainAttrs.map(a=>({...a,id:a.id+'_mod',name:a.name+' MOD'})),...secondaryAttrs,...skills,...otherAttrs,...resistances]}/>
+            <PlayDesk testing={testing} pins={pins} pin={isCharacterOwner ? setPins : undefined} combos={combos} changeCombos={isCharacterOwner ? setCombos : undefined} resistanceList={<ResistanceList rows={resistances.map(({id,name})=>({
               id,name,value:finalContext[id] ?? 0,immunity:immunities.has(id)
             }))}/>} reportKey={castReport?.key} key={selectedCharacter.id + lastImport} latest={lastImport} sheet={sheet} choices={choices} renderAction={actionButtons}
               openImport={isCharacterOwner ? () => setStudio('import') : undefined}
@@ -9920,7 +9955,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
                 if (source === 'statuses') void rollStatusActionMacro(entry as CharacterStatus, action, macro);
                 if (source === 'inventory') void rollInventoryActionMacro(entry as CharacterInventoryItem, action, macro);
                 if (source === 'generalItems') void rollGeneralActionMacro(entry as CharacterGeneralItem, action, macro);
-              }}/>
+              }}/></>
           )}
           {isCharacterOwner && (activeSheetTab === 'spells' || activeSheetTab === 'inventory') &&
             <div className="desk-tools sheet-import"><button onClick={() => setStudio('import')}><Upload size={15}/> Import JSON</button></div>}

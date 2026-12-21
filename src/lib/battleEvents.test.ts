@@ -109,3 +109,21 @@ describe('manual Downed status',()=>{
     expect(deathBars(target,end).bars.find(b=>b.id==='bar_death_success')?.currentValue).toBe('3');
   });
 });
+
+it('carries a named, explicit damage alternative through chat and DM selection',()=>{
+  const msg=castMessage(entry,{...action,name:'Gümüş',battleEvent:[{
+    label:'Tek hedef',limit:1,alternative:'Kanıbozuk ×2',
+    effects:[{kind:'damage',attackRoll:0,amountRoll:1,type:'Slash'}],
+    combo:[{kind:'damage',attackRoll:0,amountRoll:2,type:'Slash'}],
+  }]},[{name:'A',value:23},{name:'B',value:180},{name:'C',value:360}],1,'');
+  expect(msg.text).toContain('Kanıbozuk ×2 360');
+  expect(msg.groups![0].combo![0]).toMatchObject({attack:23,amount:360});
+  expect(hp(msg.groups![0].combo!)).toBe(741);
+});
+
+it('calculates armor recovery and percentage damage from the target',()=>{
+  const damaged=applyEffects(actor(),[{kind:'damage',amount:100}]).sheet;
+  const repaired=applyEffects(damaged,[{kind:'armorPercent',amount:50}]).sheet;
+  expect(combatSnapshot(repaired).vitals.armor.current).toBe(50);
+  expect(hp([{kind:'currentHpDamage',amount:60}])).toBe(501);
+});

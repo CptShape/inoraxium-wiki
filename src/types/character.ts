@@ -50,7 +50,27 @@ export interface CharacterEntryFolder {
   hidden?: boolean;
 }
 
+export interface ActionOption {
+  doseId?:string;
+  statusEffects?:StatusEffect[];
+  label:string;
+  costs?:import('../lib/actionBlueprint').Rule[];
+  gains?:import('../lib/actionBlueprint').Rule[];
+  conditions?:import('../lib/actionBlueprint').Rule[];
+  macros?:CharacterDiceMacro[];
+  battleEvent?:import('../lib/battleEvents').EventTemplate[];
+  resultText?:string;
+  description?:string;
+}
 export interface CharacterAction {
+  options?:ActionOption[];
+  rechargeActionId?:string;
+  magazine?:'load'|'fire';
+  dose?:{id:string;quantity:number};
+  spend?:{label:string;bar:string;min:number;gain?:boolean};
+  combatOnly?:boolean;
+  requiresEquipped?:boolean;
+  manualOutcome?:boolean;
   battleEvent?: import('../lib/battleEvents').EventTemplate[];
   instrumentAction?: 'resonance' | 'countermelody' | 'bonus-damage';
   resonanceReady?: boolean;
@@ -180,6 +200,7 @@ export interface CharacterSpell {
 }
 
 export interface CharacterGeneralItem {
+  magazine?:{capacity:number;loaded:Record<string,number>};
   deathSave?: import('../lib/deathSave').DeathRule;
   id: string;
   name: string;
@@ -199,6 +220,7 @@ export interface CharacterGeneralItem {
 }
 
 export interface CharacterInventoryItem {
+  magazine?:{capacity:number;loaded:Record<string,number>};
   deathSave?: import('../lib/deathSave').DeathRule;
   battleStart?: import('../lib/battleStart').StartQuestion[];
   id: string;
@@ -334,6 +356,7 @@ export const CHARACTER_CATEGORIES = { player: 'Player Characters', npc: 'NPC', m
 export type CharacterCategory = keyof typeof CHARACTER_CATEGORIES;
 
 export interface CharacterData {
+  favoriteActions?: string[];
   combos?: import('../lib/actionCombos').ActionCombo[];
   inCombat?: boolean;
   battleResources?: import('../lib/battleStart').BattleResources;

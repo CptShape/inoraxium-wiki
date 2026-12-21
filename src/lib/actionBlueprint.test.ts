@@ -154,3 +154,76 @@ describe('equipped instrument', () => {
     expect(() => executeAction(s,'inventory','violin','prepare')).toThrow(/kuşan/);
   });
 });
+
+describe('equipment resource choices',()=>{
+  it('shares one AP cost, consumes only selected ammunition, keeps the template and rejects stale selections',()=>{
+    const {sheet,item,action}=fixture(true);
+    sheet.bars[0].currentValue='4';
+    const ammo={...item,id:'ammo',quantity:2,actions:[]};
+    sheet.generalItems.push(ammo);
+    action.automation={conditions:[],costs:[{kind:'bar',targetId:'bar_cap',name:'AP',amount:2}],gains:[],statuses:[]};
+    action.options=[{label:'Empty',costs:[{kind:'item',name:'Unavailable',targetId:'none',amount:1}]},
+      {label:'Needle',costs:[{kind:'item',name:'Needle',targetId:'ammo',amount:1}],macros:[{id:'m',name:'Hit',formula:'1d20'}]}];
+    const cast=(index:number)=>executeAction(sheet,'generalItems',item.id,action.id,1,index);
+    expect(()=>cast(0)).toThrow();
+    expect(()=>cast(2)).toThrow();
+    const paid=cast(1);
+    expect(paid.bars[0].currentValue).toBe('2');
+    expect(paid.generalItems[1].quantity).toBe(1);
+    expect(paid.resolvedAction.macros?.[0].formula).toBe('1d20');
+    expect(paid.generalItems[0].actions?.[0].options).toHaveLength(2);
+    expect(ammo.quantity).toBe(2);
+    ammo.quantity=0;
+    expect(()=>cast(1)).toThrow();
+  });
+  it('permits crafting from zero stock and calculates variable costs once',()=>{
+    const {sheet,action,item}=fixture(true);
+    item.quantity=0;
+    action.automation={conditions:[],costs:[],gains:[{kind:'item',targetId:item.id,name:'Wand',amount:1}],statuses:[]};
+    action.spend={bar:'mana',label:'Mana',min:1};
+    action.macros=[{name:'Damage',id:'m',formula:'150 * $units'}];
+    const cast=(n:number)=>executeAction(sheet,'generalItems',item.id,action.id,1,0,n);
+    for(const n of [0,-1,0.5,3,NaN])expect(()=>cast(n)).toThrow();
+    const paid=cast(2);
+    expect(paid.generalItems[0].quantity).toBe(1);
+    expect(paid.bars[3].currentValue).toBe('0');
+    expect(paid.resolvedAction.macros?.[0].formula).toBe('150 * 2');
+  });
+});
+
+it('loads mixed doses once, refuses overflow, and fires only the chosen supply',()=>{
+  const {sheet,item,action}=fixture(true);
+  const options=['red','blue'].map((label,i)=>({label,doseId:label,costs:[{name:'Mana',kind:'bar' as const,targetId:'mana',amount:i+1}]}));
+  const plan={conditions:[],gains:[],costs:[],statuses:[]};
+  const load={...action,usageRemaining:'',maxUsage:'',automation:plan,options,manualOutcome:true,magazine:'load' as const,spend:{min:1,label:'Doses',bar:'mana'}};
+  const fire={...load,id:'fire',spend:undefined,magazine:'fire' as const,options:options.map(o=>({...o,costs:[]}))};
+  sheet.inventory=[{...item,id:'launcher',equipped:true,actions:[load,fire],magazine:{capacity:4,loaded:{}}}];
+  sheet.bars[3].currentValue='10';
+  const use=(id:string,index:number,n:number)=>{
+    const next=executeAction(sheet,'inventory','launcher',id,1,index,n);
+    sheet.inventory=next.inventory;sheet.bars=next.bars;
+  };
+  use(action.id,1,2);
+  expect(sheet.bars[3].currentValue).toBe('6');
+  expect(()=>use('fire',0,1)).toThrow();
+  expect(()=>use(action.id,0,3)).toThrow();
+  use(action.id,0,2);
+  use('fire',1,1);
+  expect(sheet.inventory[0].magazine?.loaded).toEqual({red:2,blue:1});
+  expect(sheet.bars[3].currentValue).toBe('4');
+});
+
+it('recharges only an available slot and charges the material exactly once',()=>{
+  const {sheet,item,action}=fixture(true);
+  const refill={...action,id:'refill',rechargeActionId:action.id,usageRemaining:'',maxUsage:'',
+    automation:{conditions:[],gains:[],statuses:[],costs:[{kind:'bar' as const,targetId:'mana',name:'Mana',amount:1}]}};
+  item.actions=[action,refill];
+  const use=()=>executeAction(sheet,'generalItems',item.id,'refill');
+  expect(use).toThrow(/dolu/);
+  action.usageRemaining='0';
+  const result=use();
+  expect(result.generalItems[0].actions?.[0].usageRemaining).toBe('2');
+  expect(result.bars[3].currentValue).toBe('1');
+  refill.rechargeActionId='missing';
+  expect(use).toThrow(/bulunamadı/);
+});

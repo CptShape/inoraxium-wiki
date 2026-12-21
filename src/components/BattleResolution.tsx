@@ -82,7 +82,7 @@ export function ResolvePanel({rows,entry,dm,submit,cancel}:{
             <button onClick={()=>go(i)}>{g.label} · {names(c)||'Atlandı'}</button>
             {!!c.targets.length&&(g.combo?<fieldset className="bt-options"><legend>Hangi hasar uygulansın?</legend>
               {[g.effects,g.combo].map((ops,k)=><button key={k} aria-pressed={c.combo===!!k} onClick={()=>update(i,{...c,combo:!!k})}>
-                {k?'Kombo':'Normal'} · {ops.map(op=>describeOp(op,true)).join(' · ')}</button>)}</fieldset>
+                {k?g.alternative||'Kombo':'Normal'} · {ops.map(op=>describeOp(op,true)).join(' · ')}</button>)}</fieldset>
               :<p>{g.effects.map(op=>describeOp(op,true)).join(' · ')}</p>)}
           </section>;
         })}

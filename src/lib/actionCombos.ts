@@ -35,7 +35,7 @@ export function moveStep(steps:ComboStep[], from:string, to:string) {
 }
 
 // Character duplication clones each source and its actions in their original order.
-export function copyCombos(original:CharacterData, copy:CharacterData):ActionCombo[] {
+function actionMap(original:CharacterData, copy:CharacterData){
   const refs = new Map<string,ActionRef>();
   for (const source of sources) {
     original[source]?.forEach((entry,i)=>{
@@ -47,6 +47,14 @@ export function copyCombos(original:CharacterData, copy:CharacterData):ActionCom
       });
     });
   }
+  return refs;
+}
+export function copyPins(original:CharacterData,copy:CharacterData){
+  const refs=actionMap(original,copy);
+  return (original.favoriteActions||[]).flatMap(key=>refs.has(key)?[actionKey(refs.get(key)!)]:[]);
+}
+export function copyCombos(original:CharacterData, copy:CharacterData):ActionCombo[] {
+  const refs=actionMap(original,copy);
   return (original.combos ?? []).map(combo=>({
     ...combo,id:crypto.randomUUID(),steps:combo.steps.map(step=>({...step,...refs.get(actionKey(step)),id:crypto.randomUUID()}))
   }));

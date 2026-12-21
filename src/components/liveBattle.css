@@ -308,3 +308,9 @@
 .bt-death b { color:#91dab4; }
 .bt-death b+b { color:#f39797; }
 .battle-table [data-status=downed] select { color:#ffb177; border-color:#a86b46; }
+
+.battle-combatant:has(.bt-relation) { grid-template-columns:auto minmax(0,1fr); align-items:center; }
+.battle-combatant:has(.bt-relation)>:not(.bt-relation) { grid-column:2; }
+.battle-table .battle-combatant .bt-relation { grid-area:1 / 1; min-width:24px; padding:3px; border:0; background:none; font-size:14px; }
+.battle-table .bt-relation:disabled { opacity:1; }
+.battle-table .bt-relation:enabled:hover { outline:1px solid #e6bb76; }

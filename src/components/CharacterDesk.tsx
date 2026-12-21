@@ -9,7 +9,7 @@ import { CHARACTER_CATEGORIES, type CharacterAction, type CharacterCategory, typ
 import { ALL_FOLDERS, dragCharacter, folderLabel, RosterFolders, type FolderScope } from './RosterFolders';
 import { type RosterChange, type RosterLayout } from '../lib/characterRoster';
 import { actionPreview } from '../lib/actionPreview';
-import { canResonate, type instrumentEffects, apType, reactionBar, castPlan, isAutomation, previewAction, resolve, type Entry, type Sheet, type Source, type Target } from '../lib/actionBlueprint';
+import { prepareAction, canResonate, type instrumentEffects, apType, reactionBar, castPlan, isAutomation, previewAction, resolve, type Entry, type Sheet, type Source, type Target } from '../lib/actionBlueprint';
 import './characterDesk.css';
 
 export { actionTitle, actionKey, type ActionRef };
@@ -239,25 +239,47 @@ function TargetDialog({ effects, entry, action, choices, inCombat, cancel, confi
   </dialog>;
 }
 
-export function ActionButtons({ reroll, instrument, values, modifier, inCombat, action, entry, source, choices, editable, edit, cast, report, resend, busy }: {
+export function ActionButtons({ reroll, instrument, values, modifier, inCombat, action:base, entry, source, choices, editable, edit, cast, report, resend, busy }: {
   reroll?: React.ReactNode; instrument: ReturnType<typeof instrumentEffects>; values: Record<string, number>; modifier: number;
   inCombat: boolean; action: CharacterAction; entry: Entry; source: Source; choices: Target[]; editable: boolean;
-  edit: (ref: ActionRef) => void; cast: (ref: ActionRef, count: number) => void;
+  edit: (ref: ActionRef) => void; cast: (ref: ActionRef, count: number,index:number,units:number) => void;
   report?: CastReport | null; resend: () => void; busy: boolean;
 }) {
+  const pool='magazine' in entry?entry.magazine:undefined;
+  const [selected,pick]=useState<number>();
+  const index=selected??(base.magazine==='fire'?Math.max(0,base.options?.findIndex(o=>o.doseId&&pool?.loaded[o.doseId])??0):0);
+  const [amount,change]=useState(String(base.spend?.min??0));
+  const units=amount===''?NaN:Number(amount);
+  const action=prepareAction(base,choices,index,units);
   const ref = { source, entryId: entry.id, actionId: action.id };
   const effects = actionPreview(entry, action, values, modifier, instrument.bonus);
   if (instrument.resonance && canResonate(entry,action)) effects.unshift('Resonant Casting · ×2');
   const [selecting, setSelecting] = useState(false);
   const plan = isAutomation(action.automation) ? castPlan(action.automation, choices, inCombat) : undefined;
-  const { reason } = previewAction(entry, action, choices, inCombat);
+  const { reason,changes } = previewAction(entry, action, choices, inCombat);
   return <div className="action-controls">
+    {pool&&base.magazine&&<small>Lumen · {Object.values(pool.loaded).reduce((n,x)=>n+x,0)} / {pool.capacity}
+      {base.options?.filter(o=>o.doseId&&pool.loaded[o.doseId]).map(o=>' · '+o.label+' ×'+pool.loaded[o.doseId!])}</small>}
+    {!!base.options?.length&&<label className="cast-choice">Seçenek
+      <select value={index} onChange={e=>pick(Number(e.target.value))}>{base.options.map((o,i)=>{
+        const item=o.costs?.find(r=>r.kind==='item');
+        return <option key={i} value={i}>{o.label}{pool&&o.doseId?' · '+(pool.loaded[o.doseId]??0)+' doz':''}{item?' · Stok '+(resolve(item,choices)?.base??'—'):''}</option>;
+      })}</select>
+      <small>{base.options[index]?.description}</small></label>}
+    {base.spend&&<label className="cast-choice">{base.spend.label}<input type="number" min={base.spend.min} max={base.magazine==='load'?pool?.capacity:undefined} value={amount} onChange={e=>change(e.target.value)}/></label>}
     <div className="action-summary">
       {plan ? <>
         {plan.conditions.map((r,i) => <span key={'c'+i}>{resolve(r,choices)?.name || r.name} {r.operator} {r.amount}</span>)}
-        {[...plan.costs,...plan.gains].map((r,i) => <span key={'r'+i} className={i < plan.costs.length ? 'spend' : 'gain'}>{i < plan.costs.length ? '−' : '+'}{r.amount} {resolve(r,choices)?.name || r.name}</span>)}
+        {[...plan.costs,...plan.gains].map((r,i) => <span key={'r'+i} className={i < plan.costs.length ? 'spend' : 'gain'}>{i < plan.costs.length ? '−' : '+'}{Number.isFinite(r.amount)?r.amount:'?'} {resolve(r,choices)?.name || r.name}</span>)}
         {!inCombat && action.automation?.costs.some(c => apType(c, choices)) && <span>0 AP</span>}
         {plan.extraTargetAP && <span>{inCombat ? 'Ek hedef başına ' + plan.extraTargetAP + (plan.extraTargetAPType === 'reaction' ? ' Reaction AP' : ' AP') : 'Çoklu hedef'}</span>}
+        {base.magazine==='load'&&!reason&&<span className="gain">+{units} doz</span>}
+        {base.magazine==='fire'&&<span className="spend">−1 doz</span>}
+        {plan.gains.filter(r=>r.overflow==='clamp').map((r,i)=>{
+          const t=resolve(r,choices);
+          const v=t&&changes.get(t.kind+':'+t.id);
+          return t&&v!==undefined?<span key={'cap'+i}>{t.name} {t.base} → {v}</span>:null;
+        })}
         {plan.statuses.map((s,i) => <span key={i} className="gain">{s.name} · {s.duration} {s.unit}{s.duration > 1 && ['minute','round','battle'].includes(s.unit) ? 's' : ''}</span>)}
       </> : action.cost && <span>{action.cost}</span>}
       {effects.map((text,i) => <span className="gain" key={'effect'+i}>{text}</span>)}
@@ -269,10 +291,10 @@ export function ActionButtons({ reroll, instrument, values, modifier, inCombat, 
     </div>
     {editable && <div className="desk-tools">
       <button title="Edit automation" aria-label={'Edit automation for ' + action.name} onClick={() => edit(ref)}><Pencil size={14}/>{!plan && 'Automate'}</button>
-      {plan && <button className="hero-btn" disabled={!!reason || busy} onClick={() => plan.extraTargetAP ? setSelecting(true) : cast(ref, 1)}><Sparkles size={14}/>{action.instrumentAction === 'bonus-damage' ? 'Hesapla' : source === 'spells' && action.isSpellCast !== false ? 'Cast' : 'Use'}</button>}
+      {plan && <button className="hero-btn" disabled={!!reason || busy} onClick={() => plan.extraTargetAP ? setSelecting(true) : cast(ref, 1,index,units)}><Sparkles size={14}/>{action.instrumentAction === 'bonus-damage' ? 'Hesapla' : source === 'spells' && action.isSpellCast !== false ? 'Cast' : 'Use'}</button>}
     </div>}
     {selecting && editable && plan?.extraTargetAP && <TargetDialog effects={effects} entry={entry} action={action} choices={choices} inCombat={inCombat}
-      cancel={() => setSelecting(false)} confirm={count => { setSelecting(false); cast(ref, count); }}/>}
+      cancel={() => setSelecting(false)} confirm={count => { setSelecting(false); cast(ref, count,index,units); }}/>}
     {report?.key === actionKey(ref) && <div className="cast-result" role="status">
       <strong>{report.summary}</strong>
       {report.instructions && <p>{report.instructions}</p>}
@@ -286,7 +308,8 @@ export function ActionButtons({ reroll, instrument, values, modifier, inCombat, 
   </div>;
 }
 
-export function PlayDesk({ combos, changeCombos, resistanceList, reportKey, sheet, choices, renderAction, openImport, openTab, roll, visible, latest }: {
+export function PlayDesk({ testing,pins,pin,combos, changeCombos, resistanceList, reportKey, sheet, choices, renderAction, openImport, openTab, roll, visible, latest }: {
+  testing:boolean; pins:string[]; pin?:(keys:string[])=>void;
   combos: ActionCombo[]; changeCombos?: SetCombos;
   resistanceList: React.ReactNode;
   latest: string;
@@ -302,17 +325,19 @@ export function PlayDesk({ combos, changeCombos, resistanceList, reportKey, shee
   const [comboSearch,setComboSearch] = useState('');
   const [comboDialog,showComboDialog] = useState<ComboDialog>();
   const isCombo = filter==='Combo';
-  const filters = ['All','Ready',...Object.values(sourceLabels),'Combo'];
-  const manualRolls = ({entry,action,source}:ActionRow) => !action.automation && (action.macros || []).map((macro,i) =>
+  const filters = ['All','Ready','Favorites',...Object.values(sourceLabels),'Combo'];
+  const manualRolls = ({entry,action,source}:ActionRow) => !testing && !action.automation && (action.macros || []).map((macro,i) =>
     <button key={macro.id} onClick={()=>roll(entry,action,source,i)}><Dices size={15}/>{macro.name || macro.formula}</button>);
   const entries = sources.flatMap(source => sheet[source].filter(e => visible(e, source)).flatMap(entry =>
     (entry.actions || []).map(action => ({ source, entry, action }))));
   if (latest) entries.sort((a,b) => Number(b.entry.id === latest) - Number(a.entry.id === latest));
+  const pinned = ({source,entry,action}:ActionRow)=>pins.includes(actionKey({source,entryId:entry.id,actionId:action.id}));
+  if (filter==='All') entries.sort((a,b)=>Number(pinned(b))-Number(pinned(a)));
   const shown = entries.filter(({ source, entry, action }) =>
-    (filter === 'All' || (filter === 'Ready'
+    (filter === 'All' || (filter==='Favorites' && pinned({source,entry,action})) || (filter === 'Ready'
       ? reportKey === actionKey({source,entryId:entry.id,actionId:action.id}) || !previewAction(entry,action,choices,sheet.inCombat).reason : sourceLabels[source] === filter))
     && (kind === 'All' || actionKind(entry,action) === kind)
-    && fold([entry.name,action.name,action.description,entry.description].join(' ')).includes(fold(search)));
+    && fold([entry.name,action.name,action.description,entry.description,...(action.options||[]).map(o=>o.label)].join(' ')).includes(fold(search)));
   // One spell or equipment card, separate resource checks and reports for each mode.
   const cards = new Map<string, typeof shown>();
   for (const row of shown) {
@@ -378,6 +403,9 @@ export function PlayDesk({ combos, changeCombos, resistanceList, reportKey, shee
           <h4>{!multi && index === 0 ? actionTitle(entry,action) : action.name}{!action.automation && <small> · Manual</small>}</h4>
         </div>
           {manualRolls({entry,action,source})}
+          {pin && <button className="combo-add play-favorite" title="Favorites" aria-label={'Favorite · '+actionTitle(entry,action)} aria-pressed={pinned({entry,action,source})}
+            onClick={()=>{const id=actionKey({source,entryId:entry.id,actionId:action.id});pin(pins.includes(id)?pins.filter(k=>k!==id):[...pins,id]);}}>
+            <Star size={16} fill={pinned({entry,action,source})?'currentColor':'none'}/></button>}
           {changeCombos && <button className="combo-add" title="Combo’ya ekle"
             aria-label={'Combo’ya ekle · '+stepTitle({entry,action,source})}
             onClick={()=>{setComboSearch('');showComboDialog({kind:'quick',key:actionKey({source,entryId:entry.id,actionId:action.id})})}}>

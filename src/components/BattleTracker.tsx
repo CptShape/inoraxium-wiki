@@ -33,6 +33,30 @@ function BattleDialog({ title, close, children }: {title:string; close:() => voi
 const fold = (name: string) => name.toLowerCase().normalize('NFKD').replace(/\p{M}/gu,'').replace(/ı/g,'i').trim();
 const errorText = (error: unknown) => error instanceof Error ? error.message : 'Battle update failed.';
 
+function BattleHistory({store,id,uid,close}:{store:EncounterStore;id:string;uid:string;close:()=>void}) {
+  const [items,setItems]=useState<import('../lib/battleHistory').HistoryEntry[]>([]);
+  const [error,setError]=useState('');
+  const [pending,setPending]=useState('');
+  useEffect(()=>store.history(id,setItems,e=>setError(e.message)),[store,id]);
+  return <BattleDialog title="Savaş geçmişi" close={close}>
+    <div className="battle-dialog-body">
+      {error&&<p role="alert">{error}</p>}
+      {!items.length&&<p>Henüz işlem yok.</p>}
+      {items.map(item=><div key={item.id} className="border-b border-stone-700 py-3">
+        <small>{new Date(item.time).toLocaleTimeString('tr-TR')}</small>
+        <strong className="block">{item.label}</strong><p>{item.detail}</p>
+        {item.undone?'Geri alındı':<button disabled={!!pending} onClick={async()=>{
+          setPending(item.id);setError('');
+          try{
+            if(item.chat)await store.resolve(id,uid,{...item.chat,name:'',title:''},'undo');
+            else await store.undo(id,uid,item.id);
+          }catch(e){setError(errorText(e));}finally{setPending('');}
+        }}>Geri al</button>}
+      </div>)}
+    </div>
+  </BattleDialog>;
+}
+
 function AddCombatant({store,id,isDm,uid, start, close, add, addQuick}: {
   store:EncounterStore; id:string; isDm:boolean; uid:string; start:string; close:() => void; add:(character:CharacterData, count?:number) => Promise<void>;
   addQuick:(input:QuickCharacterInput)=>Promise<void>;
@@ -153,7 +177,8 @@ function EncounterView({ store,id,uid,name,back,start }: {
   store:EncounterStore; id:string; uid:string|null; name:string; back:(message?:string) => void; start:string;
 }) {
   const {battle,rows,rowsReady,isDm,viewers,error,sourceError} = useLiveBattle(store,id,uid,name);
-  const [dialog,setDialog] = useState<'add'|'attribute'|'delete'|BattleCombatant|BattleViewer>();
+  const [dialog,setDialog] = useState<'history'|'add'|'attribute'|'delete'|BattleCombatant|BattleViewer>();
+  const [relative,setRelative]=useState<string>();
   const [selectedId,setSelectedId] = useState('');
   const selected = rows.find(row => row.id === selectedId);
   const sheet = useBattleSheet(store,id,selected,uid,isDm);
@@ -212,6 +237,7 @@ function EncounterView({ store,id,uid,name,back,start }: {
     <header className="battle-title">
       <div><button className="battle-back" onClick={() => back()}><ArrowLeft size={16}/> Battles</button><h1>{battle.name}</h1><p><Shield size={15}/> {battle.dmName} · DM</p></div>
       {isDm && <div>
+        <button type="button" onClick={()=>setDialog('history')}>Savaş geçmişi</button>
         <button type="button" disabled={busy} aria-label="Delete battle" title="Delete battle" onClick={() => setDialog('delete')}><Trash2 size={16}/></button>
         <button className="battle-primary" onClick={() => setDialog('add')}><Plus size={17}/> Add Character</button>
       </div>}
@@ -231,7 +257,7 @@ function EncounterView({ store,id,uid,name,back,start }: {
             <div>{current ? 'Current turn · ' + current.name : 'No active combatant'}</div></div></div>
             {isDm && <button className="battle-primary" disabled={busy || !rowsReady || !rows.some(row=>row.status==='fighting'||row.status==='downed')}
               onClick={() => void run(async () => {
-                const skipped = await store.advance(id,uid!,rows.map(row => row.id),battle,selected?.id);
+                const skipped = await store.advance(id,uid!,rows.map(row => row.id),battle);
                 if (skipped) return 'Turn advanced. End Turn could not update ' + skipped + ' because the sheet is read-only or unavailable.';
               })}>
               {current ? 'Next Turn' : 'Start Turn'}<Flag size={15}/>
@@ -257,9 +283,15 @@ function EncounterView({ store,id,uid,name,back,start }: {
                   </button>}</td>
                 <td><CombatantAp key={[uid,isDm,row.apVisibility].join('/')} row={row} store={store} id={id} uid={uid} isDm={isDm} busy={busy}
                   edit={(type,value) => void run(() => store.updateAp(id,uid!,row.id,type,value))}/></td>
-                <td><div className="battle-combatant"><button className="battle-sheet-link" type="button"
+                <td><div className="battle-combatant">
+                  {selected && selected.id!==row.id && <button className="bt-relation" type="button" title={selected.name+' → '+row.name}
+                    aria-label={row.name+' · '+(selected.relations?.[row.id]||'neutral')}
+                    disabled={busy||!uid||!(isDm||sheet.character?.userId===uid||sheet.character?.controlUserIds?.includes(uid))}
+                    onClick={()=>setRelative(row.id)}>{selected.relations?.[row.id]==='ally'?'🟢':selected.relations?.[row.id]==='enemy'?'🔴':'🟡'}</button>}
+                  <button className="battle-sheet-link" type="button"
                   aria-pressed={selectedId===row.id} aria-controls={selectedId===row.id ? 'battle-active-sheet' : undefined}
                   onClick={() => setSelectedId(row.id)}><strong>{row.name}</strong></button>
+                  {!!row.icons?.length&&<div aria-label="Active effects">{row.icons.join(' ')}</div>}
                   <small>{battle.turnId===row.id ? <span className="battle-acting"><Flag size={12}/> Acting now</span>
                     : row.status==='unknown' ? 'DM only' : !row.characterId ? 'Quick character' : row.instance===null ? row.addedBy ? 'Linked sheet' : 'DM izni bekleniyor' : 'Instance'}</small>
                 </div></td>
@@ -286,6 +318,7 @@ function EncounterView({ store,id,uid,name,back,start }: {
           {sheet.character ? <div className="battle-embedded-sheet">
             <Characters embeddedBattleDm={isDm && !!selected.addedBy && selected.addedOwner===sheet.character.userId &&
               (selected.addedBy===sheet.character.userId || !!sheet.character.controlUserIds?.includes(selected.addedBy))} onBattleResult={post} key={selected.id} embeddedMode embeddedCharacterId={sheet.character.id} embeddedSheet={sheet.character}
+              saveBattleEdit={isDm && !sheet.temporary ? edit=>store.saveLinked(id,uid!,selected.id,edit) : undefined}
               saveEmbeddedTemporary={sheet.temporary ? edit => store.saveTemporary(id,uid!,selected.id,edit) : undefined}/>
           </div> : <p role="status">{sheet.unavailable ? 'This character sheet is unavailable to you.' : 'Loading character sheet…'}</p>}
         </section>}
@@ -302,6 +335,11 @@ function EncounterView({ store,id,uid,name,back,start }: {
         <BattleChat open={setEvent} uid={uid} key={[id,isDm,uid].join('/')} store={store} id={id} isDm={isDm}/>
       </aside>
     </div>
+    {dialog==='history' && isDm && uid && <BattleHistory store={store} id={id} uid={uid} close={()=>setDialog(undefined)}/>}
+    {relative && selected && uid && <BattleDialog title={selected.name+' → '+rows.find(r=>r.id===relative)?.name} close={()=>setRelative(undefined)}>
+      <footer>{[['ally','🟢 Ally'],['neutral','🟡 Neutral'],['enemy','🔴 Enemy']].map(([value,label])=>
+        <button key={value} onClick={()=>{setRelative(undefined);void run(()=>store.relation(id,uid,selected.id,relative,value,isDm));}}>{label}</button>)}</footer>
+    </BattleDialog>}
     {event && uid && <BattleDialog title={event.applied?'Geri al':'Etkiyi uygula'} close={()=>setEvent(undefined)}>
       {!event.groups&&isDm?<DefineEvent entry={event} save={async groups=>{
         await store.define(id,uid,event,groups);

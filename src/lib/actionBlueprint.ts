@@ -15,6 +15,8 @@ export interface Rule {
   targetId?: string;
   amount: number;
   operator?: typeof operators[number];
+  overflow?:'allow'|'clamp';
+  scale?:'percentMax'|'all'|'halfCombat';
 }
 export interface AppliedStatus {
   name: string;
@@ -243,7 +245,7 @@ function matches(n: number, rule: Rule) {
 }
 const key = (t: Target) => t.kind + ':' + t.id;
 function usesLeft(current: string, max?: string) {
-  return current === '' && !max ? Infinity : numberValue(current);
+  return (current == null || current === '') && !max ? Infinity : numberValue(current);
 }
 
 export function apType(rule: Rule, choices: Target[]) {
@@ -326,19 +328,70 @@ export function expireFollowUps(items: CharacterInventoryItem[]) {
   return items.map(item => updateFollowUps(item));
 }
 
-export function previewAction(entry: Entry, action: CharacterAction, choices: Target[], inCombat = true, count = 1) {
+// Resolve transient choices into a fresh action. Never persist the selection over its template.
+export function prepareAction(base:CharacterAction,choices:Target[],index=0,units=base.spend?.min??0):CharacterAction {
+  if(!isAutomation(base.automation)) return base;
+  const option=base.options?.[index];
+  const {costs=[],gains=[],conditions=[],label,doseId,statusEffects,...patch}=option||{};
+  const plan=base.automation;
+  const scale=(r:Rule)=>{
+    if(!r.scale) return r;
+    const t=resolve(r,choices);
+    const amount=r.scale==='all'?t?.base:r.scale==='percentMax'?Math.floor((t?.max??NaN)*r.amount/100)
+      :Math.floor((choices.find(t=>t.id==='bar_cap')?.base??NaN)/2);
+    return {...r,scale:undefined,amount:amount??NaN};
+  };
+  const variable=base.spend;
+  const loading=base.magazine==='load';
+  const paid=[...plan.costs,...costs.map(r=>loading?{...r,amount:r.amount*units}:r)].map(scale);
+  const extra:Rule[]=[];
+  if(variable && !loading && (units!==0 || variable.min>0))(variable.gain?extra:paid).push({kind:'bar',name:variable.label,targetId:variable.bar,overflow:variable.gain?'clamp':undefined,
+    amount:Number.isSafeInteger(units)&&units>=variable.min?units:NaN});
+  const picked:CharacterAction={...base,...patch,effects:statusEffects??base.effects,
+    dose:doseId?{id:doseId,quantity:loading?units:-1}:undefined,name:label?base.name+' · '+label:base.name,options:undefined,spend:undefined,
+    automation:{...plan,conditions:[...plan.conditions,...conditions],costs:paid,gains:[...plan.gains,...gains,...extra].map(scale)}};
+  if(loading)picked.resultText=units+' doz '+label+' dolduruldu.';
+  if(variable)picked.macros=picked.macros?.map(m=>({...m,formula:m.formula.split('$units').join(String(units))}));
+  return picked;
+}
+
+export function previewAction(entry: Entry, action: CharacterAction, choices: Target[], inCombat = true, count = 1):{reason:string;changes:Map<string,number>} {
   const changes = new Map<string, number>();
   const blocked = (reason: string) => ({ reason, changes: new Map<string, number>() });
+  if(isAutomation(action.automation)&&(action.options?.length||action.spend||action.automation?.costs?.some?.(r=>r?.scale)||action.automation?.gains?.some?.(r=>r?.scale))){
+    if(action.options?.length){
+      const modes=action.options.map((_,i)=>previewAction(entry,prepareAction(action,choices,i),choices,inCombat,count));
+      return modes.find(m=>!m.reason)??modes[0];
+    }
+    action=prepareAction(action,choices);
+  }
+  if(action.battleEvent?.length&&!validTemplate(action.battleEvent,action.macros?.length??0))return blocked('Geçersiz hedef veya zar bağlantısı');
+  if(action.rechargeActionId){
+    const slot=entry.actions?.find(a=>a.id===action.rechargeActionId);
+    if(!slot||slot.id===action.id||!Number.isSafeInteger(Number(slot.maxUsage))||Number(slot.maxUsage)<1)
+      return blocked('Yenilenecek hak bulunamadı.');
+    if(!(Number(slot.usageRemaining)<Number(slot.maxUsage)))return blocked(slot.name+' zaten dolu.');
+  }
+  if(action.magazine){
+    const pool='magazine' in entry?entry.magazine:undefined;
+    const dose=action.dose;
+    if(!pool||!dose||!Number.isSafeInteger(dose.quantity))return blocked('Geçerli doz seç.');
+    if(action.magazine==='fire'&&(pool.loaded[dose.id]??0)<1)return blocked('Önce bu iksiri doldur.');
+    if(action.magazine==='load'&&(dose.quantity<1||Object.values(pool.loaded).reduce((n,x)=>n+x,0)+dose.quantity>pool.capacity))
+      return blocked('Boş yuva sayısını kontrol et.');
+  }
+  if(action.combatOnly&&!inCombat)return blocked('Yalnızca savaşta kullanılır.');
+  if(action.requiresEquipped&&(!('equipped' in entry)||!entry.equipped))return blocked('Önce ekipmanı kuşan.');
   const saved = action.automation;
   if (!saved) return blocked('Manual action');
   const problem = validatePlan(saved, choices, !!(action.maxUsage || action.usageRemaining),
-    !!action.battleEvent?.length || !!action.rollResolution || !!action.macros?.some(m => m.bardDamage || action.instrumentAction === 'bonus-damage') || !!action.effects?.some(e => e.effectType === 'status' && e.statusEntry && e.active !== false));
+    !!action.manualOutcome || !!action.battleEvent?.length || !!action.rollResolution || !!action.macros?.some(m => m.bardDamage || action.instrumentAction === 'bonus-damage') || !!action.effects?.some(e => e.effectType === 'status' && e.statusEntry && e.active !== false));
   if (problem) return blocked(problem);
   if (!Number.isSafeInteger(count) || count < 1 || count > 1000000 || (count !== 1 && !saved.extraTargetAP))
     return blocked('Geçerli bir hedef sayısı gir.');
   const plan = castPlan(saved, choices, inCombat, count);
   if ('active' in entry && entry.active === false) return blocked('Status is inactive');
-  if ('quantity' in entry && !(entry.quantity > 0)) return blocked('Item out of stock');
+  if ('quantity' in entry && !(entry.quantity > 0) && !plan.gains.some(r=>r.kind==='item'&&r.targetId===entry.id)) return blocked('Item out of stock');
   if (action.instrumentAction && !('equipped' in entry && entry.equipped)) return blocked('Önce ekipmanı kuşan.');
   if (action.instrumentAction === 'countermelody' && !inCombat) return blocked('Yalnızca savaşta kullanılır.');
   if (action.instrumentAction === 'resonance' && action.resonanceReady) return blocked('Sonraki uygun Bard büyüsü için hazır.');
@@ -362,16 +415,21 @@ export function previewAction(entry: Entry, action: CharacterAction, choices: Ta
       const next = (changes.get(id) ?? target.base) + sign * rule.amount;
       if (sign < 0 && (next < 0 || target.value + next - target.base < 0))
         return blocked('Needs ' + (target.base - next) + ' ' + target.name + ' · available ' + Math.min(target.base, target.value));
-      if (sign > 0 && target.max !== undefined && next > target.max) return blocked(target.name + ' would exceed ' + target.max);
+      if (sign > 0 && target.max !== undefined && next > target.max && rule.overflow!=='allow') {
+        if(rule.overflow==='clamp'){changes.set(id,Math.max(target.base,target.max));continue;}
+        return blocked(target.name + ' would exceed ' + target.max);
+      }
       changes.set(id, next);
     }
   }
   return { reason: '', changes };
 }
 
-export function executeAction(sheet: Sheet, source: Source, entryId: string, actionId: string, count = 1) {
+export function executeAction(sheet: Sheet, source: Source, entryId: string, actionId: string, count = 1, index=0, units?:number) {
   const entry = sheet[source].find(e => e.id === entryId);
-  const action = entry?.actions?.find(a => a.id === actionId);
+  const base = entry?.actions?.find(a => a.id === actionId);
+  if(!base || (base.options?.length && !base.options[index]))throw Error('Seçenek bulunamadı.');
+  const action = prepareAction(base,targets(sheet),index,units);
   if (!entry || !action?.automation) throw Error('Action is unavailable.');
   const choices = targets(sheet);
   const { reason, changes } = previewAction(entry, action, choices, sheet.inCombat, count);
@@ -386,7 +444,13 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
     if ('quantity' in next) next.quantity = changes.get('item:' + item.id) ?? next.quantity;
     if (source === collection && item.id === entryId) {
       if ('totalUsage' in next) next.usageRemaining = spendUse(next.usageRemaining);
-      next.actions = item.actions?.map(a => a.id === actionId ? { ...a, usageRemaining: spendUse(a.usageRemaining) } : a);
+      if(action.magazine&&action.dose&&'magazine' in next&&next.magazine){
+        const {id,quantity}=action.dose;
+        const pool=next.magazine;
+        next.magazine={...pool,loaded:{...pool.loaded,[id]:(pool.loaded[id]??0)+quantity}};
+      }
+      next.actions = item.actions?.map(a => a.id === actionId ? { ...a, usageRemaining: spendUse(a.usageRemaining) }
+        : action.rechargeActionId && a.id === action.rechargeActionId ? {...a,usageRemaining:a.maxUsage!} : a);
     }
     return next;
   }
@@ -399,7 +463,7 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
     })),
   }));
   return {
-    resonating,
+    resolvedAction:action, resonating,
     bars: sheet.bars.map(b => ({ ...b, currentValue: String(changes.get('bar:' + b.id) ?? b.currentValue) })),
     paidCosts: castPlan(action.automation, choices, sheet.inCombat ?? true, count).costs,
     attributeChanges: changes,

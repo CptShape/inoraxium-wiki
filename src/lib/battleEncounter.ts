@@ -60,13 +60,25 @@ export function initiativeEffects(character:CharacterData) {
   };
 }
 
+export const statusIcon=(name:string)=>{
+  const key=name.toLowerCase().normalize('NFKD').replace(/\p{M}/gu,'');
+  return ([
+    [/fire|burn|yan[ıi]yor|alev/,'🔥'],[/frozen|\bice\b|donmu|buz/,'❄️'],[/poison|zehir|pox/,'☠️'],
+    [/bleed|kanama/,'🩸'],[/silence|sessiz/,'🔇'],[/stun|sersem/,'💫'],[/shield|guard|kalkan|armor|koruma/,'🛡️'],
+    [/heal|regen|iyile/,'💚'],[/invis|gorunmez/,'👻'],[/charm|lust|buyulen/,'💘'],[/sleep|uyku/,'💤'],
+    [/haste|hız|speed/,'⚡'],[/slow|yavas/,'🐌'],[/fear|terror|korku/,'😱'],[/curse|lanet/,'🧿']
+  ] as const).find(([pattern])=>pattern.test(key))?.[1];
+};
+
 export interface CombatSnapshot {
+  icons?:string[];
   ap: Record<ApType, BattleMeter>;
   vitals: BattleVitals;
   wis: number;
   initiativeBonus: number;
 }
 export interface BattleCombatant extends Omit<CombatSnapshot, 'ap' | 'vitals'> {
+  relations?:Record<string,'ally'|'enemy'>;
   addedBy?: string;
   addedOwner?: string;
   id: string;
@@ -111,6 +123,8 @@ export function combatSnapshot(character: CharacterData): CombatSnapshot {
   };
   const getAp = (type: ApType) => meter([AP_BAR_IDS[type]], [AP_LABELS[type].toLowerCase()], context[apIds[type]] ?? 0);
   return {
+    icons:[...new Set((character.statuses||[]).filter(s=>s.active!==false && !s.hidden)
+      .map(s=>statusIcon(s.name||'')).filter(Boolean) as string[])],
     ap: { combat:getAp('combat'), movement:getAp('movement'), reaction:getAp('reaction') },
     vitals: {
       hp: meter(['bar_hp', 'hp'], ['hp', 'health', 'hit points'], context.hp ?? context.max_hp ?? 0),

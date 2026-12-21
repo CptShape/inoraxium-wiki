@@ -3,7 +3,7 @@ import {STATS} from '../lib/battleEncounter';
 import type {EventTemplate,TemplateOp,Stat} from '../lib/battleEventSchema';
 import type {CharacterAction} from '../types/character';
 
-const kinds={damage:'Hasar',heal:'İyileştir',healPercent:'Maks. HP %',armor:'Zırh ekle',setArmor:'Zırh ayarla',restoreArmor:'Zırh yenile',status:'Statü'};
+const kinds={damage:'Hasar',heal:'İyileştir',healPercent:'Maks. HP %',armorPercent:'Maks. zırh %',currentHpDamage:'Mevcut HP % hasar',armor:'Zırh ekle',setArmor:'Zırh ayarla',restoreArmor:'Zırh yenile',status:'Statü'};
 const blank=():TemplateOp=>({kind:'damage',amount:0});
 export function EventEditor({action,groups,change,manual=false}:{manual?:boolean;action:CharacterAction;groups:EventTemplate[];change:(g:EventTemplate[])=>void}) {
   const rolls=action.rollResolution?['Zar']:action.macros?.map(m=>m.name)||[];

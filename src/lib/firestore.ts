@@ -1,4 +1,5 @@
-import { applySheetEdit, type SheetEdit } from './sheetEdit';
+import { saveVersion,saveLocalVersion } from './sheetVersions';
+import { sameField, applySheetEdit, type SheetEdit } from './sheetEdit';
 import {
   CampaignData,
   CampaignMember,
@@ -1774,6 +1775,7 @@ export async function commitSheetEdit(character: CharacterData, uid: string | nu
   const offline = !uid || uid==='guest' || !character.userId || character.userId==='guest';
   let result: CharacterData;
   if (offline) {
+    saveLocalVersion(local[index] ?? character,Object.keys(edit.after));
     result = applySheetEdit(local[index] ?? character,edit);
   } else {
     const fs = await getFirestore();
@@ -1784,6 +1786,7 @@ export async function commitSheetEdit(character: CharacterData, uid: string | nu
       if (!snapshot.exists()) throw Error('Karakter bulunamadı.');
       const current = snapshot.data() as CharacterData;
       const merged = applySheetEdit(current,edit);
+      if(!sameField(merged,current)) saveVersion(tx,fs.doc(fs.collection(ref,'versions')),current,Object.keys(edit.after));
       const patch = Object.fromEntries((Object.keys(edit.after) as (keyof CharacterData)[])
         .map(key=>[key,merged[key] === undefined ? fs.deleteField() : stripUndefinedDeep(merged[key])]));
       tx.update(ref,patch);

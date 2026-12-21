@@ -327,3 +327,28 @@
 .event-builder label input[type=number] { width:100%; }
 .event-builder .studio-line button { flex:none; }
 .event-builder p { margin:8px 0; font-size:13px; }
+
+.sheet-workspace .play-utilities { margin:0 0 10px!important; }
+.sheet-workspace .play-utilities+.play-desk { margin-top:0!important; }
+.utility-row { gap:6px; }
+.utility-row button { display:inline-flex; align-items:center; gap:6px; padding:6px 10px; font-size:13px; }
+.utility-row button[aria-pressed=true], .play-favorite[aria-pressed=true] { color:#ffda9e; background:#493721; border-color:#b69052; }
+@container (max-width:640px) {
+  .sheet-workspace .utility-row { flex-wrap:nowrap; overflow:auto; }
+  .sheet-workspace .utility-row button { font-size:12px; flex-shrink:0; padding:4px 6px; }
+  .sheet-workspace .play-utilities { margin-bottom:4px!important; }
+  .play-title { flex-wrap:nowrap; gap:4px; }
+  .play-title .play-favorite { padding:4px; }
+}
+
+.cast-choice { display:flex; width:100%; flex-wrap:wrap; align-items:center; gap:8px; }
+.cast-choice select { max-width:100%; }
+.cast-choice input { width:86px; }
+.cast-choice small { width:100%; color:#caba9e; white-space:pre-line; }
+@container (max-width:470px) {
+  .play-desk .play-title { flex-wrap:nowrap; gap:4px; }
+  .play-desk .play-title h4 { font-size:16px; }
+  .play-desk .play-title button.combo-add { padding:5px; font-size:0; gap:0; }
+  .play-desk .play-mode p { margin:2px 0; }
+  .play-desk .action-controls { margin-top:4px; }
+}

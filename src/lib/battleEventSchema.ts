@@ -2,12 +2,12 @@ import {STATS} from './battleEncounter';
 export type Stat = typeof STATS[number];
 export type TargetStatus = {armorSuppressedUntilTurn?:boolean; name:string; description?:string; rounds?:number; modifiers?:Record<string,number>; rollModifier?:number};
 export type Operation = {
-  kind:'damage'|'heal'|'healPercent'|'armor'|'setArmor'|'restoreArmor'|'status';
+  kind:'damage'|'heal'|'healPercent'|'armorPercent'|'currentHpDamage'|'armor'|'setArmor'|'restoreArmor'|'status';
   amount?:number; type?:string; soundBonus?:number; status?:TargetStatus;
   attack?:number; natural?:number; onHit?:boolean;
   save?:{stat:Stat;dc:number;half?:boolean};
 };
-export type EventGroup = {label:string;limit?:number;effects:Operation[];combo?:Operation[]};
+export type EventGroup = {label:string;alternative?:string;limit?:number;effects:Operation[];combo?:Operation[]};
 export type EventTemplate = Omit<EventGroup,'effects'|'combo'> & {effects:TemplateOp[];combo?:TemplateOp[]};
 export type TemplateOp = Operation & {amountRoll?:number;attackRoll?:number;dcRoll?:number};
 export type BattleMessage = {title:string;text:string;groups?:EventGroup[]};
@@ -17,7 +17,7 @@ export type CastRoll = {name:string;value:number;natural?:number;type?:string;he
 const number = (v:unknown)=>typeof v==='number' && Number.isSafeInteger(v) && Math.abs(v)<=1e9;
 const short = (v:unknown,n=120)=>typeof v==='string' && v.length>0 && v.length<=n;
 function validOp(op:Operation) {
-  if (!op || !['damage','heal','healPercent','armor','setArmor','restoreArmor','status'].includes(op.kind)) return false;
+  if (!op || !['damage','heal','healPercent','armorPercent','currentHpDamage','armor','setArmor','restoreArmor','status'].includes(op.kind)) return false;
   if (op.natural!==undefined&&!number(op.natural) || op.attack!==undefined && !number(op.attack) || op.type!==undefined && !short(op.type,50)) return false;
   if (op.save && (!STATS.includes(op.save.stat)||!number(op.save.dc))) return false;
   if (op.soundBonus!==undefined && (op.kind!=='damage'||!number(op.soundBonus)||op.soundBonus<0||op.soundBonus>(op.amount??0))) return false;
@@ -31,7 +31,7 @@ function validOp(op:Operation) {
 // Only declarative, bounded effects can cross the player → DM boundary.
 export function validGroups(list:unknown):list is EventGroup[] {
   const ops=(v:unknown)=>Array.isArray(v)&&v.length>0&&v.length<=40&&v.every(validOp);
-  return Array.isArray(list)&&list.length>0&&list.length<=12&&list.every(g=>g&&short(g.label)&&
+  return Array.isArray(list)&&list.length>0&&list.length<=12&&list.every(g=>g&&short(g.label)&&(!g.alternative||short(g.alternative))&&
     (g.limit===undefined||number(g.limit)&&g.limit>=1)&&ops(g.effects)&&(!g.combo||ops(g.combo)));
 }
 export function validSelection(groups:EventGroup[],choices:Selection[]) {
