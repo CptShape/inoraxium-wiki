@@ -59,7 +59,7 @@ Kuşanma bonusu +2 CHA MOD pasif kalır. Aynı eşyanın aşağıdaki `instrumen
 |---|---|
 | `resonance` | 1 Combat AP ile `resonanceReady` açılır. Sonraki uygun Bard büyüsü bedel ve kullanım hakkını bir kez öder, iki bağımsız zar grubu üretir. Sabit etkiler ×2 gösterilir. Seviye 5, `isSpellCast: false` ve `rollResolution` hariçtir. Tritone için iki ayrı nota seti gerekir. Birikmeyen bağlı efektleri iki kez oluşturma. |
 | `countermelody` | Savaşta 0 Reaction AP, 1/1 kullanım, `1d20 + max(@int_mod, @wis_mod, @cha_mod)`. `replenishOnNatural20: true` savaşta doğal 20 ile yeniler. Bonustan sonra toplamın 20 olması yeterli değildir. |
-| `bonus-damage` | Kuşanılmış ve stokta bulunan enstrüman, Bard hasarına otomatik %50 ek ses hasarı verir. 455 taban hasar 227 ses ile 682 olur. Küsuratı aşağı yuvarla. Harici hasar için hesaplayıcıyı kullan. Otomatik hesaplanan sonuca tekrar ekleme. |
+| `bonus-damage` | Kuşanılmış ve stokta bulunan enstrüman, Bard hasarına otomatik %50 ek ses hasarı verir. 455 taban hasar 227 ses ile 682 olur. Küsuratı aşağı yuvarla. Fa kombo 1885 Psychic ve 942 Ses içerir. İki direnci ayrı uygula, tam sayı sonuçlarını topla, sonra zırh ve HP düş. Performative Fighter isabetinde Silence DC 10 kontrolü DM’de kalır. Harici hasar için hesaplayıcıyı kullan. Otomatik hesaplanan sonuca tekrar ekleme. |
 
 Bard büyüsünde hasar makrosunu `bardDamage: true` ile işaretle. Sistem ayrıca Bard okulunda Damage veya Hasar ile başlayan makro adlarını tanır. Notalar bir statüde yaşadığı için işareti açıkça ekle. Saldırı zarı, iyileştirme ve DC makrolarına hasar işareti koyma.
 

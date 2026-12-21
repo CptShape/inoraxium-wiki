@@ -17,9 +17,18 @@ const hp=(ops:Operation[],armor=1)=>combatSnapshot(applyEffects(actor(armor),ops
 describe('chat resolution',()=>{
   it('prints and uses the same floored damage on both branches',()=>{
     expect(note.title).toBe('Tritone · Fa');
-    expect(note.text).toBe('Attack 19 · Hasar 682 Ses / Kombo ise 2827 Ses');
+    expect(note.text).toBe('Attack 19 · Hasar 682 Ses / Kombo ise 2827 Psychic / Ses');
     expect(note.groups![0].combo![0]).toMatchObject({amount:2827,attack:19});
     expect(hp(note.groups![0].combo!,2)).toBe(-312);
+    const mixed=actor(2);
+    mixed.otherAttributes![0].value='15';
+    mixed.resistances=[{id:'psychic',name:'Psychic',value:'50'},{id:'sound',name:'Ses',value:'25'}];
+    const result=applyEffects(mixed,note.groups![0].combo!);
+    expect(combatSnapshot(result.sheet).vitals.hp.current).toBe(1101-942-706);
+    mixed.resistances[0].value='immune';
+    expect(combatSnapshot(applyEffects(mixed,note.groups![0].combo!).sheet).vitals.hp.current).toBe(1101-706);
+    mixed.resistances[1].value='immunity';
+    expect(combatSnapshot(applyEffects(mixed,note.groups![0].combo!).sheet).vitals.hp.current).toBe(1001);
     expect(validSelection(note.groups!,[{targets:['a','b'],combo:false}])).toBe(false);
   });
   it('strict AC, dodge, block, critical and fumble',()=>{

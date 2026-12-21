@@ -7575,7 +7575,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
                   summary = 'Ek ses hasarı +' + value;
                   instructions = 'Toplam hasar ' + (result.total * 3);
                 } else if (instrument.bonus && isBardDamage(entry,macro)) {
-                  outcomes.push(sequence + (condition ? 'Kombo' : 'Hasar') + ' ' + bardDamageText(result.total));
+                  outcomes.push(sequence + (condition ? 'Kombo' : 'Hasar') + ' ' + bardDamageText(result.total,macro.name));
                 } else outcomes.push(sequence + macro.name + condition + ' ' + value);
                 details.push(sequence + macro.name + condition + ': ' + value + ' (' + result.formula + ')');
                 result.macroName = actionTitle(entry, used) + ' · ' + sequence + macro.name;

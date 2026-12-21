@@ -65,7 +65,7 @@ export function ResolvePanel({rows,entry,dm,submit,cancel}:{
       {entry.applied?<p>{entry.applied} · Hedeflere uygulanan etkiler geri alınacak. Cast maliyeti değişmeyecek.</p>:
       group?<>
         <h3>{groups.length>1?(step+1)+' / '+groups.length+' · ':''}{group.label} seç {group.limit?'('+choice.targets.length+'/'+group.limit+')':'('+choice.targets.length+')'}</h3>
-        <p>{group.effects.map(describeOp).join(' · ')}</p>
+        <p>{group.effects.map(op=>describeOp(op,true)).join(' · ')}</p>
         {rows.length>5&&<input placeholder="Karakter ara" value={search} onChange={e=>find(e.target.value)}/>}
         <div className="bt-targets">{rows.filter(r=>fold(r.name).includes(fold(search))).map(r=>{
           const selected=choice.targets.includes(r.id);
@@ -82,8 +82,8 @@ export function ResolvePanel({rows,entry,dm,submit,cancel}:{
             <button onClick={()=>go(i)}>{g.label} · {names(c)||'Atlandı'}</button>
             {!!c.targets.length&&(g.combo?<fieldset className="bt-options"><legend>Hangi hasar uygulansın?</legend>
               {[g.effects,g.combo].map((ops,k)=><button key={k} aria-pressed={c.combo===!!k} onClick={()=>update(i,{...c,combo:!!k})}>
-                {k?'Kombo':'Normal'} · {ops.map(describeOp).join(' · ')}</button>)}</fieldset>
-              :<p>{g.effects.map(describeOp).join(' · ')}</p>)}
+                {k?'Kombo':'Normal'} · {ops.map(op=>describeOp(op,true)).join(' · ')}</button>)}</fieldset>
+              :<p>{g.effects.map(op=>describeOp(op,true)).join(' · ')}</p>)}
           </section>;
         })}
         <p>{dm?'Hedeflerin güncel değerleri kullanılacak.':'DM onaylayana kadar değerler değişmez.'}</p>

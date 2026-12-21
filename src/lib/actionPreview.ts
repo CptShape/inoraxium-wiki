@@ -1,6 +1,6 @@
 import jsep from 'jsep';
 import type { CharacterAction } from '../types/character';
-import { bardDamageText, isBardDamage, type Entry } from './actionBlueprint';
+import { bardDamageType, bardDamageText, isBardDamage, type Entry } from './actionBlueprint';
 
 type Range = [number, number];
 const fixed = (value: number): Range => [value, value];
@@ -99,7 +99,7 @@ export function actionPreview(entry: Entry, action: CharacterAction, values: Rec
     }
     if (bonus && isBardDamage(entry,macro)) {
       const label = /^Damage\+/i.test(macro.name) ? 'Kombo ' : 'Hasar ';
-      effects.push(label + (range[0] === range[1] ? bardDamageText(range[0]) : display([Math.floor(range[0]*1.5),Math.floor(range[1]*1.5)])+' Ses'));
+      effects.push(label + (range[0] === range[1] ? bardDamageText(range[0],macro.name) : display([Math.floor(range[0]*1.5),Math.floor(range[1]*1.5)])+' '+bardDamageType(macro.name)));
     } else if (macro.resultFormat === 'percent' && action.category === 'Heal') {
       effects.push('Hedef başına +%' + display(range) + ' HP');
     } else {

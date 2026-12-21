@@ -285,8 +285,12 @@ export function isBardDamage(entry: Entry, macro: CharacterDiceMacro) {
   return !!macro.bardDamage;
 }
 
-export function bardDamageText(base: number) {
-  return Math.floor(base*1.5)+' Ses';
+export function bardDamageType(name:string) {
+  const type=name.match(/\(([^)]+)\)/)?.[1];
+  return type&&!/^(Sound|Ses)$/i.test(type)?type+' / Ses':'Ses';
+}
+export function bardDamageText(base: number, name='') {
+  return Math.floor(base*1.5)+' '+bardDamageType(name);
 }
 
 export function instrumentEffects(inventory: CharacterInventoryItem[]) {

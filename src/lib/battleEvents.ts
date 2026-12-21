@@ -9,18 +9,23 @@ import {afterResistance} from './resistance';
 export * from './battleEventSchema';
 import {validGroups,validTemplate,type Operation,type TemplateOp,type EventGroup,type BattleMessage,type CastRoll} from './battleEventSchema';
 const damageLabel=(type?:string)=>type==='Sound'?'Ses':type==='Slash'?'Kesme':type;
-export function describeOp(op:Operation) {
+function damageParts(roll:CastRoll,override?:string) {
+  const type=override || roll.type || roll.name.match(/\(([^)]+)\)/)?.[1] || (roll.bonus?'Sound':undefined);
+  const extra=roll.bonus?Math.floor(roll.value/2):0;
+  return {type,amount:roll.value+extra,...(extra>0&&type&&!/^(sound|ses)$/i.test(type)?{soundBonus:extra}:{})};
+}
+export function describeOp(op:Operation,breakdown=false) {
   const amount=op.amount??0;
   const label=op.kind==='status'?op.status!.name+(op.status?.armorSuppressedUntilTurn?' · Zırh 0 (tur başına kadar)':'')+(op.status?.rounds?' · '+op.status.rounds+' tur':'')+
     Object.entries(op.status?.modifiers||{}).map(([k,v])=>' · '+k+' '+(v>=0?'+':'')+v).join('')
-    :op.kind==='damage'?('Hasar '+amount+' '+(damageLabel(op.type)||'')).trim()
+    :op.kind==='damage'?('Hasar '+amount+' '+(op.soundBonus&&breakdown?'('+(amount-op.soundBonus)+' '+op.type+', '+op.soundBonus+' Ses)':(damageLabel(op.type)||'')+(op.soundBonus?' / Ses':''))).trim()
     :op.kind==='healPercent'?'%'+amount+' HP':op.kind==='heal'?'+'+amount+' HP':
     op.kind==='restoreArmor'?'Zırh yenile':op.kind==='armor'?'Armor '+(amount>0?'+':'')+amount:'Armor → '+amount;
   return (op.save?op.save.stat.toUpperCase()+' DC '+op.save.dc+' · ':'')+label;
 }
 export function eventText(group:EventGroup) {
   const body=(ops:Operation[])=>ops.map(op=>(op.attack!==undefined?'Attack '+op.attack+' · ':'')+describeOp(op)).join(' · ');
-  return body(group.effects)+(group.combo?' / Kombo ise '+group.combo.map(describeOp).join(' · ').replace(/^Hasar /,''):'');
+  return body(group.effects)+(group.combo?' / Kombo ise '+group.combo.map(op=>describeOp(op)).join(' · ').replace(/^Hasar /,''):'');
 }
 
 export function castMessage(entry:Entry, action:CharacterAction, rolls:CastRoll[], count:number, summary:string, repeat=false,resonant=false):BattleMessage {
@@ -31,7 +36,11 @@ export function castMessage(entry:Entry, action:CharacterAction, rolls:CastRoll[
   const heals=rolls.filter(r=>r.healPercent&&action.category==='Heal' || /^(heal|iyileş)/i.test(r.name));
   const make=(op:TemplateOp):Operation=>{
     const {amountRoll,attackRoll,dcRoll,...value}=op;
-    if (amountRoll!==undefined) {const roll=rolls[amountRoll];value.amount=Math.floor(roll?.value*(roll?.bonus?1.5:1));}
+    if (amountRoll!==undefined) {
+      const roll=rolls[amountRoll];
+      if(value.kind==='damage') Object.assign(value,damageParts(roll,value.type));
+      else value.amount=roll.value;
+    }
     if (attackRoll!==undefined) {value.attack=rolls[attackRoll]?.value;value.natural=rolls[attackRoll]?.natural;}
     if (dcRoll!==undefined && value.save) value.save={...value.save,dc:rolls[dcRoll]?.value};
     return value;
@@ -50,8 +59,7 @@ export function castMessage(entry:Entry, action:CharacterAction, rolls:CastRoll[
     const normal=damage.filter(r=>!variants.includes(r));
     const ops=(list:CastRoll[])=>Array.from({length:Math.max(list.length,attack.length)},(_,i)=>{
       const r=list[i%list.length], hit=attack[i%attack.length];
-      const type=r.bonus&&key.includes('tritone')?'Sound':r.type || r.name.match(/\(([^)]+)\)/)?.[1] || (r.bonus?'Sound':undefined);
-      return {kind:'damage' as const,type,amount:Math.floor(r.value*(r.bonus?1.5:1)),attack:hit?.value,natural:hit?.natural};
+      return {kind:'damage' as const,...damageParts(r),attack:hit?.value,natural:hit?.natural};
     });
     const g=group(ops(normal.length?normal:variants));
     if (variants.length && normal.length) g.combo=ops(variants);
@@ -118,6 +126,8 @@ export interface Receipt {
 function damageResistance(sheet:CharacterData,type?:string) {
   if (!type) return 0;
   const aliases=[type,damageLabel(type)||''].map(fold);
+  if(aliases.includes('psychic')) aliases.push('psisik','psisik hasar','psychic damage');
+  if(aliases.includes('ses')) aliases.push('ses hasari','sound damage','sound');
   const attr=sheet.resistances?.find(a=>aliases.includes(fold(a.name))||aliases.includes(fold(a.id.replace(/^resistance_/,''))));
   return attr ? buildCharacterFormulaContext(sheet)[attr.id]??0 : 0;
 }
@@ -153,7 +163,10 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
     if (!factor) continue;
     const amount=Math.floor((op.amount??0)*factor);
     if (op.kind==='damage') {
-      const value=Math.floor(afterResistance(Math.max(0,amount),damageResistance(sheet,op.type)));
+      const sound=op.soundBonus||0;
+      const base=Math.max(0,Math.floor(((op.amount??0)-sound)*factor));
+      const value=afterResistance(base,damageResistance(sheet,op.type))+
+        (sound?afterResistance(Math.floor(sound*factor),damageResistance(sheet,'Sound')):0);
       const block=Math.min(Math.max(0,armor.current),value);
       set('armor',armor.current-block);
       set('hp',hp.current-(value-block));

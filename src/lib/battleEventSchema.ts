@@ -3,7 +3,7 @@ export type Stat = typeof STATS[number];
 export type TargetStatus = {armorSuppressedUntilTurn?:boolean; name:string; description?:string; rounds?:number; modifiers?:Record<string,number>; rollModifier?:number};
 export type Operation = {
   kind:'damage'|'heal'|'healPercent'|'armor'|'setArmor'|'restoreArmor'|'status';
-  amount?:number; type?:string; status?:TargetStatus;
+  amount?:number; type?:string; soundBonus?:number; status?:TargetStatus;
   attack?:number; natural?:number; onHit?:boolean;
   save?:{stat:Stat;dc:number;half?:boolean};
 };
@@ -20,6 +20,7 @@ function validOp(op:Operation) {
   if (!op || !['damage','heal','healPercent','armor','setArmor','restoreArmor','status'].includes(op.kind)) return false;
   if (op.natural!==undefined&&!number(op.natural) || op.attack!==undefined && !number(op.attack) || op.type!==undefined && !short(op.type,50)) return false;
   if (op.save && (!STATS.includes(op.save.stat)||!number(op.save.dc))) return false;
+  if (op.soundBonus!==undefined && (op.kind!=='damage'||!number(op.soundBonus)||op.soundBonus<0||op.soundBonus>(op.amount??0))) return false;
   if (op.kind==='restoreArmor') return true;
   if (op.kind!=='status') return number(op.amount);
   const s=op.status;
