@@ -42,8 +42,8 @@ Aşağıdaki tablo mevcut otomasyonun kapsadığı davranışı ve test edilecek
 
 ### Gideon ekipmanları
 
-- AA Triventus Concordia Rifle küçük/büyük hazne ve mühimmat alt seçeneklerini kullanır. Büyük hazne atışı 3 duman harcar. Seçilen geçerli mühimmatın stoğunu yalnız bir kez düşür. Küçük hazne, büyük hazne, koni etkisi ve yetersiz kaynakları ayrı dene.
-- Demir mermi standart hasar. Gümüş mermi Kanıbozuk için iki kat hasar seçeneğini Discord ve Battle Chat'te açıkça gösterir. DM hedefe uygulanacak normal veya ×2 dalını seçer. Anti Şekil Değiştiren ve Lust mermilerinin özel etkisini kullanıcı henüz belirlemedi. Mühimmat adını raporla.
+- AA Triventus Concordia Rifle küçük/büyük hazne ve mühimmat alt seçeneklerini kullanır. Küçük hazne 30 m, 2 Combat AP, seçilen Demir/Gümüş/Anti Şekil Değiştiren/Lust mermisinden bir adet ve maksimum 5 olacak şekilde +1 duman. Büyük hazne 8 m, 2 Combat AP, 1 Büyük Mermi, 3 duman; ana hedef ve arkasındaki 9 m koni ayrı hedef grupları. Kuşanma şartı ve kaynak yeterliliği Cast öncesinde kontrol edilir. Attack 1d20 + DEX MOD + 1; küçük ana hasar 100 × (DEX MOD + 1) × 1,25, büyük ana hasar 180 × (DEX MOD + 1) × 1,25, koni 180 × (DEX MOD − 2) × 1,25. Nişangâh +1 ve barrel forging ×1,25 yerel değişkenlerden gelir. Seçilen geçerli mühimmatın stoğu yalnız bir kez düşer.
+- Demir mermi standart hasar. Gümüş mermi Kanıbozuk için iki kat hasar seçeneğini kendi envanter açıklamasında, Discord ve Battle Chat'te açıkça gösterir. DM hedefe uygulanacak normal veya ×2 dalını seçer. Anti Şekil Değiştiren ve Lust mermilerinin özel etkisini kullanıcı henüz belirlemedi. Mühimmat adını raporla.
 - Silah, kolye, zırh, mühimmat, sarf eşyası ve pasifler için gerçek inventory kaydını incele. Açıklamadaki kural ile efektin kaynak kimliğini karşılaştır. Eski statünün mükerrer bonus üretmediğini doğrula.
 - HP ve diğer mevcut değerler oyun sırasında değişebilir. Test edebilmek için canlı karakterin kaynaklarını yapay olarak doldurma. Oyuncunun bilinçli istediği değer düzeltmesini ayrı tut.
 
