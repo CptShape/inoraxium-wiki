@@ -68,7 +68,7 @@ HP changes never set a battle status. Selecting Downed opens a setup dialog. Con
 
 ## Linked effects
 
-Resolve battle effects on DM approval. Source links contain the encounter, row and creation time. A player can propose targets. No interrupt dialog is needed for an active shield. Commit all touched sheets and derived results together, with reads before writes. Reverse an applied Divert before undoing the original hit.
+Resolve battle effects on DM approval. Source links contain the encounter, row and creation time. A player can propose targets. Spell Shield is a per-target choice inside the existing picker. The player may suggest keeping or spending a visible shield. The DM confirms against the current status ID. Spending cancels every operation for that target only. Keeping applies the spell without consuming the shield. An out-of-date decision must never consume a newer shield. Commit all touched sheets and derived results together, with reads before writes. Reverse an applied Divert before undoing the original hit.
 
 Protection splits damage after the attack check and before typed resistance. Odd points remain with the protected target. Redirected damage cannot create another Divert. For a protected character, a negative manual HP or armor adjustment offers the same split as untyped damage. Absolute corrections and healing never split. Turn damage also produces a Divert message.
 

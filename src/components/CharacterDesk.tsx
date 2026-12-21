@@ -375,7 +375,7 @@ export function PlayDesk({ testing,pins,pin,combos, changeCombos, resistanceList
       {!sheet.bars.length && <button onClick={() => openTab('attributes')}>Set up bars</button>}
       <div className="desk-attributes">{sheet.attributes.filter(a => a.favorite).map((a,i) => <div key={i}>{a.name}<b>{sheet.values[a.id]}</b></div>)}</div>
       <header><h3><FlaskConical/> Active statuses</h3><button aria-label="Open statuses" onClick={() => openTab('statuses')}><ChevronRight size={16}/></button></header>
-      {sheet.statuses.filter(s => s.active !== false && visible(s,'statuses')).map(s => <div className="desk-condition" key={s.id}><b>{s.name}</b><span>{s.rollModifier ? (s.rollModifier > 0 ? '+' : '') + s.rollModifier + ' to dice rolls' : s.duration} {s.rollModifier ? '' : s.durationType}{Number(s.duration) > 1 && ['minute','round','battle'].includes(s.durationType || '') ? 's' : ''}</span></div>)}
+      {sheet.statuses.filter(s => s.active !== false && visible(s,'statuses')).map(s => <div className="desk-condition" key={s.id}><b>{s.name}</b><span>{s.durationType==='long-rest'&&s.duration==='1'?'Long Rest’e kadar':s.rollModifier ? (s.rollModifier > 0 ? '+' : '') + s.rollModifier + ' to dice rolls' : s.duration} {s.rollModifier||s.durationType==='long-rest'&&s.duration==='1' ? '' : s.durationType}{Number(s.duration) > 1 && ['minute','round','battle'].includes(s.durationType || '') ? 's' : ''}</span></div>)}
       {!sheet.statuses.some(s => s.active !== false && visible(s,'statuses')) && <p>No active statuses</p>}
       {resistanceList}
     </aside>

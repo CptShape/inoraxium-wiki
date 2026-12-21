@@ -7762,7 +7762,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
         .filter(status => isFolderVisible(statusFolders, status.folderId))
         .filter(status => activeStatusCategoryId
           ? isFolderInTree(statusFolders, activeStatusCategoryId, status.folderId)
-          : status.folderId === null
+          : status.folderId == null
         );
       const diceMacroRootCategories = diceMacroFolders.filter(folder => (folder.parentId ?? null) === null);
       const activeMacroCategory = activeMacroCategoryId !== 'main' && activeMacroCategoryId !== 'rolls'
@@ -9999,7 +9999,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
               id,name,value:finalContext[id] ?? 0,immunity:immunities.has(id)
             }))}/>} reportKey={castReport?.key} key={selectedCharacter.id + lastImport} latest={lastImport} sheet={sheet} choices={choices} renderAction={actionButtons}
               openImport={isCharacterOwner ? () => setStudio('import') : undefined}
-              openTab={source => setActiveSheetTab(source === 'generalItems' ? 'inventory' : source)}
+              openTab={source => {if(source==='statuses')setActiveStatusCategoryId(null);setActiveSheetTab(source === 'generalItems' ? 'inventory' : source)}}
               visible={(entry,source) => !entry.hidden && isFolderVisible(
                 source === 'spells' ? spellFolders : source === 'statuses' ? statusFolders : inventoryFolders,
                 'folderId' in entry ? entry.folderId : null)}

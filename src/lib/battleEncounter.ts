@@ -1,3 +1,4 @@
+import {tagged} from './combatRules';
 import { buildCharacterFormulaContext, evalCharacterFormula } from './characterContext';
 import { battlePrompts } from './battleStart';
 import type { CharacterData } from '../types/character';
@@ -124,7 +125,7 @@ export function combatSnapshot(character: CharacterData): CombatSnapshot {
   const getAp = (type: ApType) => meter([AP_BAR_IDS[type]], [AP_LABELS[type].toLowerCase()], context[apIds[type]] ?? 0);
   return {
     icons:[...new Set((character.statuses||[]).filter(s=>s.active!==false && !s.hidden)
-      .map(s=>statusIcon(s.name||'')).filter(Boolean) as string[])],
+      .map(s=>tagged(s,'Spell Shield')?'🛡️✨':statusIcon(s.name||'')).filter(Boolean) as string[])],
     ap: { combat:getAp('combat'), movement:getAp('movement'), reaction:getAp('reaction') },
     vitals: {
       hp: meter(['bar_hp', 'hp'], ['hp', 'health', 'hit points'], context.hp ?? context.max_hp ?? 0),

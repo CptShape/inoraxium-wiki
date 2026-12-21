@@ -224,7 +224,11 @@ export async function openEncounterStore(dbOverride?: Firestore) {
           const {data}=target;
           const i=choices.findIndex(c=>c.targets.includes(row)),choice=choices[i];
           const ops=structuredClone(choice.combo?groups[i].combo!:groups[i].effects);
-          const mechanic=ops[0].mechanic;
+          const decision=choice.shields?.find(s=>s.row===row);
+          const shield=ops.some(op=>op.spell)&&target.next.statuses?.find(s=>tagged(s,'Spell Shield'));
+          if((shield?shield.id:undefined)!==decision?.shieldId)throw Error(data.name+' · Spell Shield değişti. Hedefi ve kalkan kararını kontrol et.');
+          const blocked=decision?.decision==='spend';
+          const mechanic=blocked?undefined:ops[0].mechanic;
           const who=actor?.row;
           const actorStats=actor?buildCharacterFormulaContext(actor.next):{};
           const actorStatus=actor?.next.statuses||[];
@@ -237,7 +241,7 @@ export async function openEncounterStore(dbOverride?: Firestore) {
             const sound=instrumentEffects((caster.next.inventory||[]).filter(i=>!i.magical||!has(caster.next.statuses,'Anti Magic'))).bonus?Math.floor(base/2):0;
             Object.assign(ops[0],{amount:base+sound,soundBonus:sound,type:'Magic'});
           }
-          if(ops.some(op=>op.redirect)){
+          if(!blocked&&ops.some(op=>op.redirect)){
             if(!actor||actor.data.createdAt!==ops[0].protectorStamp)throw Error('Koruyucu artık savaşta değil.');
             if(row!==who){
               const ap=combatSnapshot(actor.next).ap.reaction.current;
@@ -246,7 +250,7 @@ export async function openEncounterStore(dbOverride?: Firestore) {
               details.push(actor.data.name+' −1 Reaction AP');
             }
           }
-          for(const op of ops){
+          for(const op of blocked?[]:ops){
             if(op.status?.capture){
               if(row!==record.row)throw Error('Büyüyü yakalayan karakteri seç.');
               if(op.status.capture==='store'){
@@ -283,7 +287,7 @@ export async function openEncounterStore(dbOverride?: Firestore) {
           const kinetic=actorStatus.find(s=>tagged(s,'Kinetic')&&s.battleId===id);
           const speaker=kinetic?.sourceRow?await load(kinetic.sourceRow,true):undefined;
           const effective=kinetic&&(!speaker||speaker.data.createdAt!==kinetic.sourceStamp||has(speaker.next.statuses,'Silence')||has(speaker.next.statuses,'Unconscious'))?actorStatus.filter(s=>!tagged(s,'Kinetic')):actorStatus;
-          const result=applyEffects(target.next,ops,die,{battle:id,row:who,stamp:actor?.data.createdAt,age:choice.age,willing:choice.willing,extreme:choice.extreme,
+          const result=applyEffects(target.next,ops,die,{shieldDecision:decision?.decision,battle:id,row:who,stamp:actor?.data.createdAt,age:choice.age,willing:choice.willing,extreme:choice.extreme,
             actorMod:actorStats.int_mod,actorLevel:actorStats.level,projectileName:entry.title,actorTags:actor?.next.tags,actorStatuses:effective,target:row,
             ally:target.next.statuses?.some(s=>tagged(s,'Project Analysis')&&s.sourceRow&&actor?.data.relations?.[s.sourceRow]==='ally')});
           target.next=result.sheet;
@@ -306,20 +310,22 @@ export async function openEncounterStore(dbOverride?: Firestore) {
             if(result.riskWon)extras.push({kind:'status',status:{name:'Atrophy',rounds:2,tags:['Debuff','Physical']}});
             if(extras.length){const credit=applyEffects(actor.next,extras,die);actor.next=credit.sheet;details.push(actor.data.name+' · '+credit.summary)}
             if(result.statuses.length&&(mechanic==='transform'||mechanic==='shield')){
+              const protectedName=data.status==='unknown'?'Gizli hedef':data.name;
               const link=mechanic==='shield'?'Shield Owner':'Concentration';
               const active=actor.next.statuses?.find(s=>tagged(s,link)&&s.battleId===id);
               if(link==='Shield Owner')for(const prev of active?.linkedRows||[]){
                 const former=await load(prev,true);
-                if(former)former.next={...former.next,statuses:former.next.statuses?.filter(s=>!(tagged(s,'Spell Shield')&&s.sourceRow===who&&!result.statuses.includes(s.id)))};
+                if(former)former.next={...former.next,statuses:former.next.statuses?.filter(s=>!(tagged(s,'Spell Shield')&&s.sourceRow===who&&s.battleId===id&&s.sourceStamp===actor.data.createdAt&&!result.statuses.includes(s.id)))};
               }
               const linkedRows=[...new Set([...(link==='Shield Owner'?[]:active?.linkedRows||[]),row])];
               actor.next={...actor.next,statuses:[...(actor.next.statuses||[]).filter(s=>!active||s.id!==active.id),
-                {id:crypto.randomUUID(),name:(link==='Shield Owner'?'Spell Shield · Korunan':'Forced Therianthropy · Bağ')+' ×'+linkedRows.length,description:'Bağlı hedefler',active:true,
+                {id:crypto.randomUUID(),folderId:null,name:link==='Shield Owner'?'Spell Shield · '+protectedName:'Forced Therianthropy · Bağ ×'+linkedRows.length,
+                description:link==='Shield Owner'?protectedName+' korunuyor. Yeni kalkan önceki korumayı kaldırır.':'Bağlı hedefler',active:true,durationEndBehavior:'delete',
                 tags:[link],battleId:id,linkedRows,effects:[],duration:'1',durationType:link==='Shield Owner'?'long-rest':'battle'}]};
             }
           }
           details.push(data.name+' · '+result.summary);
-          applied.push(data.status==='unknown'&&!entry.private?'Gizli hedef':data.name);
+          applied.push(data.status==='unknown'&&!entry.private?'Gizli hedef':data.name+(blocked?' · Spell Shield harcandı, büyü engellendi':shield?' · Kalkan korundu':''));
         }
         for(const {row,message,secret} of pending){
           const ref=doc(results(id,secret));

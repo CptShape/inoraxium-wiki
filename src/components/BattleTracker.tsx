@@ -1,3 +1,4 @@
+import {useBattleSheet} from './useBattleSheet';
 import {prepareCheck,tagged,d20Check} from '../lib/combatRules';
 import {buildCharacterFormulaContext} from '../lib/characterContext';
 import {combatSnapshot,setBattleAp} from '../lib/battleEncounter';
@@ -152,31 +153,6 @@ function Initiative({ row, isDm, busy, roll, options }: {
   </div>;
 }
 
-function useBattleSheet(store:EncounterStore, id:string, row:BattleCombatant|undefined, uid:string|null, isDm:boolean) {
-  const [source,setSource] = useState<{key:string; character?:CharacterData; unavailable?:boolean}>();
-  const temporary = !!row && (row.instance !== null || !row.characterId);
-  const rowId = row?.id;
-  const characterId = row?.characterId;
-  const ready = row?.schemaVersion === 3;
-  const grant = isDm && uid && row?.addedBy && row.addedOwner !== uid ? uid : undefined;
-  const key = [id,rowId,characterId,uid,isDm,ready,row?.addedBy,row?.addedOwner].join('/');
-  useEffect(() => {
-    if (!rowId || !ready || (temporary && !isDm)) return;
-    let active = true;
-    const receive = (character?:CharacterData) => {
-      if (active) setSource({key,character,unavailable:!character});
-    };
-    const unsubscribe = temporary ? store.temporarySheet(id,rowId,receive,()=>receive()) :
-      store.linkedSheet(characterId!,receive,()=>receive(),grant ? {id,uid:grant} : undefined);
-    return () => { active = false; unsubscribe(); };
-  },[id,rowId,characterId,key,ready,temporary,isDm,store,grant]);
-  return {
-    character:source?.key === key ? source.character : undefined,
-    unavailable:temporary && !isDm || (source?.key === key && source.unavailable),
-    temporary,
-  };
-}
-
 function EncounterView({ store,id,uid,name,back,start }: {
   store:EncounterStore; id:string; uid:string|null; name:string; back:(message?:string) => void; start:string;
 }) {
@@ -197,6 +173,7 @@ function EncounterView({ store,id,uid,name,back,start }: {
     else if(isDm)await store.saveLinked(id,uid,selected.id,edit);
     else await commitSheetEdit(c,uid,edit);
   };
+  const shields=sheet.character?.statuses?.filter(s=>tagged(s,'Spell Shield')||tagged(s,'Shield Owner'))||[];
   const pendingEffects=sheet.character?.statuses?.filter(s=>s.active!==false&&(s.pending||tagged(s,'Cage')||tagged(s,'Disruptor')||tagged(s,'Disarmed')||tagged(s,'Anti Magic')||tagged(s,'Disguise')||tagged(s,'Rebalance')||tagged(s,'Tools of Banishment')))||[];
   const [panel,setPanel]=useState<{id:string;key:EditableVital|'settings'|'death'}>();
   const target=isDm && panel ? rows.find(row=>row.id===panel.id) : undefined;
@@ -350,7 +327,10 @@ function EncounterView({ store,id,uid,name,back,start }: {
         <BattleChat open={setEvent} uid={uid} key={[id,isDm,uid].join('/')} store={store} id={id} isDm={isDm}/>
         {selected&&sheet.character&&<section className="battle-toolbox-inner pending-effects">
           <h3>Koşullu etkiler · {selected.name}</h3>
-          {!pendingEffects.length&&<small>Bekleyen etki yok.</small>}
+          {shields.map(s=><div className="bt-shield" key={s.id}><b>{s.name}</b>
+            <small>{tagged(s,'Shield Owner')?'Korunan hedefe büyü kullanıldığında':'Üzerinde büyü kullanıldığında'} · Long Rest’e kadar</small>
+            <small>Hedef seçiminde büyüyü engelle veya kalkanı sakla.</small></div>)}
+          {!shields.length&&!pendingEffects.length&&<small>Bekleyen etki yok.</small>}
           {pendingEffects.map(s=><button key={s.id} disabled={!canManage||busy||!!s.armedBonus||!!s.armedMode} onClick={()=>void run(async()=>{
             if(tagged(s,'Disguise')){
               const msg:BattleMessage={title:'Disguise',text:'Saldırı veya temas · DEX karşılaştır',groups:[{label:'Temas edilen kişi',limit:1,effects:[{kind:'status',mechanic:'disguise',status:{name:'DEX karşılaştır'}}]}]};
@@ -407,7 +387,7 @@ function EncounterView({ store,id,uid,name,back,start }: {
       {!event.groups&&isDm?<DefineEvent entry={event} save={async groups=>{
         await store.define(id,uid,event,groups);
         setEvent({...event,groups,revision:event.revision+1});
-      }}/> : <ResolvePanel reaction={protector.character?combatSnapshot(protector.character).ap.reaction.current:undefined} entry={event} rows={ordered} dm={isDm} cancel={()=>setEvent(undefined)}
+      }}/> : <ResolvePanel store={store} battleId={id} uid={uid} reaction={protector.character?combatSnapshot(protector.character).ap.reaction.current:undefined} entry={event} rows={ordered} dm={isDm} cancel={()=>setEvent(undefined)}
         submit={async(action,choices)=>{const result=await store.resolve(id,uid,event,action,choices);setNotice(result);}}/>}
     </BattleDialog>}
     {setup && isDm && <BattleStartDialog {...setup.plan} cancel={()=>setSetup(undefined)}

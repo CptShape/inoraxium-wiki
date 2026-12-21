@@ -174,6 +174,10 @@ Battle Tracker ve çoklu ekran testleri için `demo-tracked-battles` Firestore e
 5. Açıklamada formülü tekrarlamak yeterli olmaz. Birikim, yenileme, tur sonu ve kaldırmayı tasarla. Örneğin `grantNotes`, `note`, `noteTurns` ve `sequence` bir büyünün sabit modlarına hak verir. Süreler hem sheet tur sonunda hem tracker ilerlerken azalır. Başka bir Play aksiyonu zinciri keser.
 6. Bar maliyetini Cast öncesi hesapla. Eşik aşağı geçilirse etkilenecek tüm kademeleri tek onayda göster. Vazgeçince zar atılmamalı ve kaynak harcanmamalı. Test Mode ile önce maliyeti ve sonucu, ardından gerçek işlem yerine emülatörde bağlantıları sına.
 
+### Spell Shield
+
+Gideon’un hedef statüsünde `mechanic: "shield"` ve `Spell Shield` etiketi kullan. Hedefteki kalkan ve büyü sahibindeki `Shield Owner` takibi Long Rest sürelidir. Genel statüler için `folderId: null` yaz. Savaş satırı, oluşturulma zamanı ve savaş kimliğiyle bağlantıyı doğrula. Büyü hedefinde “Yine de uygula” kalkanı korur. “Spell Shield harca” yalnız o hedefteki bütün etkileri engeller. DM onayı öncesi kalkan silinirse ya da değişirse kararı yenile. Başka bir hedefe taşıma ve harcama sırasında iki taraftaki değişiklikleri aynı geri alma kaydına yaz.
+
 ### Regresyon kontrolü
 
 - Happy ve Sad mental d4 etkisini INT, WIS ve CHA ile kontrol et. İkinci aynı etki Friend veya Hopeless olduğunda d4 kalkmalı, avantaj veya dezavantaj kalmalı. Temizlik kararı DM’dedir.

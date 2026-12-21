@@ -143,8 +143,8 @@ export function castMessage(entry:Entry, action:CharacterAction, rolls:CastRoll[
   }
   if(action.note&&action.chained)text+=' · Kombo · '+(action.note==='Fa'?6:3)+' m itme';
   for(const g of groups)for(const op of [...g.effects,...g.combo||[]]){
-    if('magicSchool' in entry&&action.isSpellCast!==false){
-      op.spell=true;op.level=Number(entry.level?.match(/\d+/)?.[0]||0);
+    if(('magicSchool' in entry||'totalUsage' in entry)&&action.isSpellCast!==false){
+      op.spell=true;op.level=Number(String('level' in entry?entry.level:'').match(/\d+/)?.[0]||0);
     }
     if('quantity' in entry)op.weapon=true;
     if(action.macros?.some(m=>/attack|saldırı/i.test(m.name)&&/@dex_mod/i.test(m.formula)))op.dexAttack=true;
@@ -177,7 +177,7 @@ function damageResistance(sheet:CharacterData,type?:string) {
   return attr ? buildCharacterFormulaContext(sheet)[attr.id]??0 : 0;
 }
 
-export type EventOrigin={row?:string;stamp?:number;battle?:string;age?:number;willing?:boolean;extreme?:boolean;actorMod?:number;actorLevel?:number;projectileName?:string;ally?:boolean;actorTags?:string[];actorStatuses?:CharacterStatus[];target?:string};
+export type EventOrigin={shieldDecision?:'keep'|'spend';row?:string;stamp?:number;battle?:string;age?:number;willing?:boolean;extreme?:boolean;actorMod?:number;actorLevel?:number;projectileName?:string;ally?:boolean;actorTags?:string[];actorStatuses?:CharacterStatus[];target?:string};
 export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math.floor(Math.random()*20)+1,origin:EventOrigin={}) {
   let sheet=original;
   const check=(key:string,modifier:number,roll:()=>number,mode='normal')=>{
@@ -207,7 +207,11 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
     sheet={...sheet,statuses:sheet.statuses?.filter(s=>s.id!==status.id)};
   };
   const shield=sheet.statuses?.find(s=>tagged(s,'Spell Shield'));
-  if(shield&&ops.some(op=>op.spell)){remove(shield);ops=[];messages.push('Spell Shield büyüyü engelledi.')}
+  if(shield&&ops.some(op=>op.spell)){
+    if(!origin.shieldDecision)throw Error('Spell Shield kararını seç.');
+    if(origin.shieldDecision==='spend'){remove(shield);ops=[];messages.push('Spell Shield harcandı, büyü engellendi.')}
+    else messages.push('Spell Shield korundu');
+  }
   const bad=sheet.tags?.includes('Kanıbozuk');
   const ill=has(sheet.statuses,'Disease')||has(sheet.statuses,'Poison')||!has(sheet.statuses,'Cleansed')&&sheet.tags?.some(t=>['Zehir taşıyıcı','Hastalık taşıyıcı'].includes(t));
   const marked=sheet.statuses?.some(s=>tagged(s,'Project Analysis')&&(s.sourceRow===origin.row||origin.ally));
@@ -375,7 +379,7 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
         sheet={...sheet,statuses:sheet.statuses?.filter(s=>s.id!==prior.id)};
       }
       const id=crypto.randomUUID();
-      const next:CharacterStatus={id,...(data.forceHeavy?{forceHeavy:true}:{}),...(data.armorSuppressedUntilTurn?{armorSuppressedUntilTurn:true}:{}),name:prior?data.upgrade!:data.name,description:data.description||'',active:true,
+      const next:CharacterStatus={id,folderId:null,...(data.forceHeavy?{forceHeavy:true}:{}),...(data.armorSuppressedUntilTurn?{armorSuppressedUntilTurn:true}:{}),name:prior?data.upgrade!:data.name,description:data.description||'',active:true,
         duration:String(data.rounds||1),durationType:data.rounds?'round':'battle',durationEndBehavior:'delete',
         ...(data.speech?{nextAttackSpeech:true}:{}),
         ...(data.capture==='store'&&op.amount?{storedDamage:op.amount,name:'Depolanan hasar +'+op.amount}:{}),
@@ -391,7 +395,10 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
       if(tagged(next,'Infection')&&tagged(next,'Poison')){
         next.turnDamage=10*Math.max(1,Math.floor(origin.actorLevel||1));next.damageType='Poison';
       }
-      if(op.mechanic==='shield')next.durationType='long-rest';
+      if(op.mechanic==='shield'||tagged(next,'Spell Shield')){
+        next.durationType='long-rest';next.duration='1';
+        next.description='Üzerinde büyü kullanıldığında kalkanı harcayarak engelleyebilirsin. Long Rest’e kadar sürer.';
+      }
       if(op.spell)next.spellLevel=op.level;
       if(origin.row){next.sourceRow=origin.row;next.sourceStamp=origin.stamp;next.battleId=origin.battle}
       if(data.upgrade)next.mental=prior?(next.name==='FRIEND'?'adv':next.name==='HOPELESS'?'disadv':undefined):

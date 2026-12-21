@@ -1,6 +1,8 @@
 import {EventEditor} from './EventEditor';
 import {validGroups,type EventGroup} from '../lib/battleEventSchema';
-import {useState} from 'react';
+import {useBattleSheet} from './useBattleSheet';
+import {tagged} from '../lib/combatRules';
+import {useEffect,useState} from 'react';
 import {Check,ChevronRight,ShieldCheck,Undo2} from 'lucide-react';
 import {describeOp,validSelection,type Selection} from '../lib/battleEvents';
 import {initialDeath,deathRules,fullDeath,type DeathState} from '../lib/deathSave';
@@ -39,13 +41,26 @@ export function DeathPanel({sheet,current,save,cancel}:{
   </form>;
 }
 
-export function ResolvePanel({rows,entry,dm,submit,cancel,reaction}:{reaction?:number;
-  rows:BattleCombatant[];entry:BattleResult;dm:boolean;
+type ShieldWatchProps={store:EncounterStore;battleId:string;uid:string;dm:boolean};
+function ShieldWatch({store,battleId,uid,dm,row,report}:ShieldWatchProps&{
+  row:BattleCombatant;report:(id:string,status:string|null)=>void;
+}){
+  const {character,unavailable}=useBattleSheet(store,battleId,row,uid,dm);
+  const shield=character?.statuses?.find(s=>tagged(s,'Spell Shield'));
+  const current=shield?.id??(!character&&!dm&&row.icons?.includes('🛡️✨')?'visible':null);
+  useEffect(()=>{
+    if(character||unavailable||row.schemaVersion!==3)report(row.id,current);
+  },[character,unavailable,row.id,row.schemaVersion,current,report]);
+  return null;
+}
+
+export function ResolvePanel({rows,entry,dm,submit,cancel,reaction,store,battleId,uid}:ShieldWatchProps&{reaction?:number;
+  rows:BattleCombatant[];entry:BattleResult;
   submit:(action:Parameters<EncounterStore['resolve']>[3],choices:Selection[])=>Promise<void>;cancel:()=>void;
 }) {
   const groups=entry.groups!;
   const fixedTarget=groups.length===1&&groups[0].effects[0].mechanic==='fieldHit';
-  const [choices,set]=useState<Selection[]>(()=>entry.proposal?.choices.map(c=>({targets:c.targets,combo:c.combo,age:c.age,willing:c.willing,extreme:c.extreme}))??groups.map(()=>({targets:fixedTarget?[entry.row]:[],combo:false})));
+  const [choices,set]=useState<Selection[]>(()=>entry.proposal?.choices.map(c=>({...c}))??groups.map(()=>({targets:fixedTarget?[entry.row]:[],combo:false})));
   const [step,go]=useState(entry.proposal||fixedTarget?groups.length:0);
   const [search,find]=useState('');
   const [busy,setBusy]=useState(false);
@@ -55,10 +70,18 @@ export function ResolvePanel({rows,entry,dm,submit,cancel,reaction}:{reaction?:n
   const blocked=dm&&reaction===undefined||reaction!==undefined&&reaction<1;
   const names=(c:Selection)=>c.targets.map(id=>rows.find(r=>r.id===id)?.name??'Hedef ayrıldı').join(', ');
   const update=(index:number,value:Selection)=>set(choices.map((c,i)=>i===index?value:c));
+  const [known,remember]=useState<Map<string,string|null>>(()=>new Map());
+  const [report]=useState(()=>(row:string,status:string|null)=>remember(old=>old.get(row)===status?old:new Map(old).set(row,status)));
+  const watched=choices.flatMap((c,i)=>(c.combo?groups[i].combo!:groups[i].effects).some(op=>op.spell)
+    ?rows.filter(row=>c.targets.includes(row.id)).map(row=>({row,i})):[]);
+  const ready=watched.every(({row,i})=>{
+    const id=known.get(row.id);
+    return id===null||!!id&&choices[i].shields?.some(s=>s.row===row.id&&s.shieldId===id);
+  });
   const send=async(action:Parameters<typeof submit>[0])=>{
     if(busy)return;
     setBusy(true);setError('');
-    try {await submit(action,choices);cancel();} catch(e){setError(String(e));setBusy(false);}
+    try {await submit(action,choices.map(c=>({...c,shields:(c.shields||[]).filter(s=>c.targets.includes(s.row)&&known.get(s.row)===s.shieldId)})));cancel();} catch(e){setError(String(e));setBusy(false);}
   };
   const valid=choices.every((c,i)=>(!groups[i].effects.some(o=>o.mechanic==='age'||o.mechanic==='ageOutside')||Number.isSafeInteger(c.age)&&c.age!>=0)&&
     (!groups[i].effects[0].redirect||!blocked||c.targets[0]===entry.row))&&validSelection(groups,choices)&&choices.every(c=>c.targets.every(id=>rows.some(row=>row.id===id)));
@@ -106,6 +129,22 @@ export function ResolvePanel({rows,entry,dm,submit,cancel,reaction}:{reaction?:n
         })}
         <p>{dm?'Hedeflerin güncel değerleri kullanılacak.':'DM onaylayana kadar değerler değişmez.'}</p>
       </>}
+      {!entry.applied&&watched.map(({row,i})=>{
+        const shieldId=known.get(row.id),c=choices[i];
+        const decision=c.shields?.find(s=>s.row===row.id&&s.shieldId===shieldId)?.decision;
+        const proposed=entry.proposal?.choices[i]?.shields?.find(s=>s.row===row.id)?.decision;
+        return <div key={row.id}>
+          <ShieldWatch {...{store,battleId,uid,dm,row,report}}/>
+          {shieldId===undefined?<small>{row.name} · Kalkan kontrol ediliyor…</small>:shieldId&&(step===i||!group)&&
+            <fieldset className="bt-options bt-shield"><legend>⚠ {row.name} üzerinde Spell Shield var</legend>
+              {proposed&&<small>Oyuncunun önerisi · {proposed==='spend'?'Spell Shield harca':'Yine de uygula'}</small>}
+              <small>Yine de uygularsan kalkan kalır. Harcarsan büyünün bu hedefteki tüm etkileri iptal olur.</small>
+              {(['keep','spend'] as const).map(value=><button key={value} type="button" aria-pressed={decision===value}
+                onClick={()=>update(i,{...c,shields:[...(c.shields||[]).filter(s=>s.row!==row.id),{row:row.id,shieldId,decision:value}]})}>
+                {value==='keep'?'Yine de uygula':'Spell Shield harca'}</button>)}
+            </fieldset>}
+        </div>;
+      })}
       {error&&<p role="alert">{error}</p>}
     </div>
     <footer>
@@ -114,7 +153,7 @@ export function ResolvePanel({rows,entry,dm,submit,cancel,reaction}:{reaction?:n
       {entry.applied?<button className="battle-primary" disabled={busy} onClick={()=>send('undo')}><Undo2 size={16}/>Geri al</button>:
       group?<button className="battle-primary" disabled={step===groups.length-1&&!valid} onClick={()=>{find('');go(step+1);}}>
         {!choice.targets.length&&groups.length>1?'Atla':group.limit===1?'Devam':'Seçimim bitti'}<ChevronRight size={16}/></button>:
-      <button className="battle-primary" disabled={!valid||busy} onClick={()=>send(dm?'apply':'request')}>
+      <button className="battle-primary" disabled={!ready||!valid||busy} onClick={()=>send(dm?'apply':'request')}>
         <ShieldCheck size={16}/>{dm?'Uygula':'DM onayına gönder'}</button>}
     </footer>
   </>;

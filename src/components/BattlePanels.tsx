@@ -93,7 +93,7 @@ export function BattleChat({store,id,isDm,open,uid}:{uid:string|null;open:(entry
             <time>{new Date(entry.time).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</time></span>
           <span className="bt-chat-body">{entry.text.split(' / Kombo ise ').map((part,i)=>
             i?<span key={i}> / Kombo ise {part}</span>:<span key={i}>{part}</span>)}</span>
-          {entry.applied?<small>{entry.applied} · Uygulandı{isDm?' · Geri al':''}</small>:
+          {entry.applied?<small>{entry.applied}{entry.applied.includes('büyü engellendi')?'':' · Uygulandı'}{isDm?' · Geri al':''}</small>:
             entry.proposal?<small>DM onayı bekliyor{isDm?' · İncele':''}</small>:manual?<small>Etki ekle +</small>:actionable?<small>Hedef seç →</small>:null}
         </>;
         return <li key={entry.id}>{actionable?<button onClick={()=>open(entry)}>{content}</button>:content}</li>;
