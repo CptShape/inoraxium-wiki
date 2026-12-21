@@ -1,6 +1,6 @@
 import {STATS} from './battleEncounter';
 export type Stat = typeof STATS[number];
-export type TargetStatus = {tags?:string[];speech?:boolean; upgrade?:string; capture?:'store'|'throw';forceHeavy?:boolean;armorSuppressedUntilTurn?:boolean; name:string; description?:string; rounds?:number; modifiers?:Record<string,number>; rollModifier?:number};
+export type TargetStatus = {turnDamage?:number;tags?:string[];speech?:boolean; upgrade?:string; capture?:'store'|'throw';forceHeavy?:boolean;armorSuppressedUntilTurn?:boolean; name:string; description?:string; rounds?:number; modifiers?:Record<string,number>; rollModifier?:number};
 export type Operation = {
   kind:'drainMovement'|'gainMovement'|'bleed'|'damage'|'heal'|'healPercent'|'armorPercent'|'currentHpDamage'|'armor'|'setArmor'|'restoreArmor'|'status';
   mechanic?:string;
@@ -42,7 +42,7 @@ function validOp(op:Operation) {
   if (op.kind!=='status') return number(op.amount);
   const s=op.status;
   return !!s && (!s.upgrade||short(s.upgrade)) && (s.speech===undefined||s.speech===true) && (s.capture===undefined||s.capture==='store'||s.capture==='throw') && (s.forceHeavy===undefined||s.forceHeavy===true) && (!s.armorSuppressedUntilTurn||s.armorSuppressedUntilTurn===true) && short(s.name) && (!s.description || short(s.description,1000)) &&
-    (s.rounds===undefined || (number(s.rounds)&&s.rounds>0)) && (s.rollModifier===undefined || number(s.rollModifier)) &&
+    (s.rounds===undefined || (number(s.rounds)&&s.rounds>0)) && (s.turnDamage===undefined||number(s.turnDamage)&&s.turnDamage>=0) && (s.rollModifier===undefined || number(s.rollModifier)) &&
     Object.entries(s.modifiers||{}).every(([key,v])=>/^[a-zA-Z0-9_-]{1,80}$/.test(key)&&number(v));
 }
 // Only declarative, bounded effects can cross the player → DM boundary.

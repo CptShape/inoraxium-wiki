@@ -560,3 +560,33 @@ test('combos keep spell modes, repetitions and ordering, and cast only the chose
   await page.getByLabel('Filter actions').selectOption('All');
   await expect(quick).toBeVisible();
 });
+
+test('infection chooses three components and refills limited productions manually',async({page})=>{
+  await page.evaluate(()=>{
+    const people=JSON.parse(localStorage.getItem('battleTrackerLocalCharacters')!);
+    for(const c of people){
+      c.spells=[{id:'infection',name:'Infecto Parabellum',description:'Choose a mixture',magicSchool:'Poxmaster',level:'3',
+        totalUsage:'3',usageRemaining:'2',resourceCost:'2 AP',macros:[],actions:[{
+          id:'mix',name:'Karışım hazırla',description:'Choose three effects',cost:'',usageRemaining:'',manualOutcome:true,mechanic:'infection',
+          mixture:{count:3,effects:Array.from({length:10},(_,i)=>'Component '+i)},
+          automation:{conditions:[],costs:[{name:'AP',kind:'bar',targetId:'ap',amount:2}],gains:[],statuses:[]}
+        }]}];
+    }
+    localStorage.setItem('battleTrackerLocalCharacters',JSON.stringify(people));
+  });
+  await page.reload();
+  await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  const card=page.locator('.play-action').filter({hasText:'Infecto Parabellum'});
+  const cast=card.getByRole('button',{name:'Cast',exact:true});
+  await expect(card).toContainText('2 / 3 uses');
+  await expect(cast).toBeDisabled();
+  for(const i of [0,2,6])await card.getByRole('checkbox',{name:'Component '+i,exact:true}).check();
+  await expect(cast).toBeEnabled();
+  await cast.click();
+  await expect(card).toContainText('1 / 3 uses');
+  await card.getByRole('button',{name:'Üretim hakkı +1'}).click();
+  await expect(card).toContainText('2 / 3 uses');
+  await card.getByRole('button',{name:'Üretim hakkı +1'}).click();
+  await expect(card).toContainText('3 / 3 uses');
+  await expect(card.getByRole('button',{name:'Üretim hakkı +1'})).toBeDisabled();
+});

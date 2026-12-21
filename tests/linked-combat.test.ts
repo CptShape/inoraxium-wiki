@@ -1,3 +1,4 @@
+import {infectionEvent} from '../src/lib/infection';
 import {it,expect,vi} from 'vitest';
 import {initializeApp,deleteApp} from 'firebase/app';
 import {getFirestore,connectFirestoreEmulator,getDocs,getDoc,collection,doc} from 'firebase/firestore';
@@ -81,6 +82,15 @@ it.skipIf(process.env.BATTLE_TEST_EMULATOR!=='1')('links shields, Divert payment
  await apply(pass,two,1,true);
  await decide(await incoming(),'spend');
  expect((await stats(two)).vitals.hp.current).toBe(1000);
+ const infection=await store.post(id,uid,one,{title:'Infecto Parabellum',text:'Three components',groups:infectionEvent([2,3,6],5)});
+ await apply(infection,three);
+ expect((await stats(three)).ap.movement).toEqual({current:3,max:3});
+ expect((await read(three)).statuses.some((s:any)=>s.turnDamage===50&&s.duration==='2')).toBe(true);
+ expect((await read(one)).statuses.some((s:any)=>s.tags?.includes('Infection Vision')&&s.name.includes(three.name)&&s.duration==='2')).toBe(true);
+ await apply(infection,three,1,true);
+ expect((await stats(three)).ap.movement).toEqual({current:5,max:5});
+ expect((await read(three)).statuses.some((s:any)=>s.turnDamage===50)).toBe(false);
+ expect((await read(one)).statuses.some((s:any)=>s.tags?.includes('Infection Vision'))).toBe(false);
  const random=vi.spyOn(Math,'random').mockReturnValue(0.01);
  await cast(one,two,{kind:'status',mechanic:'transform',save:{stat:'con',dc:11},status:{name:'Transform'}});
  const advance=async()=>{const current=(await getDoc(root)).data()!;await store.advance(id,uid,rows.map(r=>r.id),{turnId:current.turnId,round:current.round});return (await getDoc(root)).data()!.turnId};

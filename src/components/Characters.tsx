@@ -1,5 +1,5 @@
 import {CombatTags} from './CombatTags';
-import {expireNotes,has,suppressed,oxygenContext,mentalMode,tagsOf,bestStat,warning} from '../lib/combatRules';
+import {expireNotes,has,suppressed,oxygenContext,movementContext,movementPenalty,mentalMode,tagsOf,bestStat,warning} from '../lib/combatRules';
 import {formulaRange} from '../lib/actionPreview';
 import {applyArmorSuppression} from '../lib/battleStart';
 import {DeathRuleEditor} from './EventEditor';
@@ -1815,6 +1815,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
       }
 
       oxygenContext(allValuesWithEffects,bars);
+      movementContext(allValuesWithEffects,bars,charStatuses);
       applyArmorSuppression(allValuesWithEffects,bars||[],charStatuses);
       const nextKeys = new Set([...Object.keys(context), ...Object.keys(allValuesWithEffects)]);
       let hasChanged = false;
@@ -1853,7 +1854,9 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
       const initial=/2d20kh1/i.test(formula)?'adv':/2d20kl1/i.test(formula)?'disadv':'normal';
       const attack=/^(attack|saldırı|saldiri)\b/i.test(macro.name);
       const curse=attack&&has(active,'Next Attack');
-      const rule=mentalMode(active,key,bars,curse?initial==='adv'?'normal':'disadv':initial);
+      const perception=/perception/i.test(macro.name+' '+macro.formula);
+      const rule=mentalMode(active,key||(perception?'perception':''),bars,curse?initial==='adv'?'normal':'disadv':initial);
+      if(perception&&key&&has(active,'Blurred Vision'))rule.bonus--;
       formula=formula.replace(die,()=>{
         const roll=rule.mode==='adv'?'2d20kh1':rule.mode==='disadv'?'2d20kl1':'1d20';
         return rule.sides?'('+roll+(rule.sides>0?'+':'-')+'1d4)':roll;
@@ -2543,7 +2546,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
     const context = getCharacterContext();
     setBars(prev => prev.map((bar) => {
       if (getBarMode(bar) !== 'resource' || bar.resetTrigger !== trigger) return bar;
-      const resetValue = evalCharFormula(bar.resetValue || '0', context);
+      const resetValue = bar.id==='bar_map'&&movementPenalty(charStatuses)?context[bar.id+'_reset']??evalCharFormula(bar.resetValue||'0',context):evalCharFormula(bar.resetValue || '0', context);
       return {
         ...bar,
         currentValue: `${Math.round(resetValue * 100) / 100}`,
@@ -7597,7 +7600,10 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
             }
             for (const gain of used.automation?.gains || []) {
               const target = choices.find(choice => choice.kind === gain.kind && choice.id === gain.targetId);
-              details.push('Restored ' + gain.amount + ' ' + (target?.name || gain.name));
+              if(target?.decay){
+                const text='Decay · '+gain.amount+' HP iyileştirmesi hasara dönüştü';
+                outcomes.push(text);details.push(text);
+              }else details.push('Restored ' + gain.amount + ' ' + (target?.name || gain.name));
             }
             let rolled: RollResult | undefined;
             if (resolution) {
@@ -7735,7 +7741,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
         finally { pendingCast.current = false; setCastBusy(false); }
       };
       const actionButtons = (entry: Entry, action: CharacterAction, source: Source, stepId?:string) => (
-        <ActionButtons instrument={instrument} values={finalContext} modifier={rollModifier} inCombat={inCombat} entry={entry} action={action} source={source} choices={choices} editable={isCharacterOwner}
+        <ActionButtons refillSpell={source==='spells'&&!testing&&action.mechanic==='infection'?()=>updateSpell(entry.id,current=>({...current,usageRemaining:String(Math.min(Number(current.totalUsage)||3,(Number(current.usageRemaining)||0)+1))})):undefined} instrument={instrument} values={finalContext} modifier={rollModifier} inCombat={inCombat} entry={entry} action={action} source={source} choices={choices} editable={isCharacterOwner}
           reroll={lastRoll?.reportId === castReport?.id && castReport ? rerollButton : null}
           edit={setStudio} cast={(ref, count,index,units,ingredients) => void cast(ref, count, stepId,index,units,ingredients)} report={!stepId || castReport?.stepId===stepId ? castReport : null} busy={castBusy}
           resend={() => { if (castReport) void publishCast(castReport); }}/>

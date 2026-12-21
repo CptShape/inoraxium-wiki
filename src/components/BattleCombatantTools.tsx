@@ -139,7 +139,7 @@ export function AttributeRollForm({character,close,log,consume}: {consume?:(ids:
     e.preventDefault();
     if (!attribute || !eligibleExtra||pending) return;
     const modifier = Number(extra);
-    let rule=mentalMode(character.statuses,attribute.id,character.bars,mode);
+    let rule=mentalMode(character.statuses,/perception/i.test(attribute.name)?'perception':attribute.id,character.bars,mode);
     const spent=(character.statuses||[]).filter(s=>s.active!==false&&(s.armedMode||s.armedBonus)).map(s=>s.id);
     let bonus=attribute.bonus;
     const exchange=character.statuses?.find(s=>tagged(s,'Stat Exchange'));

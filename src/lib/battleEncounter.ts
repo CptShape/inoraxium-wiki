@@ -1,4 +1,4 @@
-import {tagged} from './combatRules';
+import {tagged,movementPenalty} from './combatRules';
 import { buildCharacterFormulaContext, evalCharacterFormula } from './characterContext';
 import { battlePrompts } from './battleStart';
 import type { CharacterData } from '../types/character';
@@ -115,7 +115,7 @@ export function combatSnapshot(character: CharacterData): CombatSnapshot {
       character.bars?.find(b => names.includes(b.name.trim().toLowerCase()));
     return {
       current: bar ? context[bar.id + '_current'] ?? evalCharacterFormula(bar.currentValue,context) : fallback,
-      max: Math.max(0, bar ? evalCharacterFormula(bar.maxValue || bar.resetValue || String(fallback),context) : fallback),
+      max: Math.max(0, bar ? (movementPenalty(character.statuses)&&bar.id==='bar_map'?context[bar.id+'_max']??context[bar.id+'_reset']??fallback:evalCharacterFormula(bar.maxValue || bar.resetValue || String(fallback),context)) : fallback),
     };
   };
   const attribute = (aliases: string[], fallback: number) => {
@@ -199,6 +199,7 @@ export function setBattleAp(character: CharacterData, type: ApType, current: num
   }
   const base = evalCharacterFormula(bar.currentValue,context);
   const bonus = (context[bar.id+'_current'] ?? base) - base;
+  if(type==='movement'&&movementPenalty(character.statuses))current=Math.min(current,combatSnapshot(character).ap.movement.max);
   return {...character,bars:character.bars?.map(b => b === bar ? {...b,currentValue:String(current-bonus)} : b)};
 }
 

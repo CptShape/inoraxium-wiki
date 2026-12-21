@@ -1,4 +1,5 @@
-import {has,infer} from './combatRules';
+import {infectionEvent} from './infection';
+import {has,infer,movementPenalty} from './combatRules';
 import {validTemplate,type EventTemplate} from './battleEventSchema';
 import type {
   CharacterAction, CharacterDiceMacro, CharacterBar, CharacterGeneralItem, CharacterInventoryItem, CharacterSpell,
@@ -51,7 +52,7 @@ export interface Sheet extends Book {
   values: Record<string, number>;
 }
 export type Target = {
-  poxVision?:boolean; disarmed?:boolean; sanctumBlock?:string; gear?:CharacterInventoryItem; disabled?:boolean; chain?:string[]; breath?:boolean;
+  poxVision?:boolean; disarmed?:boolean; decay?:boolean; corrosion?:boolean; sanctumBlock?:string; gear?:CharacterInventoryItem; disabled?:boolean; chain?:string[]; breath?:boolean;
   speech?:boolean; storedBonus?:number;
   kind: Kind;
   id: string;
@@ -88,11 +89,11 @@ export function targets(sheet: Sheet): Target[] {
     ...sheet.bars.map(bar => ({
       ...(bar.id==='bar_oxygen'?{breath:has(sheet.statuses,'Breath')}:{}),
       ...(bar.id==='bar_cap'?{chain:sheet.spells.flatMap(s=>s.actions||[]).find(a=>a.grantNotes)?.sequence}:{}),
-      ...((bar.id==='bar_hp'||bar.name.trim().toLowerCase()==='hp')?{speech,storedBonus,disarmed:has(sheet.statuses,'Disarmed'),poxVision:has(sheet.statuses,'Pox-Seer'),sanctumBlock:!sheet.tags?.includes('İmparatorluk toprakları')?'Tags · İmparatorluk toprakları gerekli.':
+      ...((bar.id==='bar_hp'||bar.name.trim().toLowerCase()==='hp')?{speech,storedBonus,decay:has(sheet.statuses,'Decay'),corrosion:has(sheet.statuses,'Armor Corrosion')&&!sheet.tags?.includes('Cüce metali'),disarmed:has(sheet.statuses,'Disarmed'),poxVision:has(sheet.statuses,'Pox-Seer'),sanctumBlock:!sheet.tags?.includes('İmparatorluk toprakları')?'Tags · İmparatorluk toprakları gerekli.':
         has(sheet.statuses,'Silence')||has(sheet.statuses,'Unconscious')||sheet.statuses.some(s=>s.active!==false&&s.spellLevel===4)?'Susturulma, baygınlık veya 4. seviye büyü ışınlanmayı engelliyor.':''}:{}),
       kind: 'bar' as const, id: bar.id, name: bar.name, base: numberValue(bar.currentValue),
       value: sheet.values[bar.id + '_current'] ?? numberValue(bar.currentValue),
-      max: bar.mode === 'resource' || !bar.maxValue ? undefined : sheet.values[bar.id + '_max'] ?? numberValue(bar.maxValue),
+      max: movementPenalty(sheet.statuses)&&bar.id==='bar_map'?sheet.values[bar.id+'_max']??sheet.values[bar.id+'_reset']:(bar.mode === 'resource' || !bar.maxValue ? undefined : sheet.values[bar.id + '_max'] ?? numberValue(bar.maxValue)),
     })),
     ...sheet.attributes.map(attr => ({
       kind: 'attribute' as const, id: attr.id, name: attr.name, base: numberValue(attr.value),
@@ -461,6 +462,16 @@ export function previewAction(entry: Entry, action: CharacterAction, choices: Ta
       const target = resolve(rule, choices)!;
       const id = key(target);
       if (!Number.isFinite(target.base)) return blocked(target.name + ' is calculated. Choose a numeric resource.');
+      if(sign>0&&target.decay){
+        const armor=choices.find(t=>t.kind==='bar'&&['bar_armor','bar_armor_points','armor_points','bar_ar'].includes(t.id))||choices.find(t=>t.kind==='bar'&&['armor','armour','armor points'].includes(t.name.toLowerCase()));
+        const armorKey=armor&&key(armor);
+        const currentArmor=armor&&armorKey?Math.max(0,changes.get(armorKey)??armor.base):0;
+        const factor=target.corrosion?2:1;
+        const block=Math.min(currentArmor,rule.amount*factor);
+        if(armorKey)changes.set(armorKey,currentArmor-block);
+        changes.set(id,(changes.get(id)??target.base)-rule.amount+Math.ceil(block/factor));
+        continue;
+      }
       const next = (changes.get(id) ?? target.base) + sign * rule.amount;
       if (sign < 0 && (next < 0 || target.value + next - target.base < 0))
         return blocked('Needs ' + (target.base - next) + ' ' + target.name + ' · available ' + Math.min(target.base, target.value));
@@ -487,7 +498,8 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
       throw Error(required+' farklı etki seç.');
     const description=ingredients.map(i=>effects[i]).join(' · ');
     action.resultText=description;
-    action.automation={...action.automation,statuses:[...action.automation.statuses,{name:entry.name,description,duration:1,unit:'custom',modifiers:[]}]};
+    if(base.mechanic==='infection')action.battleEvent=infectionEvent(ingredients,sheet.values.level);
+    else action.automation={...action.automation,statuses:[...action.automation.statuses,{name:entry.name,description,duration:1,unit:'custom',modifiers:[]}]};
   }
   const choices = targets(sheet);
   const { reason, changes } = previewAction(entry, action, choices, sheet.inCombat, count);
@@ -521,8 +533,8 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
     })),
   }));
   if(action.mechanic==='poxVision')applied.push({id:freshId(),name:'Pox-Seer',description:'Bakteriler görünür.',duration:'1',durationType:'round',durationEndBehavior:'delete',active:true,effects:[],tags:['Vision','Pox-Seer','Magic']});
-  if(base.mixture&&applied.length){
-    Object.assign(applied.at(-1)!,{mixtureParts:ingredients,tags:['Infection'],pending:'Karışımı hazırla · Sonraki isabette tüketilir'});
+  if(base.mixture&&base.mechanic!=='infection'&&applied.length){
+    Object.assign(applied.at(-1)!,{mixtureParts:ingredients,tags:['Infection'],pending:'Karışımı hazırla · Koşullu etkilerden kullan'});
   }
   if(action.mechanic==='elastic'){
     const length=1.5*((sheet.values.con_mod||0)+1);
@@ -554,7 +566,7 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
       return action.instrumentAction === 'bonus-damage' ? next : updateFollowUps(next, school);
     }),
     generalItems,spells,
-    statuses: [...sheet.statuses.filter(s=>s.active===false||!(action.speech&&s.nextAttackSpeech||action.storedBonus&&s.storedDamage)).map(s => action.mechanic==='poxExtend'&&has([s],'Pox-Seer')?{...s,duration:String(Number(s.duration)+1)}:update(s, 'statuses')), ...applied],
+    statuses: [...sheet.statuses.filter(s=>!(source==='statuses'&&s.id===entryId&&action.mechanic==='infection'&&has([s],'Infection Preparation')&&Number(action.usageRemaining)===1)).filter(s=>s.active===false||!(action.speech&&s.nextAttackSpeech||action.storedBonus&&s.storedDamage)).map(s => action.mechanic==='poxExtend'&&has([s],'Pox-Seer')?{...s,duration:String(Number(s.duration)+1)}:update(s, 'statuses')), ...applied],
   };
 }
 

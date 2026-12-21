@@ -1,4 +1,4 @@
-import {expireNotes} from './combatRules';
+import {expireNotes,movementPenalty} from './combatRules';
 import { endBattleBars } from './battleStart';
 import { expireFollowUps } from './actionBlueprint';
 import {
@@ -168,7 +168,7 @@ const resetResourceBars = (character: CharacterData, trigger: NonNullable<Charac
       const legacyTurnReset = !resource && trigger === 'turn-end' && legacyTurnBarIds.includes(bar.id);
       if (!legacyTurnReset && (!resource || bar.resetTrigger !== trigger)) return bar;
       const formula = legacyTurnReset ? bar.maxValue : bar.resetValue;
-      const resetValue = evalCharacterFormula(formula || '0', context);
+      const resetValue = bar.id==='bar_map'&&movementPenalty(character.statuses)?context[bar.id+(legacyTurnReset?'_max':'_reset')]??evalCharacterFormula(formula||'0',context):evalCharacterFormula(formula || '0', context);
       return {
         ...bar,
         currentValue: `${Math.round(resetValue * 100) / 100}`,

@@ -242,8 +242,8 @@ function TargetDialog({ effects, entry, action, choices, inCombat, cancel, confi
   </dialog>;
 }
 
-export function ActionButtons({ reroll, instrument, values, modifier, inCombat, action:base, entry, source, choices, editable, edit, cast, report, resend, busy }: {
-  reroll?: React.ReactNode; instrument: ReturnType<typeof instrumentEffects>; values: Record<string, number>; modifier: number;
+export function ActionButtons({ refillSpell, reroll, instrument, values, modifier, inCombat, action:base, entry, source, choices, editable, edit, cast, report, resend, busy }: {
+  refillSpell?:()=>void; reroll?: React.ReactNode; instrument: ReturnType<typeof instrumentEffects>; values: Record<string, number>; modifier: number;
   inCombat: boolean; action: CharacterAction; entry: Entry; source: Source; choices: Target[]; editable: boolean;
   edit: (ref: ActionRef) => void; cast: (ref: ActionRef, count: number,index:number,units:number,ingredients:number[]) => void;
   report?: CastReport | null; resend: () => void; busy: boolean;
@@ -285,7 +285,7 @@ export function ActionButtons({ reroll, instrument, values, modifier, inCombat, 
     <div className="action-summary">
       {plan ? <>
         {plan.conditions.map((r,i) => <span key={'c'+i}>{resolve(r,choices)?.name || r.name} {r.operator} {r.amount}</span>)}
-        {[...plan.costs,...plan.gains].map((r,i) => <span key={'r'+i} className={i < plan.costs.length ? 'spend' : 'gain'}>{i < plan.costs.length ? '−' : '+'}{Number.isFinite(r.amount)?r.amount:'?'} {resolve(r,choices)?.name || r.name}</span>)}
+        {[...plan.costs,...plan.gains].map((r,i) => <span key={'r'+i} className={i < plan.costs.length ? 'spend' : 'gain'}>{i < plan.costs.length ? '−' : resolve(r,choices)?.decay?'Decay · −':'+'}{Number.isFinite(r.amount)?r.amount:'?'} {resolve(r,choices)?.name || r.name}</span>)}
         {!inCombat && action.automation?.costs.some(c => apType(c, choices)) && <span>0 AP</span>}
         {plan.extraTargetAP && <span>{inCombat ? 'Ek hedef başına ' + plan.extraTargetAP + (plan.extraTargetAPType === 'reaction' ? ' Reaction AP' : ' AP') : 'Çoklu hedef'}</span>}
         {action.speech&&<span className="gain">{action.speech==='discount'?'Speech · 2 AP indirim':'Speech · Verilen hasar kadar iyileş'}</span>}
@@ -300,6 +300,7 @@ export function ActionButtons({ reroll, instrument, values, modifier, inCombat, 
         {plan.statuses.map((s,i) => <span key={i} className="gain">{s.name} · {s.duration} {s.unit}{s.duration > 1 && ['minute','round','battle'].includes(s.unit) ? 's' : ''}</span>)}
       </> : action.cost && <span>{action.cost}</span>}
       {effects.map((text,i) => <span className="gain" key={'effect'+i}>{text}</span>)}
+      {'totalUsage' in entry&&entry.totalUsage&&<span>{entry.usageRemaining || '0'} / {entry.totalUsage} uses</span>}
       {(action.maxUsage || action.usageRemaining) && <span>{action.usageRemaining || '0'}{action.maxUsage && ' / ' + action.maxUsage} uses</span>}
       {plan && action.requiresSpellSchool && action.followUpReady && !reason &&
         <span className="gain">{action.requiresSpellSchool} büyüsü kullanıldı · 1 saldırı hazır</span>}
@@ -310,6 +311,7 @@ export function ActionButtons({ reroll, instrument, values, modifier, inCombat, 
       <button title="Edit automation" aria-label={'Edit automation for ' + action.name} onClick={() => edit(ref)}><Pencil size={14}/>{!plan && 'Automate'}</button>
       {plan && <button className="hero-btn" disabled={!!reason || busy} onClick={() => plan.extraTargetAP ? setSelecting(true) : cast(ref, 1,index,units,ingredients)}><Sparkles size={14}/>{action.instrumentAction === 'bonus-damage' ? 'Hesapla' : source === 'spells' && action.isSpellCast !== false ? 'Cast' : 'Use'}</button>}
     </div>}
+    {editable&&base.mechanic==='infection'&&refillSpell&&'totalUsage' in entry&&entry.totalUsage&&<button type="button" disabled={busy||Number(entry.usageRemaining)>=Number(entry.totalUsage)} onClick={refillSpell}>Üretim hakkı +1</button>}
     {selecting && editable && plan?.extraTargetAP && <TargetDialog effects={effects} entry={entry} action={action} choices={choices} inCombat={inCombat}
       cancel={() => setSelecting(false)} confirm={count => { setSelecting(false); cast(ref, count,index,units,ingredients); }}/>}
     {report?.key === actionKey(ref) && <div className="cast-result" role="status">

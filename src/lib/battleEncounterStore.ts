@@ -318,7 +318,7 @@ export async function openEncounterStore(dbOverride?: Firestore) {
           if(actor){
             const extras:Operation[]=[];
             if(result.usedMixture)actor.next={...actor.next,statuses:actor.next.statuses?.filter(s=>s.id!==result.usedMixture)};
-            if(result.vision)extras.push({kind:'status',status:{name:'Duvar arkası görüş',rounds:2,tags:['Vision','Buff']}});
+            if(result.vision)extras.push({kind:'status',status:{name:'Duvar arkası görüş · '+(data.status==='unknown'?'Gizli hedef':data.name),description:(data.status==='unknown'?'Gizli hedefi':data.name)+' duvar arkasından görebilirsin.',rounds:2,tags:['Infection Vision','Vision','Buff']}});
             if(result.healing)extras.push({kind:'heal',amount:result.healing});
             if(result.stolen&&who!==row)extras.push({kind:'gainMovement',amount:result.stolen});
             if(result.riskWon)extras.push({kind:'status',status:{name:'Atrophy',rounds:2,tags:['Debuff','Physical']}});

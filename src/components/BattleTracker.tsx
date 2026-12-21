@@ -177,6 +177,7 @@ function EncounterView({ store,id,uid,name,back,start }: {
     else await commitSheetEdit(c,uid,edit);
   };
   const shields=sheet.character?.statuses?.filter(s=>tagged(s,'Spell Shield')||tagged(s,'Shield Owner'))||[];
+  const infectionNotices=sheet.character?.statuses?.filter(s=>tagged(s,'Infection Vision')||tagged(s,'No Darkvision'))||[];
   const pendingEffects=sheet.character?.statuses?.filter(s=>s.active!==false&&(s.pending||tagged(s,'Cage')||tagged(s,'Disruptor')||tagged(s,'Disarmed')||tagged(s,'Anti Magic')||tagged(s,'Disguise')||tagged(s,'Rebalance')||tagged(s,'Tools of Banishment')))||[];
   const [panel,setPanel]=useState<{id:string;key:EditableVital|'settings'|'death'}>();
   const target=isDm && panel ? rows.find(row=>row.id===panel.id) : undefined;
@@ -334,7 +335,8 @@ function EncounterView({ store,id,uid,name,back,start }: {
           {shields.map(s=><div className="bt-shield" key={s.id}><b>{s.name}</b>
             <small>{tagged(s,'Shield Owner')?'Korunan hedefe büyü kullanıldığında':'Üzerinde büyü kullanıldığında'} · Long Rest’e kadar</small>
             <small>Hedef seçiminde büyüyü engelle veya kalkanı sakla.</small></div>)}
-          {!shields.length&&!pendingEffects.length&&<small>Bekleyen etki yok.</small>}
+          {infectionNotices.map(s=><div className="bt-shield" key={s.id}><b>{s.name}</b><small>{s.description} · {s.durationType==='round'?s.duration+' tur':'Savaş boyunca'}</small></div>)}
+          {!shields.length&&!infectionNotices.length&&!pendingEffects.length&&<small>Bekleyen etki yok.</small>}
           {pendingEffects.map(s=><button key={s.id} disabled={!canManage||busy||!!s.armedBonus||!!s.armedMode} onClick={()=>void run(async()=>{
             if(tagged(s,'Disguise')){
               const msg:BattleMessage={title:'Disguise',text:'Saldırı veya temas · DEX karşılaştır',groups:[{label:'Temas edilen kişi',limit:1,effects:[{kind:'status',mechanic:'disguise',status:{name:'DEX karşılaştır'}}]}]};

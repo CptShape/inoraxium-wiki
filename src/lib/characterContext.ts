@@ -1,4 +1,4 @@
-import {suppressed,has,oxygenContext} from './combatRules';
+import {suppressed,has,oxygenContext,movementContext} from './combatRules';
 import {applyArmorSuppression} from './battleStart';
 import { immune } from './resistance';
 import {
@@ -514,6 +514,7 @@ export const buildCharacterFormulaContext = (character: CharacterData | null | u
     }
 
     oxygenContext(allValuesWithEffects,bars||[]);
+    movementContext(allValuesWithEffects,bars||[],charStatuses);
     applyArmorSuppression(allValuesWithEffects,bars||[],charStatuses);
     const nextKeys = new Set([...Object.keys(context), ...Object.keys(allValuesWithEffects)]);
     let hasChanged = false;

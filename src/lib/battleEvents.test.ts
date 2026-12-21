@@ -1,4 +1,5 @@
-import {scorchSuggestedMultiplier} from './combatRules';
+import {infectionEvent} from './infection';
+import {scorchSuggestedMultiplier,suppressed,mentalMode} from './combatRules';
 import {describe,it,expect} from 'vitest';
 import {combatSnapshot,quickCharacter,nextEncounterTurn,type BattleCombatant} from './battleEncounter';
 import {castMessage,validSelection,applyEffects,reverseEffects,validGroups,type Operation} from './battleEvents';
@@ -202,13 +203,11 @@ describe('status-driven combat',()=>{
     expect(adult.statuses).toHaveLength(2);
     expect(adult.statuses?.at(-1)?.effects).toHaveLength(0);
   });
-  it('awards a prepared infection on a hit only and keeps its damage separate',()=>{
-    const origin={actorStatuses:[{...buff('Infection'),mixtureParts:[0,3,6],mixtureReady:true}],actorLevel:5};
-    expect(applyEffects(actor(),[hit],()=>10,origin).usedMixture).toBeUndefined();
-    const result=applyEffects(actor(),[{...hit,attack:21}],()=>10,origin);
-    expect(result.usedMixture).toBe('Infection');
+  it('applies three selected infection components immediately and keeps timed poison separate',()=>{
+    const result=applyEffects(actor(),infectionEvent([0,3,6],5)[0].effects,()=>10);
     expect(result.vision).toBe(true);
-    expect(combatSnapshot(result.sheet).vitals.hp.current).toBe(546);
+    expect(combatSnapshot(result.sheet).vitals.armor.current).toBe(0);
+    expect(combatSnapshot(result.sheet).vitals.hp.current).toBe(1001);
     expect(result.sheet.statuses?.at(-1)).toMatchObject({turnDamage:50,duration:'2'});
   });
   it('checks Risk Analysis on the attacker, and intercepts physical projectiles with a pickup choice',()=>{
@@ -264,4 +263,44 @@ it('posts Detect Tainted as an informational spell even with a legacy target tem
   const detect={...action,name:'Cast',mechanic:'detect',battleEvent:[{label:'Adaylar',effects:[{kind:'status' as const,status:{name:'Detected'}}]}]};
   const result=castMessage({...entry,name:'Detect Tainted'},detect,[],1,'');
   expect(result).toEqual({title:'Detect Tainted',text:'Kullanıldı · DM algılananları bildirir.'});
+});
+
+describe('Infecto Parabellum components',()=>{
+  const apply=(parts:number[],sheet=actor())=>applyEffects(sheet,infectionEvent(parts,5)[0].effects,()=>10);
+  it('decay reverses flat and percentage healing through armor',()=>{
+    const infected=apply([1,4,7]).sheet;
+    expect(infected.statuses?.map(s=>s.durationType)).toEqual(['battle','battle','battle']);
+    const flat=applyEffects(infected,[{kind:'heal',amount:160}]);
+    expect(combatSnapshot(flat.sheet).vitals.hp.current).toBe(941);
+    const percent=applyEffects(infected,[{kind:'healPercent',amount:20}]);
+    expect(combatSnapshot(percent.sheet).vitals.hp.current).toBe(901);
+    expect(percent.summary).toContain('Decay');
+  });
+  it('limits maximum and current MAP including after refill and restores maximum on expiry',()=>{
+    const c=quickCharacter({name:'MAP',hp:100,ac:10,armor:0,armorType:1,ap:{reaction:1,movement:6,combat:4},initiative:0},'m');
+    const infected=apply([2,4,7],c).sheet;
+    expect(combatSnapshot(infected).ap.movement).toEqual({current:4,max:4});
+    const recovered={...infected,statuses:infected.statuses?.filter(s=>!s.tags?.includes('Reduced Movement'))};
+    expect(combatSnapshot(recovered).ap.movement).toEqual({current:4,max:6});
+  });
+  it('applies vision suppression, ranged/perception and strength dice rules and two-turn poison',()=>{
+    const c={...actor(),statuses:[{...entry,name:'Darkvision',tags:['Darkvision'],active:true}]};
+    const afflicted=apply([4,5,7],c).sheet;
+    const ss=afflicted.statuses!;
+    expect(suppressed(ss[0],ss)).toBe(true);
+    expect(mentalMode(ss,'str').bonus).toBe(-1);
+    expect(mentalMode(ss,'perception').bonus).toBe(-1);
+    expect(mentalMode(ss,'dex').bonus).toBe(0);
+    expect(applyEffects(actor(),[{...hit,attack:20,projectile:true}],()=>10,{actorStatuses:ss}).summary).toContain('Iska');
+    const periodic=apply([3,6,8]).sheet;
+    expect(periodic.statuses?.find(s=>s.turnDamage)).toMatchObject({turnDamage:50,duration:'2',durationType:'round'});
+    expect(periodic.statuses?.find(s=>s.tags?.includes('Pain'))).toMatchObject({durationType:'battle'});
+  });
+  it('doubles armor damage without doubling overflow HP damage and exempts dwarf metal',()=>{
+    const infected=apply([1,8,9]).sheet;
+    const result=applyEffects(infected,[{kind:'damage',amount:70}]);
+    expect(combatSnapshot(result.sheet).vitals).toMatchObject({armor:{current:0},hp:{current:981}});
+    const dwarf=apply([1,8,9],{...actor(),tags:['Cüce metali']}).sheet;
+    expect(combatSnapshot(applyEffects(dwarf,[{kind:'damage',amount:70}]).sheet).vitals).toMatchObject({armor:{current:30},hp:{current:1001}});
+  });
 });

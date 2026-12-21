@@ -253,3 +253,32 @@ it('requires distinct ingredients and saves only the selected mixture',()=>{
   expect(mix([1,2,0]).statuses[0].description).toBe('b · c · a');
   expect(action.automation?.statuses).toHaveLength(0);
 });
+
+it('produces a direct targeted infection and spends exactly one production right',()=>{
+  const {sheet}=fixture(false);
+  sheet.values.level=5;
+  const {actions,id,name}=readBlueprint(JSON.stringify({version:1,type:'spell',name:'Infecto',school:'Poxmaster',level:'3',actions:[{name:'Cast',costs:[{kind:'bar',name:'Combat AP',amount:2}]}]}));
+  const action=actions[0];
+  Object.assign(action,{mechanic:'infection',mixture:{count:3,effects:Array.from({length:10},(_,i)=>'Effect '+i)}});
+  sheet.spells=[{id,name,description:'',level:'3',magicSchool:'Poxmaster',color:'',resourceCost:'2 AP',totalUsage:'3',usageRemaining:'2',macros:[],actions}];
+  const result=executeAction(sheet,'spells',id,action.id,1,0,0,[0,2,6]);
+  expect(result.spells[0].usageRemaining).toBe('1');
+  expect(result.statuses).toEqual([]);
+  expect(result.resolvedAction.battleEvent?.[0]).toMatchObject({limit:1,effects:[
+    {kind:'status',status:{tags:['Infection','Reduced Movement','Debuff']}},
+    {kind:'status',status:{turnDamage:50,rounds:2}},
+    {kind:'damage',type:'Poison',amount:100},
+  ]});
+  expect(()=>executeAction({...sheet,spells:[{...sheet.spells[0],usageRemaining:'0'}]},'spells',id,action.id,1,0,0,[0,2,6])).toThrow(/uses left/);
+});
+
+it('turns an automated HP gain into damage under Decay, without charging extra consumable uses',()=>{
+  const {sheet,item,action}=fixture(false);
+  sheet.bars.push({id:'bar_hp',name:'HP',currentValue:'100',maxValue:'100'},{id:'bar_armor',name:'Armor',currentValue:'10',maxValue:'10'});
+  sheet.statuses=[{id:'decay',name:'Decay',tags:['Decay'],active:true,duration:'1',description:'',effects:[]}];
+  action.automation={conditions:[],costs:[],gains:[{kind:'bar',name:'HP',targetId:'bar_hp',amount:30}],statuses:[]};
+  const result=executeAction(sheet,'generalItems',item.id,action.id);
+  expect(result.bars.find(b=>b.id==='bar_hp')?.currentValue).toBe('80');
+  expect(result.bars.find(b=>b.id==='bar_armor')?.currentValue).toBe('0');
+  expect(result.generalItems[0].actions?.[0].usageRemaining).toBe('1');
+});

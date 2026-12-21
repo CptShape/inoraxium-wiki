@@ -1,3 +1,4 @@
+import {infectionEvent} from './infection';
 import {consumeArmed,has,tagged,tagsOf,infer,d20Check,stats} from './combatRules';
 import type {CharacterAction, CharacterData, CharacterStatus} from '../types/character';
 import {isBardDamage,type Entry} from './actionBlueprint';
@@ -154,8 +155,9 @@ export function castMessage(entry:Entry, action:CharacterAction, rolls:CastRoll[
     if('quantity' in entry)op.weapon=true;
     if(action.macros?.some(m=>/attack|saldırı/i.test(m.name)&&/@dex_mod/i.test(m.formula)))op.dexAttack=true;
     if(action.mechanic)op.mechanic=action.mechanic;
+    if(action.mechanic==='infection'){op.spell=true;op.level=3;}
     if(action.note){op.spell=true;op.level=['Si','Re','Fa'].indexOf(action.note)+1;op.projectile=true;}
-    if(action.mechanic==='projectile'||/rifle|flintlock|ventrix|a\.e\.g\.i/i.test(entry.name))op.projectile=true;
+    if(action.mechanic==='projectile'||/rifle|flintlock|ventrix|a\.e\.g\.i|crossbow|longbow|shortbow|pistol/i.test(entry.name))op.projectile=true;
     if((action.mechanic==='age'||action.mechanic==='ageOutside')&&rolls[0]){op.amount=rolls[0].value;op.natural=rolls[0].natural;}
   }
   if(groups.some(g=>g.effects.some(op=>op.mechanic==='scorch'&&op.kind==='damage'))){
@@ -208,10 +210,8 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
   let stolen=0,healing=0;
   const removed:CharacterStatus[]=[];
   let landed=true;
-  let usedMixture:string|undefined,vision=false;
-  const mixture=origin.actorStatuses?.find(s=>s.active!==false&&s.mixtureReady&&s.mixtureParts?.length);
-  const extraOps:Operation[]=[];
-  const ailment=(name:string,tags:string[],modifiers?:Record<string,number>,rounds?:number)=>extraOps.push({kind:'status',status:{name,tags:['Infection','Debuff',...tags],modifiers,rounds}});
+  let vision=false,usedMixture:string|undefined;
+  const legacyMixture=origin.actorStatuses?.find(s=>s.active!==false&&s.mixtureReady&&s.mixtureParts?.length===3);
   const capture=()=>{const name=origin.projectileName?.slice(0,90)||'Projectile';
     const id=crypto.randomUUID();
     sheet={...sheet,statuses:[...sheet.statuses||[],{id,name:'Sabitlendi · '+name,tags:['Trapped Projectile'],description:'Envantere al veya düşür.',active:true,effects:[],duration:'1',durationType:'battle',
@@ -294,6 +294,11 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
       op.kind='healPercent';op.amount=20;delete op.status;delete op.save;messages.push('Poxmaster’s Will');
     }
     const {hp,armor,ac,armorType}=combatSnapshot(sheet).vitals;
+    if((op.kind==='heal'||op.kind==='healPercent')&&has(sheet.statuses,'Decay')){
+      if(op.mechanic==='cleanse')clear(['Poison','Curse','Disease'],true);
+      op.amount=op.kind==='healPercent'?Math.floor(hp.max*(op.amount??0)/100):op.amount;
+      op.kind='damage';messages.push('Decay · İyileşme hasara dönüştü');
+    }
     if (op.onHit && !landed) continue;
     let factor=1;
     if (op.attack!==undefined) {
@@ -334,29 +339,9 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
       const sound=op.soundBonus||0;
       let base=Math.max(0,op.kind==='currentHpDamage'?Math.floor(hp.current*amount/100):Math.floor(((op.amount??0)-sound)*factor));
       let extra=Math.floor(sound*factor);
-      if(op.attack!==undefined&&landed&&mixture&&!usedMixture){
-        usedMixture=mixture.id;
-        const level=Math.max(1,Math.floor(origin.actorLevel||1));
-        messages.push('Infecto Parabellum');
-        for(const part of mixture.mixtureParts||[]){
-          if(part===0)extraOps.push({kind:'damage',amount:20*level,type:'Poison'});
-          if(part===1)ailment('Decay',['Decay']);
-          if(part===2){
-            const current=combatSnapshot(sheet).ap.movement.current;
-            sheet=setBattleAp(sheet,'movement',Math.max(0,current-2));messages.push('MAP −2');
-          }
-          if(part===3)vision=true;
-          if(part===4){clear(['Darkvision']);ailment('Darkvision kaybı',['Vision'])}
-          if(part===5)ailment('Görüş bozukluğu',['Blurred Vision'],{perception:-1});
-          if(part===6)ailment('Enfeksiyon · Zehir',['Poison'],undefined,2);
-          if(part===7)ailment('Güçsüzlük',['Physical'],{str_mod:-1});
-          if(part===8)ailment('Ağrı · CON 11+',['Pain']);
-          if(part===9&&armor.current>0&&!sheet.tags?.includes('Cüce metali')){
-            const melted=Math.min(base,Math.floor(armor.current/2));
-            base+=melted;messages.push('Zırh erimesi');
-          }
-        }
-        queue.push(...extraOps);
+      if(op.attack!==undefined&&landed&&legacyMixture&&!usedMixture){
+        usedMixture=legacyMixture.id;
+        queue.push(...infectionEvent(legacyMixture.mixtureParts!,origin.actorLevel??1)[0].effects);
       }
       if(protector&&!op.redirect&&(base+extra)>1){
         const half=Math.floor((base+extra)/2),sonic=Math.floor(extra/2);
@@ -369,16 +354,18 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
         clear(['Poison','Disease']);
         if(sheet.tags?.some(t=>t==='Zehir taşıyıcı'||t==='Hastalık taşıyıcı'))queue.push({kind:'status',status:{name:'Arındırıldı',description:'Pasif zehir ve hastalık yayma baskılandı.',tags:['Cleansed']}});
       }
-      const block=Math.min(Math.max(0,armor.current),value);
+      const corrosion=has(sheet.statuses,'Armor Corrosion')&&!sheet.tags?.includes('Cüce metali');
+      const block=Math.min(Math.max(0,armor.current),value*(corrosion?2:1));
       set('armor',armor.current-block);
-      set('hp',hp.current-(value-block));
+      set('hp',hp.current-(value-Math.ceil(block/(corrosion?2:1))));
       if(value>0&&has(sheet.statuses,'Disruptor')&&!has(sheet.statuses,'Disarmed')){
         const total=check('str',buildCharacterFormulaContext(sheet).str_mod||0,die);
         messages.push('Disruptor STR '+total);
         if(total<=16)queue.push({kind:'status',status:{name:'Silah düştü',tags:['Disarmed','Debuff'],description:'Koşullu etkilerden 1 AP ile geri al.'}});
       }
-      if(op.leech)healing+=Math.max(0,value);
-      messages.push(value+' hasar');
+      const hpDamage=value-Math.ceil(block/(corrosion?2:1));
+      if(op.leech)healing+=Math.max(0,block+hpDamage);
+      messages.push(corrosion&&block?'Zırh −'+block+' · HP −'+hpDamage:value+' hasar');
     } else if (op.kind==='heal'||op.kind==='healPercent') {
       if(op.mechanic==='cleanse')clear(['Poison','Curse','Disease'],true);
       const heal=op.kind==='healPercent'?Math.floor(hp.max*amount/100):amount;
@@ -395,6 +382,8 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
       messages.push('Armor');
     } else if (op.status) {
       const data=op.status;
+      if(data.tags?.includes('Infection Vision Link')){vision=true;messages.push('İki tur duvar arkası görüş');continue;}
+      if(data.tags?.includes('Armor Corrosion')&&sheet.tags?.includes('Cüce metali')){messages.push('Cüce metali · Zırh erimesinden etkilenmedi');continue;}
       const prior=data.upgrade?sheet.statuses?.find(s=>s.active!==false&&s.name===data.name):undefined;
       if(prior){
         if(original.statuses?.some(s=>s.id===prior.id))removed.push(prior);
@@ -414,8 +403,10 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
       sheet={...sheet,statuses:[...(sheet.statuses||[]),next]};
       next.tags=[...new Set([...(data.tags??infer(next.name)),...(op.spell?['Magic']:[])])];
       if(tagged(next,'Retry'))next.pending='Başarısız sosyal denemeyi tekrarlarken avantajı hazırla';
-      if(tagged(next,'Infection')&&tagged(next,'Poison')){
-        next.turnDamage=10*Math.max(1,Math.floor(origin.actorLevel||1));next.damageType='Poison';
+      if(data.turnDamage!==undefined){next.turnDamage=data.turnDamage;next.damageType='Poison';}
+      if(tagged(next,'Reduced Movement')){
+        const map=combatSnapshot(sheet).ap.movement;
+        if(map.current>map.max)sheet=setBattleAp(sheet,'movement',map.max);
       }
       if(op.mechanic==='shield'||tagged(next,'Spell Shield')){
         next.durationType='long-rest';next.duration='1';

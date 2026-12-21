@@ -170,7 +170,7 @@ Battle Tracker ve çoklu ekran testleri için `demo-tracked-battles` Firestore e
 ### Koşullu savaş etkileri
 
 - Bir DC kontrolü yalnızca sonuç bildirir. Başarısızlıkta hedef seçimini kapatmak için aksiyona requireCheck ekle. DC eşitliği başarılıdır. Hedef kurtarmalarında ise DC aşılmalıdır.
-- mixture ile count kadar farklı effects metni seçilir ve üretimde yeni bir özel statüye yazılır. upToPercentMax maliyeti maksimumun belirtilen yüzdesini aşağı yuvarlar ve mevcut miktarı aşmaz.
+- Infecto Parabellum için mixture ile üç farklı effects metni seçilir. mechanic: infection seçilen bileşenleri infectionEvent ile tek hedefli Battle Chat olayı yapar. Mevcut karışımın üretim hakkı Cast sırasında bir kez ödenir; eski hazırlık statüsü yeni Cast üretmez. upToPercentMax maliyeti maksimumun belirtilen yüzdesini aşağı yuvarlar ve mevcut miktarı aşmaz.
 - drainMovement başarısız kurtarmada en fazla 1 MAP aktarır. bleed iki tur başında normal zırh ve HP sırasıyla çalışır. forceHeavy statüsü kaldırılınca önceki zırh tipi döner. Sonraki saldırı tetikleyicileri Play içindeki Attack kategorisi veya Attack/Saldırı zarı olan aksiyonları kullanır.
 - Speech HP durumuna göre ödemeyi azaltır veya hedef çözümünde net hasarı saldırana iyileşme olarak döndürür. Aktarım ve hedef etkisi aynı sohbet makbuzuyla geri alınır. Cast ödemesi ve kullanılan hak ayrı işlemdir. Arcane Catcher için DM başarısızlıkta depolanan hasarı onay ekranına girer. Yakalanan büyünün kaynağını DM belirler.
 
@@ -198,6 +198,12 @@ Tags → Statüler altında saldırganın statüsünü aç. Hedef etiketine gör
 - `attackDice` orijinal yüz sırası, `attackMode` adv/disadv/cancelled (normalde boş), `natural` seçilen yüz, `attackId` ortak saldırı kimliğidir. `attackResults` çözülmüş sonuçları sohbet kartında gösterir. Bunlar çalışma zamanı alanlarıdır. Yeni Cast olmadan yeniden zar üretme. Eski mesajlarda iki yüz yoksa yalnız saklanan doğal yüz kullanılabilir. Hedef önizlemesinde yetkili olunan sheet bilgisini kullan, gizli hedefin etiketini DM onayına bırak.
 - `targetRolls` etkin statüye bağlıdır. Etiketler ve bonuslar DM uygularken canlı veriden hesaplanır. Bir silaha özel kural için uygun etkin statü kaynağı oluştur. Hedefe ait kuralları aynı saldırının her hasar parçasına ayrı zar attırmadan uygula.
 
+### Infecto Parabellum
+
+[Infection bileşen tablosu](../../src/lib/infection.ts) mevcut on seçenek sırasını kullanır. Üç benzersiz seçim bir hedefte tek işlem olarak çözülür. 20×Level anlık Poison, 10×Level iki tur başı Poison hasarı üretir. Level Cast anında alınır. Decay, heal ve healPercent ile otomatik Play HP kazanımlarını aynı miktarda normal hasara çevirir (zırh önce düşer). Mutlak HP düzeltmeleri masa yönetimi olarak serbesttir. Reduced Movement azami MAP ve tur yenilemesini 2 azaltır. Current MAP yeni maksimumu aşarsa kısılır. Strength Weakness STR zarlarına −1, Blurred Vision menzilli saldırı ve Perception zarlarına −1 uygular. No Darkvision tagged görüş kaynağını geçici bastırır. Pain tur başı CON 11+ olmadığında tur atlatır. Armor Corrosion Cüce metali hariç zırha ×2 vurur, HP taşması normal hasar miktarına göre hesaplanır.
+
+Duvar arkası görüş etki uygulandığında kaynağa hedef adını taşıyan iki turluk takip statüsü ekler, OBS görüşü DM yönetir. Süre belirtilmeyen bileşenler savaş boyu, görüş ve periyodik zehir iki tur. Kalkan harcanırsa hiçbir bileşen uygulanmaz; geri alma hedef ve kaynak statülerini birlikte kaldırır. Üretim hakları toplam ve kalan büyü kullanımında saklanır; 3 maksimum, oyuncu +1 ile gerektiğinde yeniler. Önceden üretilmiş ancak harcanmamış karışımı bir kez ücretsiz uygulanan statü aksiyonuna taşı. Yeni karışımda isabet bekleyen geçici statü oluşturma.
+
 ### Bilgi veren büyüler ve sohbetten kart inceleme
 
 Detect Tainted gibi sahne bilgisini DM’nin verdiği büyü tek Cast ve normal AP maliyetiyle kullanım kaydı üretir. Detect Tainted hedef şablonu ve kendine statü ekleyen eski efektler kaldırılır; hedef seçimi/Etki ekle gösterilmez. 10 m, görünmezlik ve Kadim tür istisnaları DM açıklamasına aittir.
@@ -217,5 +223,5 @@ Gideon’un hedef statüsünde `mechanic: "shield"` ve `Spell Shield` etiketi ku
 - Happy ve Sad mental d4 etkisini INT, WIS ve CHA ile kontrol et. İkinci aynı etki Friend veya Hopeless olduğunda d4 kalkmalı, avantaj veya dezavantaj kalmalı. Temizlik kararı DM’dedir.
 - Forced Therianthropy için ilk CON 12+, sonraki tur başı CON 12+, en az iki hedef bağlıyken sahibinde INT 13+ dene. Son hedef kurtulunca bağlantı kalmamalı. Age Manipulation çocuk veya yaşlıysa WIS hariç beş MOD −3 olur.
 - Stat Exchange manuel zar öncesi tahmini aralıkları karşılaştırır. Body Elasticity maksimum uzunlukta 4,5 m için +1, 6 m için +2 verir. Bonus koşullu listeden hazırlanır. Kullanımın başka bir makroda yinelenmediğini kontrol et.
-- Infecto Parabellum için üç farklı parça seç. Hazırlanan karışımı ilk isabete kadar sakla. Iska, kalkan ve geri almayı ayrıca sına. Anti-projectile alanında yakalanan mühimmatın tek seçim hakkı vardır.
+- Infecto Parabellum için üç farklı parça seç. Cast tek üretim hakkı düşürür, chat üzerinden hedefe doğrudan uygula. Anlık zehir, süreli zehir, Decay, MAP, görüş, STR, ağrı, zırh erimesi, kalkan ve geri almayı ayrı sına. Üretim hakkı +1 ile en çok üçe elle yenilenir. Anti-projectile alanında yakalanan mühimmatın tek seçim hakkı vardır.
 - Sinomorph alt dallarının sahne kararları ve Eccessive Evolution cezası DM’dedir. Haritada menzil, konum, temas, itme ve alan dışına çıkma elle izlenir.
