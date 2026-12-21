@@ -76,7 +76,37 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/campaigns/$(campaignId)).data.dmUserIds.hasAny([request.auth.uid]);
     }
 
+    function mayLink(sheet, uid) {
+      return sheet.userId == uid || uid in sheet.get('controlUserIds', []);
+    }
+
     match /characters/{characterId} {
+      // A pointer only locates a battle. Recheck both the current DM and
+      // the original enrollment on every read/write, including after transfer.
+      function authorizedBattle(bid) {
+        let battle = get(/databases/$(database)/documents/trackedBattles/$(bid)).data;
+        let row = get(/databases/$(database)/documents/trackedBattles/$(bid)/combatants/$('character-' + characterId)).data;
+        return battle.dmId == request.auth.uid
+          && row.instance == null && row.characterId == characterId
+          && row.authorizedAt >= battle.get('openedAt', timestamp.date(1970,1,1))
+          && row.addedOwner == resource.data.userId && mayLink(resource.data, row.addedBy);
+      }
+      function battleAccess() {
+        let pointer = /databases/$(database)/documents/characters/$(characterId)/battleGrants/$(request.auth.uid);
+        return exists(pointer) && authorizedBattle(get(pointer).data.battleId);
+      }
+      match /battleGrants/{uid} {
+        allow create, update: if signedIn() && uid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['battleId'])
+          && battleDm(request.resource.data.battleId)
+          && exists(/databases/$(database)/documents/trackedBattles/$(request.resource.data.battleId)/combatants/$('character-' + characterId));
+      }
+      allow get: if signedIn() && battleAccess();
+      allow update: if signedIn() && battleAccess()
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'id','userId','ownerEmail','ownerTransferredAt','controlUserIds','viewUserIds','visibility','sendToSpreadsheet','createdAt'
+        ]);
+
       allow read: if isAdmin()
         || ownsExistingCharacter()
         || controlsExistingCharacter()
@@ -364,7 +394,8 @@ service cloud.firestore {
       }
       allow read: if true;
       allow create: if signedIn()
-        && request.resource.data.keys().hasOnly(['name','dmId','dmName','dmPresenceId','turnId','round','createdAt'])
+        && request.resource.data.keys().hasOnly(['name','dmId','dmName','dmPresenceId','turnId','round','createdAt','openedAt'])
+        && request.resource.data.openedAt == request.time
         && request.resource.data.dmId == request.auth.uid
         && request.resource.data.dmName is string && request.resource.data.dmName.size() <= 80
         && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 100
@@ -426,7 +457,7 @@ service cloud.firestore {
         function validRow() {
           let next = request.resource.data;
           return next.keys().hasOnly(['schemaVersion','publicRow','apVisibility','visibility','name','characterId',
-              'instance','status','death','initiative','createdAt','wis','initiativeBonus'])
+              'addedBy','addedOwner','authorizedAt','instance','status','death','initiative','createdAt','wis','initiativeBonus'])
             && next.schemaVersion == 3
             && next.status in ['unknown','fighting','stunned','defeated','downed']
             && next.publicRow == (next.status != 'unknown')
@@ -448,8 +479,32 @@ service cloud.firestore {
         }
         allow read: if battleDm(battleId) || (resource.data.schemaVersion == 3 && resource.data.publicRow == true
           && exists(/databases/$(database)/documents/trackedBattles/$(battleId)));
-        allow create: if battleDm(battleId) && battleIsOpen() && validRow()
-          && request.resource.data.status == 'unknown' && request.resource.data.apVisibility == 'default';
+        function enrollment(next) {
+          let source = get(/databases/$(database)/documents/characters/$(next.characterId)).data;
+          return rowId == 'character-' + next.characterId && next.instance == null
+            && next.addedBy == request.auth.uid && next.addedOwner == source.userId
+            && next.authorizedAt == request.time && mayLink(source, request.auth.uid);
+        }
+        function dmOnlyRow(next) {
+          return battleDm(battleId) && !next.keys().hasAny(['addedBy','addedOwner','authorizedAt'])
+            && (next.characterId == '' || (next.instance is int && next.instance > 0
+              && mayLink(get(/databases/$(database)/documents/characters/$(next.characterId)).data, request.auth.uid)));
+        }
+        allow get: if signedIn() && (!exists(/databases/$(database)/documents/trackedBattles/$(battleId)/combatants/$(rowId))
+          || (resource.data.instance == null && resource.data.characterId != ''
+            && mayLink(get(/databases/$(database)/documents/characters/$(resource.data.characterId)).data, request.auth.uid)));
+        allow create: if signedIn() && battleIsOpen() && validRow()
+          && request.resource.data.status == 'unknown' && request.resource.data.apVisibility == 'default'
+          && request.resource.data.visibility.values().hasOnly(['default'])
+          && request.resource.data.initiative == null && !request.resource.data.keys().hasAny(['death'])
+          && (dmOnlyRow(request.resource.data) || enrollment(request.resource.data));
+        // Existing links require explicit enrollment, never infer consent from visibility.
+        allow update: if signedIn() && battleIsOpen() && validRow()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['addedBy','addedOwner','authorizedAt'])
+          && (enrollment(request.resource.data)
+            || (!request.resource.data.keys().hasAny(['addedBy','addedOwner','authorizedAt'])
+              && resource.data.instance == null && resource.data.characterId != ''
+              && mayLink(get(/databases/$(database)/documents/characters/$(resource.data.characterId)).data, request.auth.uid)));
         allow update: if battleDm(battleId) && validRow() && validUpdate()
           && (request.resource.data.status in ['fighting','downed']
             || getAfter(/databases/$(database)/documents/trackedBattles/$(battleId)).data.turnId != rowId);

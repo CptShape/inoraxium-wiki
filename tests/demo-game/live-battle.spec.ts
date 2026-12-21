@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { deleteApp, initializeApp } from 'firebase/app';
-import { collection, connectFirestoreEmulator, doc, getDocFromServer, getDocs, getFirestore, query, setDoc, updateDoc, where } from 'firebase/firestore';
+import { collection, connectFirestoreEmulator, doc, getDocFromServer, getDocs, getFirestore, query, serverTimestamp, setDoc, updateDoc, where } from 'firebase/firestore';
 
 test.skip(process.env.BATTLE_TEST_EMULATOR !== '1','Start the demo-tracked-battles Firestore emulator and set BATTLE_TEST_EMULATOR=1.');
 
@@ -119,7 +119,7 @@ test('public lobby, private additions, initiative and live DM transfer', async (
     await expect(result).toHaveAttribute('title',/d20: \d+, \d+ · kept/);
     await expect(observer.locator('.bt-chat li')).toHaveCount(2);
     await expect(owner.getByRole('row').filter({hasText:'Elara Vane'}).getByRole('meter',{name:'Reaction AP'})).toHaveAttribute('value','2');
-    await expect(owner.getByRole('row').filter({hasText:'Elara Vane'}).locator('.battle-ap-reaction')).toContainText('4');
+    await expect(owner.getByLabel('Elara Vane Reaction AP')).toHaveValue('4');
     await expect(result).toHaveAttribute('title',/WIS 2 · Initiative 3/);
     await expect(observer.getByRole('row').filter({hasText:'Elara Vane'}).locator('td').nth(4)).toHaveText(await result.innerText());
     await owner.getByRole('button',{name:'Start Turn'}).click();
@@ -399,7 +399,7 @@ test('DM migrates old public vitals and keeps hidden AP private',async({page,req
   const battle=doc(db,'trackedBattles',uid);
   const row=doc(battle,'combatants','legacy');
   try {
-    await setDoc(battle,{name:uid,dmId:uid,dmName:'DM',dmPresenceId:'',turnId:null,round:0,createdAt:Date.now()});
+    await setDoc(battle,{name:uid,dmId:uid,dmName:'DM',dmPresenceId:'',turnId:null,round:0,createdAt:Date.now(),openedAt:serverTimestamp()});
     const meter={mapValue:{fields:{current:{integerValue:'34'},max:{integerValue:'50'}}}};
     const seed=await request.patch('http://127.0.0.1:8087/v1/projects/demo-tracked-battles/databases/(default)/documents/'+row.path,{
       headers:{Authorization:'Bearer owner'},data:{fields:{
@@ -418,4 +418,103 @@ test('DM migrates old public vitals and keeps hidden AP private',async({page,req
     expect(data).toMatchObject({schemaVersion:3,apVisibility:'hidden',visibility:{hp:'default'}});
     expect(data).not.toHaveProperty('vitals');
   } finally {await deleteApp(app);}
+});
+
+test('only an editor can enroll a sheet and the current DM edits the original until removal', async ({browser})=>{
+  const dm = await browser.newPage();
+  const player = await browser.newPage();
+  const title = 'grant-'+Date.now();
+  const uid = title+'-dm';
+  const owner = title+'-player';
+  const app = initializeApp({projectId:'demo-tracked-battles'},title);
+  const db = getFirestore(app);
+  connectFirestoreEmulator(db,'127.0.0.1',8087,{mockUserToken:{sub:uid}});
+  const source = doc(db,'characters',owner+'-goblin');
+  const denied = {code:'permission-denied'};
+  try {
+    await useEmulator(player,owner,'Player');
+    await useEmulator(dm,uid,'Master',owner);
+    await dm.getByRole('button',{name:'New Battle'}).click();
+    await dm.getByLabel('Battle name').fill(title);
+    await dm.getByRole('button',{name:'Create Battle'}).click();
+    await player.locator('.battle-tile').filter({hasText:title}).click();
+    await dm.getByRole('button',{name:'Add Character'}).click();
+    await expect(dm.getByText('No characters match this search.')).toBeVisible();
+    await dm.keyboard.press('Escape');
+    await expect(getDocFromServer(source)).rejects.toMatchObject(denied);
+    const battle = (await getDocs(query(collection(db,'trackedBattles'),where('name','==',title)))).docs[0];
+    const add = async ()=>{
+      await player.getByRole('button',{name:'Add my character'}).click();
+      await expect(player.getByRole('button',{name:'Quick Character'})).toHaveCount(0);
+      await player.getByRole('dialog').getByRole('button',{name:/Mire Goblin/}).click();
+      await player.getByRole('button',{name:'Add to battle'}).click();
+      await expect(player.getByRole('dialog')).toHaveCount(0);
+    };
+    await add();
+    const cap = dm.getByLabel('Mire Goblin Combat AP',{exact:true});
+    await expect(cap).toHaveValue('2',{timeout:12000});
+    const row = doc(battle.ref,'combatants','character-'+source.id);
+    const data = (await getDocFromServer(row)).data()!;
+    await expect(setDoc(doc(battle.ref,'combatants','character-'+owner+'-elara'),
+      {...data,characterId:owner+'-elara',addedBy:uid,authorizedAt:serverTimestamp()})).rejects.toMatchObject(denied);
+    await expect(updateDoc(source,{controlUserIds:[uid]})).rejects.toMatchObject(denied);
+    await expect(updateDoc(source,{visibility:'public'})).rejects.toMatchObject(denied);
+    await cap.fill('1');
+    await cap.press('Enter');
+    const saved = async ()=>(await getDocFromServer(source)).data()?.bars[0].currentValue;
+    await expect.poll(saved).toBe('1');
+    await dm.getByRole('button',{name:'Mire Goblin',exact:true}).click();
+    const panel = dm.getByRole('region',{name:'Mire Goblin character sheet'});
+    await panel.getByRole('button',{name:'Attributes',exact:true}).click();
+    await panel.getByRole('textbox',{name:'Current Combat AP',exact:true}).fill('3');
+    await expect.poll(saved).toBe('3');
+    await dm.getByRole('button',{name:'Close character sheet'}).click();
+    await dm.getByLabel('Status for Mire Goblin').selectOption('fighting');
+    await dm.getByRole('button',{name:'Mire Goblin',exact:true}).click();
+    await dm.getByRole('button',{name:'Roll an attribute'}).click();
+    await dm.getByRole('button',{name:'Roll d20'}).click();
+    await dm.getByRole('dialog').getByRole('button',{name:'Close',exact:true}).click();
+    await dm.getByRole('button',{name:'Close character sheet'}).click();
+    const log = dm.locator('.bt-chat button').filter({hasText:'WIS'});
+    await log.click();
+    const resolve = dm.getByRole('dialog');
+    await resolve.getByLabel('Hedef grubu').fill('Hedef');
+    await resolve.getByLabel('Etki',{exact:true}).selectOption('status');
+    await resolve.getByLabel('Statü adı').fill('Frozen');
+    await resolve.getByRole('spinbutton',{name:'AC değişimi'}).fill('-2');
+    await resolve.getByText('Kaydet ve hedef seç').click();
+    await resolve.getByRole('button',{name:'Mire Goblin'}).click();
+    await resolve.getByText('Seçimim bitti').click();
+    await resolve.getByRole('button',{name:'Uygula'}).click();
+    await expect(log).toContainText('Uygulandı');
+    expect((await getDocFromServer(source)).data()?.statuses).toHaveLength(1);
+    await log.click();
+    await resolve.getByRole('button',{name:'Geri al'}).click();
+    await expect(log).toContainText('Hedef seç');
+    expect((await getDocFromServer(source)).data()?.statuses).toHaveLength(0);
+    await dm.getByRole('button',{name:'Make Player the DM'}).click();
+    await dm.getByRole('button',{name:'Make Player DM',exact:true}).click();
+    await expect(player.getByRole('button',{name:'Add Character'})).toBeVisible();
+    await expect(getDocFromServer(source)).rejects.toMatchObject(denied);
+    await player.getByRole('button',{name:'Make Master the DM'}).click();
+    await player.getByRole('button',{name:'Make Master DM',exact:true}).click();
+    await expect(cap).toHaveValue('3');
+    await player.getByRole('button',{name:'Add my character'}).click();
+    await player.getByRole('dialog').getByRole('button',{name:/Mire Goblin/}).click();
+    await player.getByRole('button',{name:'DM iznini geri al'}).click();
+    await expect(player.getByRole('dialog')).toHaveCount(0);
+    await expect(getDocFromServer(source)).rejects.toMatchObject(denied);
+    await player.getByRole('button',{name:'Add my character'}).click();
+    await player.getByRole('dialog').getByRole('button',{name:/Mire Goblin/}).click();
+    await player.getByRole('button',{name:'Bağlantıyı onayla'}).click();
+    await expect(player.getByRole('dialog')).toHaveCount(0);
+    await expect.poll(saved).toBe('3');
+    expect((await getDocFromServer(row)).data()?.createdAt).toBe(data.createdAt);
+    await dm.getByRole('button',{name:'Remove Mire Goblin'}).click();
+    await expect(cap).toHaveCount(0);
+    await expect(getDocFromServer(source)).rejects.toMatchObject(denied);
+    await expect(updateDoc(source,{name:'unauthorized'})).rejects.toMatchObject(denied);
+  } finally {
+    await Promise.all([dm.close(),player.close(),deleteApp(app)]);
+  }
 });

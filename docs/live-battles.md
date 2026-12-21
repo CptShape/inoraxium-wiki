@@ -2,6 +2,16 @@
 
 Open Tools → Battle Tracker. A Google sign-in is required to create a live battle and to appear in its viewer list. Public battles can be viewed without signing in. The current DM edits the roster, advances turns, and rolls initiative. The original on-device tracker remains available through Local tracker.
 
+## Linking a character
+
+Signed-in players use **Add my character**. DMs use **Add Character**. Only owners and explicit controllers can link a character or use it as an instance source. Viewing a public or shared sheet, being the battle DM or having site administration privileges alone does not qualify. Quick Character and numbered instances remain DM tools.
+
+Linking authorizes the current DM to read the full original sheet and persist gameplay edits, including AP, HP, statuses, chat effects and embedded sheet actions. Other players retain their existing access. This permission follows the DM role until removal, revocation or battle deletion. It cannot change ownership, sharing, public visibility or delete the character. The battle does not grant permanent controller rights.
+
+For an existing row from before enrollment, select the character again and click **Bağlantıyı onayla**. This preserves initiative, visibility and turn order. Use **DM iznini geri al** in the same dialog to withdraw the grant without removing the row. This leaves independently held rights and the last tracker snapshot intact.
+
+Firestore checks enrollment against the current owner and controllers. The per-DM battleGrants document only points to the battle used for authorization. It grants nothing without an active matching row, enrollment timestamp and DM role. Reopen the relevant battle if the same DM links the same sheet in multiple battles and subsequently removes it from one.
+
 ## Initiative and turns
 
 `1d20 + @wis_mod + @initiative`
@@ -14,9 +24,9 @@ Order is descending total. Ties follow entry order. The turn advances through Fi
 
 ## Visibility and AP
 
-Every new combatant starts Unknown. Its Firestore document can be read only by the current DM. Choosing another status reveals it. Hiding or removing the current combatant clears the turn marker if applicable.
+Every new combatant starts Unknown. It appears only in the DM's roster. Owners and controllers can check their own link directly. Choosing another status reveals it. Hiding or removing the current combatant clears the turn marker if applicable.
 
-Click a combatant's name to open its sheet below the tracker. Linked sheets use the existing character's access and automatic saving. Instances copy the source sheet into the battle, with independent bars, spells, inventory and statuses. Quick Character creates a battle-only sheet from the entered name, AC, armor type, armor, HP, AP maxima, six main attributes (default 10) and initiative bonus. The current DM can edit both types of battle-only sheets. Instance names increment even after an older instance is removed.
+Click a combatant's name to open its sheet below the tracker. Linked sheets use automatic saving, including edits made under the current DM's battle permission. Instances copy the source sheet into the battle, with independent bars, spells, inventory and statuses. Quick Character creates a battle-only sheet from the entered name, AC, armor type, armor, HP, AP maxima, six main attributes (default 10) and initiative bonus. The current DM can edit both types of battle-only sheets. Instance names increment even after an older instance is removed.
 
 Open the gear in Action → Visibility to set Action Points, Armor, HP, AC and Armor Type individually. The DM always sees these fields. Default follows linked-sheet read access and is DM-only for temporary sheets. Hidden is DM-only and Revealed is public for visible rows. Each field lives in a separately protected document. A hidden value displays as ? with a placeholder meter. Tracker settings leave independent access to the source character unchanged.
 
@@ -32,7 +42,7 @@ The Armor / HP column reads HP and Armor bars and the AC and Armor Type attribut
 
 Next Turn applies the saved sheet’s End Turn rules to the selected character, or to the acting character when no sheet is selected. Start Turn only starts the encounter. Resource bars follow their configured reset trigger. Standard AP bars on older sheets without resource settings refill to their maximum at End Turn.
 
-Remove applies End Battle to that character. Delete battle applies it to all remaining combatants before removing the battle. A linked character is updated only if the DM already has permission to edit it. The tracker reports read-only or unavailable sheets. A deletion interrupted by a connection error can be resumed from the battle.
+Remove applies End Battle to that character. Delete battle applies it to all remaining combatants before removing the battle. This uses the enrollment or the DM’s independent sheet permissions before removing each row. The tracker reports read-only or unavailable sheets. A deletion interrupted by a connection error can be resumed from the battle.
 
 ## Viewers and DM transfer
 

@@ -67,6 +67,8 @@ export interface CombatSnapshot {
   initiativeBonus: number;
 }
 export interface BattleCombatant extends Omit<CombatSnapshot, 'ap' | 'vitals'> {
+  addedBy?: string;
+  addedOwner?: string;
   id: string;
   name: string;
   characterId: string;

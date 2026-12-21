@@ -789,10 +789,11 @@ interface CharactersProps {
   onBattleResult?:(message:BattleMessage)=>void;
   embeddedMode?: boolean;
   embeddedSheet?: CharacterData;
+  embeddedBattleDm?: boolean;
   saveEmbeddedTemporary?: (edit: SheetEdit) => Promise<CharacterData>;
 }
 
-export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embeddedCharacterId = null, embeddedMode = false, embeddedSheet, saveEmbeddedTemporary }) => {
+export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embeddedCharacterId = null, embeddedMode = false, embeddedSheet, embeddedBattleDm = false, saveEmbeddedTemporary }) => {
   const temporary = !!saveEmbeddedTemporary;
   const providedSheet = !!embeddedSheet;
   const [userId, setUserId] = useState<string | null>(null);
@@ -1876,7 +1877,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
   const canTransferCharacterOwner = !!selectedCharacter && (isAdmin || isSelectedCharacterOwnedByUser);
   const canManageControlAccess = canTransferCharacterOwner;
   const canManageViewAccess = !!selectedCharacter && (isAdmin || isSelectedCharacterOwnedByUser || isSelectedCharacterControlledByUser);
-  const isCharacterOwner = !!selectedCharacter && (temporary || isAdmin || isSelectedCharacterOwnedByUser || isSelectedCharacterControlledByUser);
+  const isCharacterOwner = !!selectedCharacter && (temporary || embeddedBattleDm || isAdmin || isSelectedCharacterOwnedByUser || isSelectedCharacterControlledByUser);
   const canEditInventory = isCharacterOwner;
   const rerollButton = lastRoll && isCharacterOwner && isViewingSheet ? (
     <button className="reroll-btn" disabled={rerolls < 1 || castBusy}
@@ -1902,7 +1903,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
       ? 'Owner'
       : isSelectedCharacterControlledByUser
         ? 'Control'
-        : isSelectedCharacterViewedByUser
+        : embeddedBattleDm ? 'Battle DM' : isSelectedCharacterViewedByUser
           ? 'View'
           : 'Viewer';
 
@@ -9437,7 +9438,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
               </div>
             )}
             {/* Visibility dropdown — only owner can change */}
-            {temporary ? null : isCharacterOwner ? (
+            {temporary || selectedAccessRole === "Battle DM" ? null : isCharacterOwner ? (
               <>
                 <select
                   value={editVisibility}

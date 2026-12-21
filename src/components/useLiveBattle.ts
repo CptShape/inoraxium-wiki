@@ -69,14 +69,14 @@ export function useLiveBattle(store: EncounterStore, id: string, uid: string | n
     };
   }, [store,id,battle?.id,battle?.closing,uid,name]);
 
-  const linked = JSON.stringify(rows.filter(row => row.visibility && row.instance === null && row.characterId).map(row => [row.id,row.characterId]).sort((a,b) => a[0].localeCompare(b[0])));
+  const linked = JSON.stringify(rows.filter(row => row.visibility && row.instance === null && row.characterId).map(row => [row.id,row.characterId,row.addedBy ?? "",row.addedOwner ?? ""]).sort((a,b) => a[0].localeCompare(b[0])));
   useEffect(() => {
     if (!dm || battle?.closing) return;
     let active = true;
     const unavailable = new Set<string>();
     setSourceError(false);
-    const links = JSON.parse(linked) as [string,string][];
-    const dispose = links.map(([rowId,charId]) => {
+    const links = JSON.parse(linked) as [string,string,string,string][];
+    const dispose = links.map(([rowId,charId,addedBy,owner]) => {
       let version=0;
       const mark=(failed:boolean,request:number)=>{
         if (!active || version!==request) return;
@@ -88,7 +88,7 @@ export function useLiveBattle(store: EncounterStore, id: string, uid: string | n
         const request=++version;
         if (!active || !character) return mark(true,request);
         void store.syncDirect(id,dm,rowId).then(()=>mark(false,request),()=>mark(true,request));
-      },()=>mark(true,++version));
+      },()=>mark(true,++version),addedBy && owner!==dm ? {id,uid:dm} : undefined);
     });
     return () => { active = false; dispose.forEach(fn => fn()); };
   }, [dm,id,linked,store,battle?.closing]);

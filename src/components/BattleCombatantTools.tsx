@@ -24,11 +24,11 @@ export function CombatantAp({row,id,store,uid,isDm,busy,edit}: {
   useEffect(() => {
     if (!canRequest) return;
     let active = true;
-    const unsubscribe = store.ap(id,row.id,ap => { if (active) setResult({key:accessKey,ap}); });
+    const unsubscribe = store.ap(id,row.id,ap => { if (active) setResult({key:accessKey,ap}); },!isDm && mode==='default');
     return () => { active = false; unsubscribe(); };
-  },[id,row.id,canRequest,accessKey,store]);
+  },[id,row.id,canRequest,accessKey,store,isDm,mode]);
   const ap = canRequest && result?.key === accessKey ? result.ap : undefined;
-  const editable = isDm && temporary;
+  const editable = isDm;
   return <div className="battle-ap-control" data-visibility={mode} data-available={!!ap}>
 
     <div className="battle-ap">{AP_TYPES.map(type => {
@@ -65,7 +65,7 @@ export function CombatantVitals({row,store,id,isDm,uid,open}: {
     const off = VITALS.filter(field=>isDm || policy[field]==='revealed' || (policy[field]==='default' && linked))
       .map(field=>store.vital(id,row.id,field,value=>{
         if (active) setData(prev=>({key,values:{...(prev?.key===key ? prev.values : {}),[field]:value}}));
-      }));
+      },!isDm && policy[field]==='default'));
     return ()=>{active=false;off.forEach(fn=>fn());};
   },[store,id,key,row.id,isDm,linked,hp,armor,ac,armorPolicy]);
   const vitals = data?.key===key ? data.values : undefined;

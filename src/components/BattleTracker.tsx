@@ -33,13 +33,21 @@ function BattleDialog({ title, close, children }: {title:string; close:() => voi
 const fold = (name: string) => name.toLowerCase().normalize('NFKD').replace(/\p{M}/gu,'').replace(/ı/g,'i').trim();
 const errorText = (error: unknown) => error instanceof Error ? error.message : 'Battle update failed.';
 
-function AddCombatant({uid, start, close, add, addQuick}: {
-  uid:string; start:string; close:() => void; add:(character:CharacterData, count?:number) => Promise<void>;
+function AddCombatant({store,id,isDm,uid, start, close, add, addQuick}: {
+  store:EncounterStore; id:string; isDm:boolean; uid:string; start:string; close:() => void; add:(character:CharacterData, count?:number) => Promise<void>;
   addQuick:(input:QuickCharacterInput)=>Promise<void>;
 }) {
   const [search,setSearch] = useState(start);
   const [characters,setCharacters] = useState<CharacterData[]>();
   const [picked,setPicked] = useState<CharacterData>();
+  const [link,setLink] = useState<'new'|'pending'|'linked'>();
+  useEffect(()=>{
+    if (!picked) return;
+    let active = true;
+    void store.enrollment(id,picked.id).then(state=>{ if (active) setLink(state); })
+      .catch(error=>{ if (active) setError(errorText(error)); });
+    return ()=>{ active=false; };
+  },[picked,store,id]);
   const [mode,setMode] = useState<'direct'|'instances'>('direct');
   const [quick,setQuick] = useState(false);
   const [count,setCount] = useState('1');
@@ -47,7 +55,7 @@ function AddCombatant({uid, start, close, add, addQuick}: {
   const [busy,setBusy] = useState(false);
   useEffect(() => {
     let active = true;
-    void loadCharacters(uid).then(items => { if (active) setCharacters(items); })
+    void loadCharacters(uid).then(items => { if (active) setCharacters(items.filter(c=>c.userId===uid || c.controlUserIds?.includes(uid))); })
       .catch(error => { if (active) setError(errorText(error)); });
     return () => { active = false; };
   },[uid]);
@@ -61,10 +69,10 @@ function AddCombatant({uid, start, close, add, addQuick}: {
   };
   return <BattleDialog title="Add Character" close={() => { if (!busy) close(); }}>
     <div className="battle-dialog-body">
-      <div className="battle-add-tabs" aria-label="Character source">
+      {isDm && <div className="battle-add-tabs" aria-label="Character source">
         <button type="button" aria-pressed={!quick} disabled={busy} onClick={() => { setError(''); setQuick(false); }}>Character roster</button>
         <button type="button" aria-pressed={quick} disabled={busy} onClick={() => { setError(''); setQuick(true); }}>Quick Character</button>
-      </div>
+      </div>}
       {quick ? <QuickCharacterForm busy={busy} add={input => void submit(() => addQuick(input))}/> : <>
       <label className="battle-search"><Search size={17}/><input autoFocus value={search} aria-label="Search characters"
         placeholder="Search by name, race or class" onChange={e => setSearch(e.target.value)}/></label>
@@ -72,7 +80,7 @@ function AddCombatant({uid, start, close, add, addQuick}: {
         {!characters && !error && <p>Loading characters…</p>}
         {characters && !matches.length && <p>No characters match this search.</p>}
         {matches.slice(0,60).map(c => <button key={c.id} type="button" className="battle-character-option"
-          aria-pressed={picked?.id===c.id} onClick={() => setPicked(c)}>
+          aria-pressed={picked?.id===c.id} onClick={() => { if (picked!==c) { setLink(undefined); setError(""); setPicked(c); } }}>
           <Portrait name={c.name} url={c.portraitUrl || ''}/><span><strong>{c.name}</strong><small>{[c.race,c.className].filter(Boolean).join(' · ')}</small></span>
           {picked?.id===c.id && <Check size={17} aria-hidden="true"/>}
         </button>)}
@@ -80,18 +88,22 @@ function AddCombatant({uid, start, close, add, addQuick}: {
       </div>
       <div className="battle-add-mode" aria-label="Add mode">
         <button aria-pressed={mode==='direct'} onClick={() => setMode('direct')}>Link character</button>
-        <button aria-pressed={mode==='instances'} onClick={() => setMode('instances')}>Add instances</button>
-        <p>{mode==='direct' ? 'The battle follows the saved character sheet.' : 'Numbered copies have independent character sheets.'}</p>
+        {isDm && <button aria-pressed={mode==='instances'} onClick={() => setMode('instances')}>Add instances</button>}
+        <p>{mode==='direct' ? 'Karakteri eklemek veya mevcut bağlantıyı onaylamak, karakter savaşta kaldığı sürece aktif DM’e orijinal sheet’i düzenleme yetkisi verir. DM değişirse yetki devredilir.' : 'Numbered copies have independent character sheets.'}</p>
       </div>
+      {mode==='direct' && picked && link==='linked' && <>
+        <p>Karakter zaten bağlı. İzni geri almak karakteri listede tutar. DM’in kendi düzenleme hakları korunur.</p>
+        <button type="button" disabled={busy} onClick={()=>void submit(()=>store.revoke(id,picked.id))}>DM iznini geri al</button>
+      </>}
       {mode==='instances' && <label className="battle-count">Number of instances <input type="number" value={count}
         min={1} max={20} step={1} onChange={e => setCount(e.target.value)}/></label>}
       </>}
       {error && <p role="alert">{error}</p>}
     </div>
     {quick ? <footer><span>Battle-only character</span><button className="battle-primary" form="battle-quick-form" disabled={busy}><Plus size={16}/>{busy?'Adding…':'Add Quick Character'}</button></footer> :
-    <footer><span>{picked ? picked.name + (mode==='instances' && validCount ? ' × '+count : '') : 'Select a character'}</span><button className="battle-primary" disabled={!picked||busy||(mode==='instances'&&!validCount)}
+    <footer><span>{picked ? picked.name + (mode==='instances' && validCount ? ' × '+count : '') : 'Select a character'}</span><button className="battle-primary" disabled={!picked||busy||(mode==='instances'?!validCount:!link||link==='linked')}
       onClick={() => { if (picked) void submit(() => add(picked,mode==='instances' ? Number(count) : undefined)); }}>
-      <Plus size={16}/>{busy?'Adding…':mode==='instances'?'Add instances':'Add to battle'}</button></footer>}
+      <Plus size={16}/>{busy?'Adding…':mode==='instances'?'Add instances':link==='pending'?'Bağlantıyı onayla':'Add to battle'}</button></footer>}
   </BattleDialog>;
 }
 
@@ -118,7 +130,8 @@ function useBattleSheet(store:EncounterStore, id:string, row:BattleCombatant|und
   const rowId = row?.id;
   const characterId = row?.characterId;
   const ready = row?.schemaVersion === 3;
-  const key = [id,rowId,characterId,uid,isDm,ready].join('/');
+  const grant = isDm && uid && row?.addedBy && row.addedOwner !== uid ? uid : undefined;
+  const key = [id,rowId,characterId,uid,isDm,ready,row?.addedBy,row?.addedOwner].join('/');
   useEffect(() => {
     if (!rowId || !ready || (temporary && !isDm)) return;
     let active = true;
@@ -126,9 +139,9 @@ function useBattleSheet(store:EncounterStore, id:string, row:BattleCombatant|und
       if (active) setSource({key,character,unavailable:!character});
     };
     const unsubscribe = temporary ? store.temporarySheet(id,rowId,receive,()=>receive()) :
-      store.linkedSheet(characterId!,receive,()=>receive());
+      store.linkedSheet(characterId!,receive,()=>receive(),grant ? {id,uid:grant} : undefined);
     return () => { active = false; unsubscribe(); };
-  },[id,rowId,characterId,key,ready,temporary,isDm,store]);
+  },[id,rowId,characterId,key,ready,temporary,isDm,store,grant]);
   return {
     character:source?.key === key ? source.character : undefined,
     unavailable:temporary && !isDm || (source?.key === key && source.unavailable),
@@ -165,11 +178,11 @@ function EncounterView({ store,id,uid,name,back,start }: {
     finally { setBusy(false); }
   };
   useEffect(() => {
-    if (isDm && start && !started.current) { started.current = true; setDialog('add'); }
+    if (uid && start && !started.current) { started.current = true; setDialog('add'); }
     setEvent(undefined);
     if (!isDm) {setPanel(undefined);setSetup(undefined);}
-    if (!isDm) setDialog(current => current === 'attribute' ? current : undefined);
-  },[isDm,start]);
+    if (!isDm) setDialog(current => current === 'attribute' || current === 'add' ? current : undefined);
+  },[isDm,start,uid]);
   if (!battle) return <><button onClick={() => back()}><ArrowLeft size={16}/> Battles</button>
     <p role={error?'alert':undefined}>{error || (battle===null ? 'Battle unavailable.' : 'Opening battle…')}</p></>;
   const roll=(row:string,mode:InitiativeMode|'auto',answers?:Record<string,string>)=>void run(async()=>{
@@ -202,6 +215,7 @@ function EncounterView({ store,id,uid,name,back,start }: {
         <button type="button" disabled={busy} aria-label="Delete battle" title="Delete battle" onClick={() => setDialog('delete')}><Trash2 size={16}/></button>
         <button className="battle-primary" onClick={() => setDialog('add')}><Plus size={17}/> Add Character</button>
       </div>}
+      {!isDm && uid && <button className="battle-primary" onClick={() => setDialog('add')}><Plus size={17}/> Add my character</button>}
     </header>
     <section className="battle-viewers" aria-label="Current viewers">
       <h2><Users size={16}/> Viewing now <span>{audience.length}</span></h2>
@@ -247,7 +261,7 @@ function EncounterView({ store,id,uid,name,back,start }: {
                   aria-pressed={selectedId===row.id} aria-controls={selectedId===row.id ? 'battle-active-sheet' : undefined}
                   onClick={() => setSelectedId(row.id)}><strong>{row.name}</strong></button>
                   <small>{battle.turnId===row.id ? <span className="battle-acting"><Flag size={12}/> Acting now</span>
-                    : row.status==='unknown' ? 'DM only' : !row.characterId ? 'Quick character' : row.instance===null ? 'Linked sheet' : 'Instance'}</small>
+                    : row.status==='unknown' ? 'DM only' : !row.characterId ? 'Quick character' : row.instance===null ? row.addedBy ? 'Linked sheet' : 'DM izni bekleniyor' : 'Instance'}</small>
                 </div></td>
                 <td><CombatantVitals row={row} store={store} id={id} isDm={isDm} uid={uid} open={key=>setPanel({id:row.id,key})}/></td>
                 <td><Initiative row={row} isDm={isDm} busy={busy}
@@ -270,7 +284,8 @@ function EncounterView({ store,id,uid,name,back,start }: {
           <header><h2>{selected.name} <small>{sheet.temporary ? 'Battle-only sheet' : 'Character sheet'}</small></h2>
             <button type="button" aria-label="Close character sheet" onClick={() => { setDialog(undefined); setSelectedId(''); }}><X size={16}/></button></header>
           {sheet.character ? <div className="battle-embedded-sheet">
-            <Characters onBattleResult={post} key={selected.id} embeddedMode embeddedCharacterId={sheet.character.id} embeddedSheet={sheet.character}
+            <Characters embeddedBattleDm={isDm && !!selected.addedBy && selected.addedOwner===sheet.character.userId &&
+              (selected.addedBy===sheet.character.userId || !!sheet.character.controlUserIds?.includes(selected.addedBy))} onBattleResult={post} key={selected.id} embeddedMode embeddedCharacterId={sheet.character.id} embeddedSheet={sheet.character}
               saveEmbeddedTemporary={sheet.temporary ? edit => store.saveTemporary(id,uid!,selected.id,edit) : undefined}/>
           </div> : <p role="status">{sheet.unavailable ? 'This character sheet is unavailable to you.' : 'Loading character sheet…'}</p>}
         </section>}
@@ -312,8 +327,11 @@ function EncounterView({ store,id,uid,name,back,start }: {
     {dialog==='attribute' && sheet.character && <BattleDialog title={'Attribute roll · '+sheet.character.name} close={() => setDialog(undefined)}>
       <AttributeRollForm log={post} key={sheet.character.id} character={sheet.character} close={() => setDialog(undefined)}/>
     </BattleDialog>}
-    {dialog==='add' && isDm && <AddCombatant uid={uid!} start={start} close={() => setDialog(undefined)}
-      add={(character,count) => store.add(id,uid!,character,count)} addQuick={input => store.addQuick(id,uid!,input)}/>}
+    {dialog==='add' && uid && <AddCombatant key={String(isDm)} store={store} id={id} isDm={isDm} uid={uid} start={start} close={() => setDialog(undefined)}
+      add={async (character,count) => {
+        await store.add(id,uid,character,count);
+        if (!isDm) setNotice(character.name+' bağlandı. Yeni karakterler DM durumlarını değiştirene kadar gizli kalır.');
+      }} addQuick={input => store.addQuick(id,uid!,input)}/>}
     {dialog && typeof dialog==='object' && 'status' in dialog && isDm &&
       <BattleDialog title={'Initiative · '+dialog.name} close={() => setDialog(undefined)}>
         <div className="battle-dialog-body"><p>{INITIATIVE_FORMULA}</p></div>

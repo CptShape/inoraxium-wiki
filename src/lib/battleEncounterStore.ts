@@ -42,6 +42,20 @@ export async function openEncounterStore(dbOverride?: Firestore) {
   };
   const sheetRef = (id: string, row: string) => doc(db,'trackedBattles',id,'combatants',row,'details','sheet');
   const viewers = (id: string) => collection(db,'trackedBattles',id,'viewers');
+  // After DM transfer the old listeners can still be shutting down. Check
+  // default visibility outside the watch stream before attaching as a viewer.
+  const watchField = <T>(ref: ReturnType<typeof apRef>, checkAccess:boolean, field:string, receive:(value:T|undefined)=>void) => {
+    const listen = () => onSnapshot(ref,{includeMetadataChanges:true},snap=>{
+      if (!snap.metadata.fromCache) receive(snap.data()?.[field]);
+    },()=>receive(undefined));
+    if (!checkAccess) return listen();
+    let active = true;
+    let stop: (()=>void) | undefined;
+    void runTransaction(db,async tx=>{await tx.get(ref);})
+      .then(()=>{ if (active) stop=listen(); })
+      .catch(()=>{ if (active) receive(undefined); });
+    return ()=>{ active=false; stop?.(); };
+  };
   const dm = async (tx: Transaction, id: string, uid: string, allowClosing = false) => {
     const battle = (await tx.get(battleRef(id))).data() as Encounter | undefined;
     if (!battle || battle.dmId !== uid) throw Error('Only the current DM can make this change.');
@@ -69,7 +83,9 @@ export async function openEncounterStore(dbOverride?: Firestore) {
       const snapshot = await tx.get(ref);
       if (!snapshot.exists()) return {linked};
       const character = {...snapshot.data(), id:ref.id} as CharacterData;
-      const editable = character.userId === uid || character.controlUserIds?.includes(uid)
+      const enrolled = row.addedOwner === character.userId && !!row.addedBy &&
+        (row.addedBy === character.userId || character.controlUserIds?.includes(row.addedBy));
+      const editable = enrolled || character.userId === uid || character.controlUserIds?.includes(uid)
         || (await tx.get(doc(db,'adminUsers',uid))).exists();
       return {character:editable ? character : undefined, readable:character,linked};
     } catch (error) {
@@ -142,7 +158,7 @@ export async function openEncounterStore(dbOverride?: Firestore) {
           const data=(await tx.get(rowRef(id,row))).data() as BattleCombatant|undefined;
           if (!data) throw Error('Hedef artık savaşta değil.');
           const source=await readSheet(tx,id,{...data,id:row},uid);
-          if (!source.character) throw Error(data.name+' · Bu karaktere yazma izni yok.');
+          if (!source.character) throw Error(data.name+' · Karakter sahibi Add my character ile bu savaşa karakterini bağlamalı.');
           return {row,data,character:source.character,linked:source.linked};
         }));
         let index=0;
@@ -186,19 +202,23 @@ export async function openEncounterStore(dbOverride?: Firestore) {
             time:data.time.toMillis(),private:secret,revision:data.revision??0,groups,proposal,applied:data.applied};
         }));
       },fail),
-    vital: (id:string,row:string,key:Vital,receive:(value:CombatSnapshot['vitals'][Vital]|undefined)=>void) =>
-      onSnapshot(vitalRef(id,row,key),{includeMetadataChanges:true},snap=>{
-        if (!snap.metadata.fromCache) receive(snap.data()?.value);
-      },()=>receive(undefined)),
-    ap: (id: string, row: string, receive: (ap: CombatSnapshot['ap'] | undefined) => void) =>
-      onSnapshot(apRef(id,row),{includeMetadataChanges:true},snapshot => {
-        if (!snapshot.metadata.fromCache) receive(snapshot.data()?.ap);
-      },() => receive(undefined)),
-    linkedSheet: (characterId: string, receive: (sheet: CharacterData | undefined) => void, fail: OnError) =>
-      onSnapshot(doc(db,'characters',characterId),{includeMetadataChanges:true},snapshot => {
+    vital: (id:string,row:string,key:Vital,receive:(value:CombatSnapshot['vitals'][Vital]|undefined)=>void,checkAccess=false) =>
+      watchField(vitalRef(id,row,key),checkAccess,'value',receive),
+    ap: (id:string,row:string,receive:(ap:CombatSnapshot['ap']|undefined)=>void,checkAccess=false) =>
+      watchField(apRef(id,row),checkAccess,'ap',receive),
+    linkedSheet: (characterId: string, receive: (sheet: CharacterData | undefined) => void, fail: OnError, grant?: {id:string;uid:string}) => {
+      const listen = () => onSnapshot(doc(db,'characters',characterId),{includeMetadataChanges:true},snapshot => {
         if (!snapshot.metadata.fromCache)
           receive(snapshot.exists() ? {...snapshot.data(),id:snapshot.id} as CharacterData : undefined);
-      },fail),
+      },fail);
+      if (!grant) return listen();
+      let active = true;
+      let stop: (()=>void) | undefined;
+      void setDoc(doc(linkedRef(characterId),'battleGrants',grant.uid),{battleId:grant.id})
+        .then(()=>{ if (active) stop = listen(); })
+        .catch(error=>{ if (active) fail(error); });
+      return () => { active = false; stop?.(); };
+    },
     temporarySheet: (id: string, row: string, receive: (sheet: CharacterData | undefined) => void, fail: OnError) =>
       onSnapshot(sheetRef(id,row),{includeMetadataChanges:true},snapshot => {
         if (!snapshot.metadata.fromCache) receive(snapshot.data()?.character);
@@ -230,33 +250,57 @@ export async function openEncounterStore(dbOverride?: Firestore) {
       if (!clean || clean.length > 100) throw Error('Enter a battle name with 1–100 characters.');
       await setDoc(ref,{
         name:clean, dmId:account.uid, dmName:account.name, dmPresenceId:'',
-        turnId:null, round:0, createdAt:Date.now(),
+        turnId:null, round:0, createdAt:Date.now(), openedAt:serverTimestamp(),
       });
       return ref.id;
     },
+    enrollment: async (id:string, characterId:string) => {
+      const row = await getDocFromServer(rowRef(id,'character-'+characterId));
+      return row.exists() ? row.data().addedBy ? 'linked' : 'pending' : 'new';
+    },
+    revoke: (id:string, characterId:string) => sdk.updateDoc(rowRef(id,'character-'+characterId),{
+      addedBy:deleteField(),addedOwner:deleteField(),authorizedAt:deleteField()
+    }),
     add: (id: string, uid: string, character: CharacterData, count?: number) => {
       if (count !== undefined && (!Number.isInteger(count) || count < 1 || count > 20)) throw Error('Choose 1–20 instances.');
       const rows = collection(db,'trackedBattles',id,'combatants');
       const sequence = sequenceRef(id);
 
       return runTransaction(db,async tx => {
-        await dm(tx,id,uid);
-        const counts = (await tx.get(sequence)).data() || {};
+        const battle = (await tx.get(battleRef(id))).data();
+        if (!battle || battle.closing) throw Error('Battle unavailable.');
+        const isDm = battle.dmId === uid;
+        if (!isDm && count !== undefined) throw Error('Only the DM can add instances.');
+        const source = (await tx.get(linkedRef(character.id))).data() as CharacterData | undefined;
+        if (!source || !(source.userId === uid || source.controlUserIds?.includes(uid)))
+          throw Error('Sadece kendi karakterini veya kontrol yetkin olan bir karakteri ekleyebilirsin.');
+        const current = {...source,id:character.id};
         const directRef = rowRef(id,'character-' + character.id);
-        if (count === undefined && (await tx.get(directRef)).exists())
-          throw Error('This character is already linked. Choose instances to add independent copies.');
+        const enrollment = {addedBy:uid,addedOwner:current.userId,authorizedAt:serverTimestamp()};
+        if (count === undefined) {
+          const existing = (await tx.get(directRef)).data();
+          if (existing) {
+            if (existing.addedBy === uid && existing.addedOwner === current.userId)
+              throw Error('This character is already linked.');
+            tx.update(directRef,enrollment);
+            return;
+          }
+        }
+        const counts = count === undefined ? {} : (await tx.get(sequence)).data() || {};
         const first = Number(counts[character.id] || 0) + 1;
         const createdAt = Date.now();
         for (let offset=0; offset < (count ?? 1); offset++) {
           const instance = count === undefined ? null : first + offset;
           const ref = instance === null ? directRef : doc(rows);
-          const name = instance === null ? character.name : character.name + ' ' + instance;
-          const sheet = instance === null ? character : temporaryCharacter(character,ref.id,name);
+          const name = instance === null ? current.name : current.name + ' ' + instance;
+          const sheet = instance === null ? current : temporaryCharacter(current,ref.id,name);
           const {ap,vitals,...stats} = combatSnapshot(sheet);
           tx.set(ref,{
             ...stats, visibility:DEFAULT_VISIBILITY, schemaVersion:3, publicRow:false, apVisibility:'default', characterId:character.id, name, instance,
             status:'unknown', initiative:null, createdAt:createdAt+offset,
+            ...(instance === null ? enrollment : {}),
           });
+          if (!isDm) continue; // The DM's listener publishes private stats.
           writeVitals(tx,id,ref.id,vitals);
           tx.set(apRef(id,ref.id),{ap});
           if (instance !== null) tx.set(sheetRef(id,ref.id),{character:stripUndefinedDeep(sheet)});
@@ -477,10 +521,16 @@ export async function openEncounterStore(dbOverride?: Firestore) {
     }),
     updateAp: (id: string, uid: string, row: string, type: ApType, value: number) => runTransaction(db,async tx => {
       await dm(tx,id,uid);
-      const character = (await tx.get(sheetRef(id,row))).data()?.character as CharacterData | undefined;
-      if (!character) throw Error('Linked AP is managed on the original character sheet.');
+      const record=(await tx.get(rowRef(id,row))).data() as BattleCombatant|undefined;
+      if (!record) throw Error('Combatant no longer exists.');
+      const {character,linked}=await readSheet(tx,id,{...record,id:row},uid);
+      if (!character) throw Error('Character sheet unavailable.');
       if (!Number.isFinite(value) || value < 0 || value > 100000) throw Error('Enter an AP value from 0 to 100,000.');
-      writeTemporary(tx,id,row,setBattleAp(character,type,value));
+      const updated=setBattleAp(character,type,value);
+      if (linked) {
+        tx.update(linkedRef(character.id),{bars:stripUndefinedDeep(updated.bars),updatedAt:Date.now()});
+        writeStats(tx,id,row,combatSnapshot(updated));
+      } else writeTemporary(tx,id,row,updated);
     }),
     transfer: (id: string, uid: string, viewerId: string) => runTransaction(db,async tx => {
       await dm(tx,id,uid);
