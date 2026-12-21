@@ -18,6 +18,8 @@ export interface BattleResources {
   perKill:number;
   initial:number;
   initiative?:number;
+  initiativeBonus?:number;
+  advantage?:boolean;
   reaction?: {id:string; before:number};
   choices:string[];
 }
@@ -51,9 +53,9 @@ export function startPlan(prompts: StartPrompt[], answers: Record<string,string>
   const error = reaction && (!bar || !Number.isFinite(before)) ? 'Reaction AP değeri bulunamadı.'
     : !Number.isFinite(wis) ? 'Initiative için WIS MOD bulunamadı.' : '';
   const formula = (advantage ? '2d20kh1' : '1d20') + ' + @wis_mod' + (initiative ? ' + ' + initiative : '');
-  const battle: BattleResources = { kills:0, spent:0, initial, perKill, choices,
+  const battle: BattleResources = { kills:0, spent:0, initial, perKill, choices, initiativeBonus:initiative, advantage,
     ...(reaction && bar ? {reaction:{id:bar.id,before}} : {}) };
-  return {error, battle, formula, advantage, initiative, reaction,
+  return {error, battle, answers, formula, advantage, initiative, reaction,
     bars: bars.map(b => b === bar && reaction ? {...b,currentValue:String(before + reaction)} : b)};
 }
 

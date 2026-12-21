@@ -6,6 +6,13 @@ test.skip(process.env.BATTLE_TEST_EMULATOR !== '1','Start the demo-tracked-battl
 
 const characters = [
   {id:'elara',name:'Elara Vane',race:'Elf',className:'Arcanist',visibility:'public',sendToSpreadsheet:false,mainAttributes:[{id:'wis',name:'WIS',value:'14'}],
+    spells:[{id:'bolt',name:'Ice bolt',description:'Long instructions',level:1,resourceCost:'',usageRemaining:'',totalUsage:'',
+      actions:[{id:'cast',name:'Cast',description:'',cost:'',usageRemaining:'',category:'Attack',
+        macros:[{id:'hit',name:'Attack',formula:'1d20'},{id:'damage',name:'Damage',formula:'120'}],
+        automation:{conditions:[],costs:[{kind:'bar',targetId:'bar_cap',name:'Combat AP',amount:1}],gains:[],statuses:[]}}]}],
+    inventory:[{id:'coat',name:'Mithral İplikli Diplomat Tuniği',equipped:true,quantity:1,description:'',status:'',macros:[],
+      battleStart:[{id:'mithral',kind:'choice',label:'Time',options:[
+        {label:'Night',bonus:{reaction:2,advantage:true}},{label:'Day',bonus:{reaction:1,initiative:2}}]}]}],
     skills:[{id:'initiative',name:'Initiative',value:'3'}],bars:[
       {id:'bar_cap',name:'Combat AP',currentValue:'3',maxValue:'4',mode:'resource',resetValue:'4',resetTrigger:'turn-end'},
       {id:'bar_focus',name:'Focus',currentValue:'3',maxValue:'',mode:'resource',resetValue:'7',resetTrigger:'battle-end'},
@@ -71,9 +78,11 @@ test('public lobby, private additions, initiative and live DM transfer', async (
   const auditDb=getFirestore(auditApp);
   connectFirestoreEmulator(auditDb,'127.0.0.1',8087,{mockUserToken:{sub:'jon-'+marker}});
   try {
-    const title='The Siege of Rimegate';
+    test.setTimeout(90000);
+    const title='The Siege of Rimegate '+marker;
     await useEmulator(owner,'mara-'+marker,'Mara');
     await useEmulator(observer,'jon-'+marker,'Jon');
+    owner.setDefaultTimeout(9000);
     const listed = observer.locator('.battle-tile').filter({has:observer.getByText(title,{exact:true})});
     await expect(observer.locator('.battle-list')).toBeAttached();
     await expect(observer.getByText('Loading battles…')).toHaveCount(0);
@@ -103,7 +112,14 @@ test('public lobby, private additions, initiative and live DM transfer', async (
     }
     await owner.getByRole('button',{name:'Roll initiative for Elara Vane'}).click({button:'right'});
     await owner.getByRole('button',{name:'Advantage',exact:true}).click();
+    await owner.getByText('Night',{exact:true}).click();
+    await owner.getByRole('button',{name:'Initiative at ve başla'}).click();
     const result=owner.getByRole('button',{name:'Reroll initiative for Elara Vane'});
+    await result.click();
+    await expect(result).toHaveAttribute('title',/d20: \d+, \d+ · kept/);
+    await expect(observer.locator('.bt-chat li')).toHaveCount(2);
+    await expect(owner.getByRole('row').filter({hasText:'Elara Vane'}).getByRole('meter',{name:'Reaction AP'})).toHaveAttribute('value','2');
+    await expect(owner.getByRole('row').filter({hasText:'Elara Vane'}).locator('.battle-ap-reaction')).toContainText('4');
     await expect(result).toHaveAttribute('title',/WIS 2 · Initiative 3/);
     await expect(observer.getByRole('row').filter({hasText:'Elara Vane'}).locator('td').nth(4)).toHaveText(await result.innerText());
     await owner.getByRole('button',{name:'Start Turn'}).click();
@@ -116,15 +132,23 @@ test('public lobby, private additions, initiative and live DM transfer', async (
     await expect(goblinObserver.locator('.battle-ap-bar').first()).toHaveText('??C');
     const auditBattles=await getDocs(query(collection(auditDb,'trackedBattles'),where('name','==',title)));
     const activeBattle=auditBattles.docs.sort((a,b)=>b.data().createdAt-a.data().createdAt)[0];
-    const publicRows=await getDocs(query(collection(activeBattle.ref,'combatants'),where('publicRow','==',true)));
+    const publicRows=await getDocs(query(collection(activeBattle.ref,'combatants'),where('publicRow','==',true),where('schemaVersion','==',3)));
     const instance=publicRows.docs.find(row=>row.data().name==='Mire Goblin 1')!;
     expect(instance.data()).not.toHaveProperty('ap');
     const restrictedAp=doc(instance.ref,'details','ap');
     await expect(getDocFromServer(restrictedAp)).rejects.toMatchObject({code:'permission-denied'});
     await expect(getDocFromServer(doc(instance.ref,'details','sheet'))).rejects.toMatchObject({code:'permission-denied'});
-    await owner.getByRole('button',{name:'AP visibility for Mire Goblin 1: Default'}).click();
-    await expect(goblinOwner.locator('.battle-ap-control')).toHaveAttribute('data-available','false');
-    await owner.getByRole('button',{name:'AP visibility for Mire Goblin 1: Hidden'}).click();
+    const visibility=async(name:string,field:string,mode:string)=>{
+      await owner.getByRole('button',{name:'Settings for '+name}).click();
+      const dialog=owner.getByRole('dialog');
+      await dialog.getByLabel(field,{exact:true}).selectOption(mode);
+      await expect(dialog.getByLabel(field,{exact:true})).toHaveValue(mode);
+      await dialog.getByRole('button',{name:'Done'}).click();
+    };
+    await visibility('Mire Goblin 1','Action Points','hidden');
+    await expect(goblinOwner.locator('.battle-ap-control')).toHaveAttribute('data-available','true');
+    await expect(getDocFromServer(restrictedAp)).rejects.toMatchObject({code:'permission-denied'});
+    await visibility('Mire Goblin 1','Action Points','revealed');
     await expect(goblinObserver.getByRole('meter',{name:'Combat AP'})).toHaveAttribute('value','2');
     expect((await getDocFromServer(restrictedAp)).data()?.ap.combat.current).toBe(2);
     await owner.getByLabel('Mire Goblin 1 Combat AP').fill('1');
@@ -132,7 +156,7 @@ test('public lobby, private additions, initiative and live DM transfer', async (
     await expect(goblinObserver.locator('.battle-ap-control')).toHaveAttribute('data-available','true');
     await expect(goblinObserver.getByRole('meter',{name:'Combat AP'})).toHaveAttribute('value','1');
     await expect(owner.getByLabel('Mire Goblin 2 Combat AP')).toHaveValue('2');
-    await owner.getByRole('button',{name:'AP visibility for Mire Goblin 1: Revealed'}).click();
+    await visibility('Mire Goblin 1','Action Points','default');
     await expect(goblinObserver.locator('.battle-ap-control')).toHaveAttribute('data-available','false');
     await owner.getByRole('button',{name:'Mire Goblin 1',exact:true}).click();
     await expect(owner.getByRole('region',{name:'Mire Goblin 1 character sheet'}).getByRole('heading',{name:'Mire Goblin 1',exact:true})).toBeVisible();
@@ -142,6 +166,7 @@ test('public lobby, private additions, initiative and live DM transfer', async (
     await owner.getByRole('button',{name:'Roll d20'}).click();
     await expect(owner.locator('.battle-roll-result')).toContainText(/d20 \[\d+, \d+\].*\+ 5/);
     await owner.getByRole('dialog').getByRole('button',{name:'Close',exact:true}).click();
+    await expect(observer.locator('.bt-chat')).toContainText('WIS');
     const instanceSheet = owner.getByRole('region',{name:'Mire Goblin 1 character sheet'});
     await instanceSheet.getByRole('button',{name:'Attributes',exact:true}).click();
     await instanceSheet.getByRole('textbox',{name:'Current Combat AP',exact:true}).fill('3');
@@ -152,10 +177,13 @@ test('public lobby, private additions, initiative and live DM transfer', async (
     await owner.getByRole('button',{name:'Close character sheet'}).click();
     await owner.getByRole('button',{name:'Elara Vane',exact:true}).click();
     const linkedSheet = owner.getByRole('region',{name:'Elara Vane character sheet'});
+    await linkedSheet.getByRole('button',{name:'Cast',exact:true}).click();
+    await expect(observer.locator('.bt-chat')).toContainText(/Attack \d+ · Damage 120/);
+    await expect(observer.locator('.bt-chat')).not.toContainText('Long instructions');
     await linkedSheet.getByRole('button',{name:'Attributes',exact:true}).click();
-    await linkedSheet.getByRole('textbox',{name:'Current Combat AP',exact:true}).fill('2');
+    await linkedSheet.getByRole('textbox',{name:'Current Combat AP',exact:true}).fill('1');
     await expect(linkedSheet.locator('.sheet-live')).toHaveText(/Yerel kayıt|Güncel|Savaşta kayıtlı/);
-    await expect(observer.getByRole('row').filter({hasText:'Elara Vane'}).getByRole('meter',{name:'Combat AP'})).toHaveAttribute('value','2');
+    await expect(observer.getByRole('row').filter({hasText:'Elara Vane'}).getByRole('meter',{name:'Combat AP'})).toHaveAttribute('value','1');
     await owner.getByRole('button',{name:'Close character sheet'}).click();
     await owner.getByRole('button',{name:'Add Character'}).click();
     await owner.getByRole('button',{name:'Quick Character',exact:true}).click();
@@ -164,9 +192,45 @@ test('public lobby, private additions, initiative and live DM transfer', async (
     await owner.getByLabel('Armor Type').selectOption('4');
     await owner.getByRole('spinbutton',{name:'Armor',exact:true}).fill('6');
     await owner.getByRole('spinbutton',{name:'HP',exact:true}).fill('24');
+    await owner.getByLabel('STR',{exact:true}).fill('18');
     await owner.getByRole('button',{name:'Add Quick Character'}).click();
     await owner.getByLabel('Status for Quick Knight').selectOption('stunned');
     const knight = observer.getByRole('row').filter({hasText:'Quick Knight'});
+    await expect(knight.locator('.battle-armor-caption')).toContainText('AC ?');
+    const quick=owner.getByRole('row').filter({hasText:'Quick Knight'});
+    const change=async(field:string,input:string)=>{
+      await quick.getByRole('button',{name:field+' for Quick Knight'}).click();
+      await owner.getByLabel('New value or change').fill(input);
+      await owner.getByRole('button',{name:'Apply',exact:true}).click();
+      await expect(owner.getByRole('dialog')).toHaveCount(0);
+    };
+    await change('HP','-4');
+    await expect(quick.getByRole('meter',{name:'HP'})).toHaveAttribute('value','20');
+    await change('HP','+1');
+    await expect(quick.getByRole('meter',{name:'HP'})).toHaveAttribute('value','21');
+    await change('Armor','3');
+    await change('AC','19');
+    await expect(quick.locator('.battle-armor-caption')).toContainText('AC 19');
+    await quick.getByRole('button',{name:'AC for Quick Knight'}).click();
+    const acDialog=owner.getByRole('dialog');
+    await expect(acDialog).toContainText('AC +3');
+    await acDialog.getByText('Remove',{exact:true}).click();
+    await acDialog.getByText('Delete entire status?').click();
+    await expect(acDialog).toContainText('AC statuses · 0');
+    await acDialog.getByText('Cancel').click();
+    await visibility('Quick Knight','HP','hidden');
+    await expect(quick.getByRole('meter',{name:'HP'})).toHaveAttribute('value','21');
+    const quickRow=(await getDocs(query(collection(activeBattle.ref,'combatants'),where('publicRow','==',true),where('schemaVersion','==',3)))).docs.find(d=>d.data().name==='Quick Knight')!;
+    expect(quickRow.data()).not.toHaveProperty('vitals');
+    await expect(getDocFromServer(doc(quickRow.ref,'details','hp'))).rejects.toMatchObject({code:'permission-denied'});
+    for (const field of ['AC','Armor Type','Armor','HP']) await visibility('Quick Knight',field,'revealed');
+    await expect(knight.getByRole('meter',{name:'HP'})).toHaveAttribute('value','21');
+    await expect(knight.getByRole('meter',{name:'Armor'})).toHaveAttribute('value','3');
+    await quick.getByText('Quick Knight').click();
+    await owner.getByRole('button',{name:'Roll an attribute'}).click();
+    await expect(owner.getByRole('dialog').getByRole('combobox',{name:'Attribute',exact:true})).toContainText('STR (+4)');
+    await owner.keyboard.press('Escape');
+    await owner.getByRole('button',{name:'Close character sheet'}).click();
     await expect(knight.locator('.battle-armor-caption')).toContainText('AC 16');
     await expect(knight.locator('.battle-armor-type[data-encumbered=true] i[data-filled=true]')).toHaveCount(3);
     await expect(knight.getByRole('meter',{name:'Armor'})).toHaveAttribute('max','6');
@@ -195,24 +259,21 @@ test('public lobby, private additions, initiative and live DM transfer', async (
     await owner.getByRole('button',{name:'Remove Kaldor Flint'}).click();
     await expect(owner.getByRole('button',{name:'Remove Kaldor Flint'})).toHaveCount(0);
     expect((await getDocFromServer(doc(auditDb,'characters','mara-'+marker+'-kaldor'))).data()?.bars[0].currentValue).toBe('5');
-    const expectCompactApControl = async () => {
-      const button = await goblinOwner.getByRole('button',{name:'AP visibility for Mire Goblin 1: Default'}).boundingBox();
-      const bar = await goblinOwner.getByRole('meter',{name:'Combat AP'}).boundingBox();
-      expect(button).not.toBeNull();
-      expect(bar).not.toBeNull();
-      expect(button!.height).toBeLessThanOrEqual(20);
-      expect(Math.abs(button!.x+button!.width/2-bar!.x-bar!.width/2)).toBeLessThanOrEqual(2);
-    };
-    await expectCompactApControl();
+    await expect(goblinOwner.getByRole('button',{name:'Settings for Mire Goblin 1'})).toBeVisible();
+    await expect(owner.getByText(/A linked sheet is unavailable/)).toHaveCount(0);
+    await owner.getByRole('button',{name:'Roll initiative for Mire Goblin 3'}).click();
+    await expect(owner.locator('.bt-chat')).toContainText('Mire Goblin 3');
+    await expect(observer.locator('.bt-chat')).not.toContainText('Mire Goblin 3');
+    await expect(getDocs(collection(activeBattle.ref,'dmResults'))).rejects.toMatchObject({code:'permission-denied'});
     await owner.screenshot({path:info.outputPath('encounter.png')});
     await owner.setViewportSize({width:390,height:844});
     expect(await owner.locator('.battle-table-wrap').evaluate(el=>el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(2);
-    await expectCompactApControl();
+    await expect(goblinOwner.getByRole('button',{name:'Settings for Mire Goblin 1'})).toBeVisible();
     await owner.screenshot({path:info.outputPath('mobile.png')});
     await owner.getByRole('button',{name:'Make Jon the DM'}).click();
     await owner.getByRole('button',{name:'Make Jon DM',exact:true}).click();
     await expect(observer.getByRole('button',{name:'Add Character'})).toBeVisible();
-    await expect(observer.getByText('Mire Goblin 3',{exact:true})).toBeVisible();
+    await expect(observer.getByRole('button',{name:'Mire Goblin 3',exact:true})).toBeVisible();
     await expect(owner.getByText('Mire Goblin 3',{exact:true})).toHaveCount(0);
     await expect(owner.getByRole('button',{name:'Add Character'})).toHaveCount(0);
     await observer.getByRole('button',{name:'Battles',exact:true}).click();
@@ -269,4 +330,33 @@ test('two open sheets preserve independent bar edits and reflect remote changes'
     await expect(viewer.getByRole('button',{name:'Yeni combo'})).toHaveCount(0);
     await expect(viewer.getByTitle('Adım ekle')).toHaveCount(0);
   } finally { await a.close(); await b.close(); await viewer.close(); }
+});
+
+test('DM migrates old public vitals and keeps hidden AP private',async({page,request})=>{
+  const uid='old-'+Date.now();
+  const app=initializeApp({projectId:'demo-tracked-battles'},uid);
+  const db=getFirestore(app);
+  connectFirestoreEmulator(db,'127.0.0.1',8087,{mockUserToken:{sub:uid}});
+  const battle=doc(db,'trackedBattles',uid);
+  const row=doc(battle,'combatants','legacy');
+  try {
+    await setDoc(battle,{name:uid,dmId:uid,dmName:'DM',dmPresenceId:'',turnId:null,round:0,createdAt:Date.now()});
+    const meter={mapValue:{fields:{current:{integerValue:'34'},max:{integerValue:'50'}}}};
+    const seed=await request.patch('http://127.0.0.1:8087/v1/projects/demo-tracked-battles/databases/(default)/documents/'+row.path,{
+      headers:{Authorization:'Bearer owner'},data:{fields:{
+        schemaVersion:{integerValue:'2'},publicRow:{booleanValue:true},apVisibility:{stringValue:'hidden'},
+        name:{stringValue:'Veteran'},characterId:{stringValue:''},instance:{nullValue:null},status:{stringValue:'fighting'},
+        initiative:{nullValue:null},createdAt:{integerValue:'1'},wis:{integerValue:'2'},initiativeBonus:{integerValue:'0'},
+        vitals:{mapValue:{fields:{hp:meter,armor:meter,ac:{integerValue:'17'},armorType:{integerValue:'3'}}}}
+      }}});
+    expect(seed.ok()).toBeTruthy();
+    await setDoc(doc(row,'details','ap'),{ap:{combat:{current:2,max:4}}});
+    await useEmulator(page,uid,'DM');
+    await page.locator('.battle-tile').filter({hasText:uid}).click();
+    await expect(page.getByLabel('Veteran Combat AP')).toHaveValue('2');
+    await expect(page.getByRole('meter',{name:'HP'})).toHaveAttribute('value','34');
+    const data=(await getDocFromServer(row)).data();
+    expect(data).toMatchObject({schemaVersion:3,apVisibility:'hidden',visibility:{hp:'default'}});
+    expect(data).not.toHaveProperty('vitals');
+  } finally {await deleteApp(app);}
 });

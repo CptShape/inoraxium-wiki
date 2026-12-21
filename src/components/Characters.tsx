@@ -783,12 +783,13 @@ async function announceGalleryImages(
 
 interface CharactersProps {
   embeddedCharacterId?: string | null;
+  onBattleResult?:(text:string)=>void;
   embeddedMode?: boolean;
   embeddedSheet?: CharacterData;
   saveEmbeddedTemporary?: (edit: SheetEdit) => Promise<CharacterData>;
 }
 
-export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = null, embeddedMode = false, embeddedSheet, saveEmbeddedTemporary }) => {
+export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embeddedCharacterId = null, embeddedMode = false, embeddedSheet, saveEmbeddedTemporary }) => {
   const temporary = !!saveEmbeddedTemporary;
   const providedSheet = !!embeddedSheet;
   const [userId, setUserId] = useState<string | null>(null);
@@ -1039,6 +1040,7 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
       setCharStatuses(statuses);
       setCharInventory(inventory);
       setLastRoll(rollable ? { snapshot:JSON.stringify([inventory,statuses]), repeat:()=>finish(true) } : undefined);
+      onBattleResult?.((again?'Reroll · ':'')+group.map(r=>r.macroName+' '+r.total).join(' · '));
       setRollResults(prev => [...group, ...prev.slice(again ? group.length : 0)]);
       if (initiative) setBattle(current => current && ({...current,initiative:group[0].total}));
       showRollPopup(group[0]);
@@ -7621,6 +7623,9 @@ export const Characters: React.FC<CharactersProps> = ({ embeddedCharacterId = nu
             } : undefined);
             dismissRollPopup();
             setCastReport(report);
+            const attack = outcomes.some(line=>/saldırı|attack|hasar|damage/i.test(line)) ? outcomes : [];
+            onBattleResult?.(attack.length ? (again?'Reroll · ':'')+attack.join(' · ') :
+              report.title+' · '+(rolled ? rolled.total+' · ' : '')+report.summary.split('\n')[0].slice(0,120));
             const followUps = next.inventory.flatMap(item => (item.actions || [])
               .filter(a => a.followUpReady && a.automation).map(a => actionTitle(item, a)));
             setActionNotice(followUps.length ? followUps.join(', ') + ' · Sıradaki eylemde kullanılabilir.'

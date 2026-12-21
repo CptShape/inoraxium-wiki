@@ -69,17 +69,27 @@ export function useLiveBattle(store: EncounterStore, id: string, uid: string | n
     };
   }, [store,id,battle?.id,battle?.closing,uid,name]);
 
-  const linked = JSON.stringify(rows.filter(row => row.schemaVersion === 2 && row.instance === null && row.characterId).map(row => [row.id,row.characterId]).sort((a,b) => a[0].localeCompare(b[0])));
+  const linked = JSON.stringify(rows.filter(row => row.visibility && row.instance === null && row.characterId).map(row => [row.id,row.characterId]).sort((a,b) => a[0].localeCompare(b[0])));
   useEffect(() => {
     if (!dm || battle?.closing) return;
     let active = true;
-    const fail = () => { if (active) setSourceError(true); };
+    const unavailable = new Set<string>();
+    setSourceError(false);
     const links = JSON.parse(linked) as [string,string][];
-    const dispose = links.map(([rowId,charId]) => store.linkedSheet(charId,character => {
-      if (!active) return;
-      if (!character) return fail();
-      void store.syncDirect(id,dm,rowId).catch(fail);
-    },fail));
+    const dispose = links.map(([rowId,charId]) => {
+      let version=0;
+      const mark=(failed:boolean,request:number)=>{
+        if (!active || version!==request) return;
+        if (failed) unavailable.add(rowId);
+        else unavailable.delete(rowId);
+        setSourceError(unavailable.size>0);
+      };
+      return store.linkedSheet(charId,character=>{
+        const request=++version;
+        if (!active || !character) return mark(true,request);
+        void store.syncDirect(id,dm,rowId).then(()=>mark(false,request),()=>mark(true,request));
+      },()=>mark(true,++version));
+    });
     return () => { active = false; dispose.forEach(fn => fn()); };
   }, [dm,id,linked,store,battle?.closing]);
 
@@ -87,7 +97,7 @@ export function useLiveBattle(store: EncounterStore, id: string, uid: string | n
   useEffect(() => {
     if (!dm || battle?.closing) { migrations.current.clear(); return; }
     for (const row of rows) {
-      if (row.schemaVersion === 2 || migrations.current.has(row.id)) continue;
+      if (row.visibility || migrations.current.has(row.id)) continue;
       migrations.current.add(row.id);
       void store.migrate(id,dm,row).catch(e => setError(e.message));
     }

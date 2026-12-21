@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, Check, ChevronDown, ChevronRight, Dice5, Flag, Hexagon, Plus, Search, Shield, Swords, Trash2, Users, Wrench, X } from 'lucide-react';
-import { AP_LABELS, AP_TYPES, BATTLE_STATUSES, INITIATIVE_FORMULA, initiativeOrder, type BattleCombatant, type BattleStatus, type BattleViewer, type QuickCharacterInput } from '../lib/battleEncounter';
+import { BattleChat, VisibilityPanel, VitalPanel, labels } from './BattlePanels';
+import { BattleStartDialog } from './BattleStartDialog';
+import type { EditableVital } from '../lib/battleVitals';
+import { Settings, ArrowLeft, Check, ChevronDown, ChevronRight, Dice5, Flag, Hexagon, Plus, Search, Shield, Swords, Trash2, Users, Wrench, X } from 'lucide-react';
+import { AP_LABELS, AP_TYPES, BATTLE_STATUSES, INITIATIVE_FORMULA, initiativeOrder, type BattleCombatant, type BattleStatus, type BattleViewer, type InitiativeMode, type QuickCharacterInput } from '../lib/battleEncounter';
 import type { EncounterStore } from '../lib/battleEncounterStore';
 import { authProvider } from '../lib/auth';
 import { loadCharacters } from '../lib/firestore';
@@ -111,7 +114,7 @@ function useBattleSheet(store:EncounterStore, id:string, row:BattleCombatant|und
   const temporary = !!row && (row.instance !== null || !row.characterId);
   const rowId = row?.id;
   const characterId = row?.characterId;
-  const ready = row?.schemaVersion === 2;
+  const ready = row?.schemaVersion === 3;
   const key = [id,rowId,characterId,uid,isDm,ready].join('/');
   useEffect(() => {
     if (!rowId || !ready || (temporary && !isDm)) return;
@@ -138,6 +141,10 @@ function EncounterView({ store,id,uid,name,back,start }: {
   const [selectedId,setSelectedId] = useState('');
   const selected = rows.find(row => row.id === selectedId);
   const sheet = useBattleSheet(store,id,selected,uid,isDm);
+  const [panel,setPanel]=useState<{id:string;key:EditableVital|'settings'}>();
+  const target=isDm && panel ? rows.find(row=>row.id===panel.id) : undefined;
+  const editing=useBattleSheet(store,id,panel?.key==='settings'?undefined:target,uid,isDm);
+  const [setup,setSetup]=useState<{row:string;mode:InitiativeMode|'auto';plan:NonNullable<Awaited<ReturnType<EncounterStore['initiative']>>>}>();
   const sheetAnchor = useRef<HTMLElement>(null);
   useEffect(() => {
     if (selectedId && sheetAnchor.current) sheetAnchor.current.scrollIntoView({block:'nearest'});
@@ -155,10 +162,19 @@ function EncounterView({ store,id,uid,name,back,start }: {
   };
   useEffect(() => {
     if (isDm && start && !started.current) { started.current = true; setDialog('add'); }
+    if (!isDm) {setPanel(undefined);setSetup(undefined);}
     if (!isDm) setDialog(current => current === 'attribute' ? current : undefined);
   },[isDm,start]);
   if (!battle) return <><button onClick={() => back()}><ArrowLeft size={16}/> Battles</button>
     <p role={error?'alert':undefined}>{error || (battle===null ? 'Battle unavailable.' : 'Opening battle…')}</p></>;
+  const roll=(row:string,mode:InitiativeMode|'auto',answers?:Record<string,string>)=>void run(async()=>{
+    const plan=await store.initiative(id,uid!,row,mode,answers);
+    setSetup(plan?{plan,row,mode}:undefined);
+  });
+  const post=(text:string)=>{
+    if (!uid || !selected) return;
+    void store.post(id,uid,selected,text).catch(e=>setOperationError('Battle chat · '+errorText(e)));
+  };
   const deleteBattle = () => void run(async () => {
     setDialog(undefined);
     const skipped = await store.deleteBattle(id,uid!);
@@ -218,7 +234,6 @@ function EncounterView({ store,id,uid,name,back,start }: {
                   {Object.entries(BATTLE_STATUSES).map(([status,label]) => <option key={status} value={status}>{label}</option>)}
                 </select> : <span>{BATTLE_STATUSES[row.status]}</span>}</td>
                 <td><CombatantAp key={[uid,isDm,row.apVisibility].join('/')} row={row} store={store} id={id} uid={uid} isDm={isDm} busy={busy}
-                  cycle={() => void run(() => store.cycleApVisibility(id,uid!,row.id))}
                   edit={(type,value) => void run(() => store.updateAp(id,uid!,row.id,type,value))}/></td>
                 <td><div className="battle-combatant"><button className="battle-sheet-link" type="button"
                   aria-pressed={selectedId===row.id} aria-controls={selectedId===row.id ? 'battle-active-sheet' : undefined}
@@ -226,13 +241,16 @@ function EncounterView({ store,id,uid,name,back,start }: {
                   <small>{battle.turnId===row.id ? <span className="battle-acting"><Flag size={12}/> Acting now</span>
                     : row.status==='unknown' ? 'DM only' : !row.characterId ? 'Quick character' : row.instance===null ? 'Linked sheet' : 'Instance'}</small>
                 </div></td>
-                <td><CombatantVitals row={row}/></td>
+                <td><CombatantVitals row={row} store={store} id={id} isDm={isDm} uid={uid} open={key=>setPanel({id:row.id,key})}/></td>
                 <td><Initiative row={row} isDm={isDm} busy={busy}
-                  roll={() => void run(() => store.initiative(id,uid!,row.id,'normal'))} options={() => setDialog(row)}/></td>
-                <td>{isDm && <button aria-label={'Remove '+row.name} disabled={busy} onClick={() => void run(async () => {
+                  roll={()=>roll(row.id,'auto')} options={() => setDialog(row)}/></td>
+                <td>{isDm && <div className="bt-actions">
+                  <button aria-label={'Settings for '+row.name} title="Visibility" disabled={busy||!row.visibility}
+                    onClick={()=>setPanel({id:row.id,key:'settings'})}><Settings size={17}/></button>
+                  <button aria-label={'Remove '+row.name} disabled={busy} onClick={() => void run(async () => {
                   const skipped = await store.remove(id,uid!,row.id);
                   if (skipped) return 'Combatant removed. End Battle could not update ' + skipped + ' because the sheet is read-only or unavailable.';
-                })}><Trash2 size={16}/></button>}</td>
+                })}><Trash2 size={16}/></button></div>}</td>
               </tr>)}</tbody>
             </table>
             {!ordered.length && <div className="battle-empty"><Swords size={25}/><h2>{rowsReady ? 'No visible combatants' : 'Loading combatants…'}</h2>
@@ -244,7 +262,7 @@ function EncounterView({ store,id,uid,name,back,start }: {
           <header><h2>{selected.name} <small>{sheet.temporary ? 'Battle-only sheet' : 'Character sheet'}</small></h2>
             <button type="button" aria-label="Close character sheet" onClick={() => { setDialog(undefined); setSelectedId(''); }}><X size={16}/></button></header>
           {sheet.character ? <div className="battle-embedded-sheet">
-            <Characters key={selected.id} embeddedMode embeddedCharacterId={sheet.character.id} embeddedSheet={sheet.character}
+            <Characters onBattleResult={post} key={selected.id} embeddedMode embeddedCharacterId={sheet.character.id} embeddedSheet={sheet.character}
               saveEmbeddedTemporary={sheet.temporary ? edit => store.saveTemporary(id,uid!,selected.id,edit) : undefined}/>
           </div> : <p role="status">{sheet.unavailable ? 'This character sheet is unavailable to you.' : 'Loading character sheet…'}</p>}
         </section>}
@@ -258,14 +276,26 @@ function EncounterView({ store,id,uid,name,back,start }: {
           {!selected && <p>Select a character.</p>}
           {selected && <p>{selected.name}</p>}
         </div>
+        <BattleChat key={[id,isDm,uid].join('/')} store={store} id={id} isDm={isDm}/>
       </aside>
     </div>
+    {setup && isDm && <BattleStartDialog {...setup.plan} cancel={()=>setSetup(undefined)}
+      begin={plan=>{setSetup(undefined);roll(setup.row,setup.mode,plan.answers);}}/>}
+    {target && panel && <BattleDialog title={(panel.key==='settings'?'Settings':labels[panel.key])+' · '+target.name} close={()=>setPanel(undefined)}>
+      {panel.key==='settings' ? <>
+        <VisibilityPanel row={target} busy={busy} change={(key,mode)=>void run(()=>store.visibility(id,uid!,target.id,key,mode))}/>
+        {operationError && <p role="alert">{operationError}</p>}
+        <footer><button className="battle-primary" onClick={()=>setPanel(undefined)}>Done</button></footer>
+      </> : editing.character ? <VitalPanel field={panel.key} sheet={editing.character} close={()=>setPanel(undefined)}
+        apply={edit=>store.updateVital(id,uid!,target.id,edit)}/> :
+        <p className="battle-dialog-body">{editing.unavailable?'Sheet unavailable.':'Loading…'}</p>}
+    </BattleDialog>}
     {dialog==='delete' && isDm && <BattleDialog title="Delete battle" close={() => setDialog(undefined)}>
       <div className="battle-dialog-body"><p>Delete {battle.name}? End Battle will apply to the remaining character sheets you can edit.</p></div>
       <footer><button onClick={() => setDialog(undefined)}>Cancel</button><button onClick={deleteBattle}>Confirm deletion</button></footer>
     </BattleDialog>}
     {dialog==='attribute' && sheet.character && <BattleDialog title={'Attribute roll · '+sheet.character.name} close={() => setDialog(undefined)}>
-      <AttributeRollForm key={sheet.character.id} character={sheet.character} close={() => setDialog(undefined)}/>
+      <AttributeRollForm log={post} key={sheet.character.id} character={sheet.character} close={() => setDialog(undefined)}/>
     </BattleDialog>}
     {dialog==='add' && isDm && <AddCombatant uid={uid!} start={start} close={() => setDialog(undefined)}
       add={(character,count) => store.add(id,uid!,character,count)} addQuick={input => store.addQuick(id,uid!,input)}/>}
@@ -273,7 +303,7 @@ function EncounterView({ store,id,uid,name,back,start }: {
       <BattleDialog title={'Initiative · '+dialog.name} close={() => setDialog(undefined)}>
         <div className="battle-dialog-body"><p>{INITIATIVE_FORMULA}</p></div>
         <footer>{([['disadv','Disadvantage'],['normal','Normal'],['adv','Advantage']] as const).map(([mode,label]) =>
-          <button key={mode} onClick={() => { setDialog(undefined); void run(()=>store.initiative(id,uid!,dialog.id,mode)); }}>{label}</button>)}</footer>
+          <button key={mode} onClick={() => { setDialog(undefined); roll(dialog.id,mode); }}>{label}</button>)}</footer>
       </BattleDialog>}
     {dialog && typeof dialog==='object' && 'seenAt' in dialog && isDm &&
       <BattleDialog title="Transfer DM control" close={() => setDialog(undefined)}>

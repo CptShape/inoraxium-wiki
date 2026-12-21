@@ -1,4 +1,5 @@
 import { buildCharacterFormulaContext, evalCharacterFormula } from './characterContext';
+import { battlePrompts } from './battleStart';
 import type { CharacterData } from '../types/character';
 
 export const INITIATIVE_FORMULA = '1d20 + @wis_mod + @initiative';
@@ -40,6 +41,25 @@ export const ARMOR_TYPES = ['No armor', 'Light', 'Medium', 'Heavy', 'Encumbered'
 export interface BattleMeter { current: number; max: number }
 export interface BattleVitals { hp: BattleMeter; armor: BattleMeter; ac: number; armorType: number }
 
+export const VITALS = ['armor','hp','ac','armorType'] as const;
+export type Vital = typeof VITALS[number];
+export const STATS = ['str','con','dex','int','wis','cha'] as const;
+export type Visibility = Record<Vital,ApVisibility>;
+export const DEFAULT_VISIBILITY:Visibility = {armor:'default',hp:'default',ac:'default',armorType:'default'};
+
+export function initiativeEffects(character:CharacterData) {
+  const battle = character.inCombat ? character.battleResources : undefined;
+  // Older sheets persisted the option labels but not the numeric bonuses.
+  const choices = battlePrompts(character.inventory || []).flatMap(q => q.kind === 'choice'
+    ? q.options.filter(o => battle?.choices.includes(q.item+' · '+o.label)).map(o=>o.bonus) : []);
+  const modifier = (character.statuses || []).reduce((n,status) =>
+    n + (status.active !== false && Number.isFinite(status.rollModifier) ? status.rollModifier! : 0),0);
+  return {
+    bonus: modifier + (battle?.initiativeBonus ?? choices.reduce((n,b)=>n+(b.initiative ?? 0),0)),
+    advantage: battle?.advantage ?? choices.some(b=>b.advantage),
+  };
+}
+
 export interface CombatSnapshot {
   ap: Record<ApType, BattleMeter>;
   vitals: BattleVitals;
@@ -51,8 +71,9 @@ export interface BattleCombatant extends Omit<CombatSnapshot, 'ap' | 'vitals'> {
   name: string;
   characterId: string;
   instance: number | null;
-  schemaVersion?: 2;
+  schemaVersion?: 2 | 3;
   apVisibility?: ApVisibility;
+  visibility?: Visibility;
   vitals?: BattleVitals;
   // Legacy rows are readable only by the DM until their AP is migrated.
   ap?: CombatSnapshot['ap'];
@@ -95,7 +116,7 @@ export function combatSnapshot(character: CharacterData): CombatSnapshot {
       armorType: Math.max(0, Math.min(4, Math.trunc(attribute(['armor_type', 'armor_weight', 'armor type', 'armor weight', 'armour type'], 0)))),
     },
     wis: context.wis_mod ?? 0,
-    initiativeBonus: (context.initiative ?? 0) + (!hasInitiative && initiativeAlias ? context[initiativeAlias.id] ?? 0 : 0),
+    initiativeBonus: initiativeEffects(character).bonus + (context.initiative ?? 0) + (!hasInitiative && initiativeAlias ? context[initiativeAlias.id] ?? 0 : 0),
   };
 }
 
@@ -107,10 +128,11 @@ export interface QuickCharacterInput {
   armorType: number;
   ap: Record<ApType, number>;
   initiative: number;
+  stats?: Partial<Record<typeof STATS[number],number>>;
 }
 
 export function quickCharacter(input: QuickCharacterInput, id: string): CharacterData {
-  const values = [input.hp, input.armor, input.ac, input.armorType, ...AP_TYPES.map(type => input.ap[type])];
+  const values = [...STATS.map(key=>input.stats?.[key] ?? 10),input.hp, input.armor, input.ac, input.armorType, ...AP_TYPES.map(type => input.ap[type])];
   const name = input.name.trim();
   if (!name || name.length > 100 || values.some(n => !Number.isInteger(n) || n < 0 || n > 100000)
     || input.armorType > 4 || !Number.isInteger(input.initiative) || Math.abs(input.initiative) > 100000)
@@ -118,6 +140,7 @@ export function quickCharacter(input: QuickCharacterInput, id: string): Characte
   const bar = (id: string, name: string, max: number) => ({id,name,currentValue:String(max),maxValue:String(max),color:'#c38b64'});
   return {
     id, name, race:'', className:'', visibility:'private', sendToSpreadsheet:false,
+    mainAttributes: STATS.map(id=>({id,name:id.toUpperCase(),value:String(input.stats?.[id] ?? 10)})),
     otherAttributes: [
       {id:'ac',name:'Armor Class',value:String(input.ac)},
       {id:'armor_type',name:'Armor Type',value:String(input.armorType)},
