@@ -59,3 +59,23 @@ export function copyCombos(original:CharacterData, copy:CharacterData):ActionCom
     ...combo,id:crypto.randomUUID(),steps:combo.steps.map(step=>({...step,...refs.get(actionKey(step)),id:crypto.randomUUID()}))
   }));
 }
+
+// Temporary statuses and their actions receive fresh IDs on every cast.
+// Only use a title fallback for a mode declared by a status-granting action.
+export function grantedSteps(rows:ActionRow[]) {
+  const grants=new Map<string,{provider:string; matches:ActionRow[]}>();
+  for(const row of rows) for(const effect of row.action.effects||[]){
+    const status=effect.statusEntry;
+    if(effect.active===false||effect.effectType!=='status'||!status?.name)continue;
+    for(const mode of status.actions||[]){
+      const title=stepTitle({source:'statuses',entry:{...status,id:'',name:status.name,duration:'',description:'',effects:[]},action:mode});
+      if(!grants.has(title))grants.set(title,{provider:stepTitle(row),matches:[]});
+    }
+  }
+  for(const row of rows){
+    if(row.source!=='statuses')continue;
+    const title=stepTitle({...row,entry:{...row.entry,name:row.entry.name.replace(/ \([12]\)$/,'')}});
+    grants.get(title)?.matches.push(row);
+  }
+  return (step:ComboStep)=>step.source==='statuses'?grants.get(step.label):undefined;
+}

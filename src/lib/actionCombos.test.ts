@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { actionKey, copyCombos, moveStep, newStep, stepTitle, type ActionRow } from './actionCombos';
+import { actionKey, grantedSteps, copyCombos, moveStep, newStep, stepTitle, type ActionRow } from './actionCombos';
 import type { CharacterData, CharacterSpell } from '../types/character';
 
 const song = (id:string):CharacterSpell=>({
@@ -36,4 +36,18 @@ describe('combo references',()=>{
     expect(combo.steps.every(s=>s.entryId==='copy')).toBe(true);
     expect(new Set([...steps,...combo.steps].map(s=>s.id)).size).toBe(6);
   });
+});
+
+it('resolves renewed temporary combo actions only when declared by a grant',()=>{
+  const mode={...row.action,name:'Si',id:'new'};
+  const grant:ActionRow={...row,action:{...row.action,effects:[{id:'effect',effectType:'status',value:'',targetId:'',
+    statusEntry:{name:'Tritone',actions:[mode]}}]}};
+  const current:ActionRow={source:'statuses',entry:{name:'Tritone',id:'new-status',duration:'3',description:'',effects:[],actions:[mode]},action:mode};
+  const expired={...newStep(current),actionId:'expired',entryId:'old-status'};
+  expect(grantedSteps([current])(expired)).toBeUndefined();
+  expect(grantedSteps([grant])(expired)?.matches).toEqual([]);
+  expect(grantedSteps([grant,current])(expired)?.matches).toEqual([current]);
+  expect(grantedSteps([grant,current])({...expired,source:'spells'})).toBeUndefined();
+  const second={...current,entry:{...current.entry,name:'Tritone (2)'}};
+  expect(grantedSteps([grant,current,second])(expired)?.matches).toHaveLength(2);
 });

@@ -1,6 +1,6 @@
 import { useEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { ArrowDown, ArrowUp, Check, ChevronRight, Copy, GripVertical, ListOrdered, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
-import { actionKey, fold, moveStep, newStep, sourceLabels, stepTitle, type ActionCombo, type ActionRow, type ComboStep } from '../lib/actionCombos';
+import { actionKey, grantedSteps, fold, moveStep, newStep, sourceLabels, stepTitle, type ActionCombo, type ActionRow, type ComboStep } from '../lib/actionCombos';
 import './actionCombos.css';
 
 export type ComboDialog = {kind:'create'} | {kind:'quick'; key:string} |
@@ -34,6 +34,7 @@ export function ComboWorkspace({combos,change,rows,dialog,show,active,query,rend
   },[notice]);
   if (!active && !dialog && !notice) return null;
   const catalog = new Map(rows.map(r=>[actionKey({source:r.source,entryId:r.entry.id,actionId:r.action.id}),r]));
+  const granted=grantedSteps(rows);
   const label = (step:ComboStep)=>{
     const row = catalog.get(actionKey(step));
     return row ? stepTitle(row) : step.label;
@@ -90,6 +91,7 @@ export function ComboWorkspace({combos,change,rows,dialog,show,active,query,rend
             {!steps.length && <p>Bu liste boş. {change && 'Adım düğmesiyle aksiyon seç.'}</p>}
             <ol>{steps.map((step,index)=>{
               const row = catalog.get(actionKey(step));
+              const grant = row ? undefined : granted(step);
               const name = label(step);
               const dragging = drag?.combo===combo.id && drag.step!==step.id;
               return <li key={step.id} className={dragging && drag.over===step.id ? 'combo-over' : ''}
@@ -110,7 +112,13 @@ export function ComboWorkspace({combos,change,rows,dialog,show,active,query,rend
                     <button title="Listeden çıkar" onClick={()=>update(combo.id,c=>({...c,steps:c.steps.filter(s=>s.id!==step.id)}))}><X size={16}/></button>
                   </div>}
                 </div>
-                {!row ? <p className="combo-danger">Aksiyon silinmiş veya gizlenmiş.</p> : !edit && render(row,step.id)}
+                {row ? !edit && render(row,step.id)
+                  : !grant ? <p className="combo-danger">Aksiyon silinmiş veya gizlenmiş.</p>
+                  : !grant.matches.length ? <p className="combo-hint">Önce {grant.provider} kullan.</p>
+                  : !edit && grant.matches.map(match=><div key={match.action.id}>
+                      {grant.matches.length>1&&<strong>{match.entry.name}</strong>}
+                      {render(match,step.id)}
+                    </div>)}
               </li>
             })}</ol>
           </>}

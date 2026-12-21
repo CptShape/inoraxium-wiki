@@ -1,15 +1,17 @@
 import {useState} from 'react';
 import {FlaskConical,History,Stethoscope,ListTree} from 'lucide-react';
 import {type Sheet,type Target,prepareAction,validatePlan,isAutomation} from '../lib/actionBlueprint';
-import {actionKey,actionTitle,sources,type ActionCombo} from '../lib/actionCombos';
+import {actionKey,actionTitle,sources,grantedSteps,type ActionRow,type ActionCombo} from '../lib/actionCombos';
 import {validTemplate} from '../lib/battleEventSchema';
 import {loadVersions,versionFields,type Version} from '../lib/sheetVersions';
 import type {CharacterData} from '../types/character';
 
 export function checkSheet(sheet:Sheet,choices:Target[],values:Record<string,number>,combos:ActionCombo[]) {
   const issues:string[]=[];
+  const rows:ActionRow[]=[];
   const ids=new Set<string>();
   for(const source of sources) for(const entry of sheet[source]) for(const a of entry.actions||[]) {
+    rows.push({source,entry,action:a});
     const title=actionTitle(entry,a);
     const issue=(text:string)=>issues.push(title+' · '+text);
     const id=actionKey({source,entryId:entry.id,actionId:a.id});
@@ -39,7 +41,8 @@ export function checkSheet(sheet:Sheet,choices:Target[],values:Record<string,num
       }
     }
   }
-  for(const c of combos) for(const step of c.steps) if(!ids.has(actionKey(step))) issues.push(c.name+' · Eksik adım · '+step.label);
+  const granted=grantedSteps(rows);
+  for(const c of combos) for(const step of c.steps) if(!ids.has(actionKey(step))&&!granted(step)) issues.push(c.name+' · Eksik adım · '+step.label);
   for(const bar of sheet.bars) if(!Number.isFinite(Number(bar.currentValue))) issues.push(bar.name+' · Geçersiz kaynak değeri');
   return [...new Set(issues)];
 }
