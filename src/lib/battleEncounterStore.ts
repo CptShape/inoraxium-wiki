@@ -1,5 +1,5 @@
 import {attackPlan,resolveAttack,targetRules} from './targetRolls';
-import type {AttackResult} from './battleEventSchema';
+import {alternativeTargetTag,type AttackResult} from './battleEventSchema';
 import {consumeArmed,prepareCheck,has,tagged,d20Check} from './combatRules';
 import {buildCharacterFormulaContext} from './characterContext';
 import {instrumentEffects} from './actionBlueprint';
@@ -347,7 +347,8 @@ export async function openEncounterStore(dbOverride?: Firestore) {
           }
           details.push(data.name+' · '+result.summary);
           const commandResult=mechanic==='command'?(' · '+(result.statuses.length?'Diz çöktü':result.summary.includes('Uygun hedef değil')?'Uygun hedef değil':'Direndi')):'';
-          applied.push(data.status==='unknown'&&!entry.private?'Gizli hedef':data.name+commandResult+(blocked?' · Spell Shield harcandı, büyü engellendi':(cleanseChoice?' · '+result.removed.length+' statü kaldırıldı':'')+(scorchMultiplier?' · ×'+scorchMultiplier:'')+(shield?' · Kalkan korundu':'')));
+          const alternativeResult=alternativeTargetTag(groups[i])?' · '+(choice.combo?groups[i].alternative||'Alternatif':'Normal'):'';
+          applied.push(data.status==='unknown'&&!entry.private?'Gizli hedef':data.name+commandResult+(blocked?' · Spell Shield harcandı, büyü engellendi':alternativeResult+(cleanseChoice?' · '+result.removed.length+' statü kaldırıldı':'')+(scorchMultiplier?' · ×'+scorchMultiplier:'')+(shield?' · Kalkan korundu':'')));
         }
         for(const {row,message,secret} of pending){
           const ref=doc(results(id,secret));

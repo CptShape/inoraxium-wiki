@@ -1,3 +1,4 @@
+import {alternativeTargetTag,validTemplate} from './battleEventSchema';
 import {infectionEvent} from './infection';
 import {scorchSuggestedMultiplier,suppressed,mentalMode,cleanseDefaultReason,commandTargetMode} from './combatRules';
 import {describe,it,expect} from 'vitest';
@@ -114,13 +115,22 @@ describe('manual Downed status',()=>{
 
 it('carries a named, explicit damage alternative through chat and DM selection',()=>{
   const msg=castMessage(entry,{...action,name:'Gümüş',battleEvent:[{
-    label:'Tek hedef',limit:1,alternative:'Kanıbozuk ×2',
+    label:'Tek hedef',limit:1,alternative:'Kanıbozuk ×2',alternativeTargetTag:'Kanıbozuk',
     effects:[{kind:'damage',attackRoll:0,amountRoll:1,type:'Slash'}],
     combo:[{kind:'damage',attackRoll:0,amountRoll:2,type:'Slash'}],
   }]},[{name:'A',value:23},{name:'B',value:180},{name:'C',value:360}],1,'');
   expect(msg.text).toContain('Kanıbozuk ×2 360');
   expect(msg.groups![0].combo![0]).toMatchObject({attack:23,amount:360});
   expect(hp(msg.groups![0].combo!)).toBe(741);
+  const group=msg.groups![0];
+  expect(alternativeTargetTag(group)).toBe('Kanıbozuk');
+  expect(alternativeTargetTag({...group,alternativeTargetTag:undefined})).toBe('Kanıbozuk');
+  expect(validGroups([{...group,limit:2}])).toBe(false);
+  expect(validTemplate([{...group,combo:undefined}],3)).toBe(false);
+  const manual={targets:['a'],combo:false,alternativeChoice:{row:'a',automatic:false}};
+  expect(validSelection([group],[manual])).toBe(true);
+  expect(validSelection([group],[{...manual,combo:true}])).toBe(true);
+  expect(validSelection([group],[{...manual,targets:['b']}])).toBe(false);
 });
 
 it('calculates armor recovery and percentage damage from the target',()=>{

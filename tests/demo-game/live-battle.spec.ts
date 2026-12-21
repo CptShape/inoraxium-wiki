@@ -438,6 +438,35 @@ test('public lobby, private additions, initiative and live DM transfer', async (
       await command.click();
       await resolve.getByRole('button',{name:'Geri al'}).click();
       await expect(command).toContainText('Hedef seç');
+      await setDoc(doc(commandDb,'trackedBattles',activeBattle.id,'results','silver-test'),{
+        row:source.id,name:'Elara Vane',author:'mara-'+marker,time:serverTimestamp(),revision:0,title:'Silver Test',text:'Hasar 10 Slash / Kanıbozuk ×2 20 Slash',
+        groups:[{label:'Hedef',limit:1,alternative:'Kanıbozuk ×2',alternativeTargetTag:'Kanıbozuk',effects:[{kind:'damage',amount:10,type:'Slash'}],combo:[{kind:'damage',amount:20,type:'Slash'}]}]
+      });
+      const silver=owner.locator('.bt-chat button').filter({hasText:'Silver Test'});
+      await silver.click();
+      const doubled=resolve.getByRole('button',{name:/Kanıbozuk ×2 · Hasar/});
+      const normal=resolve.getByRole('button',{name:/Normal · Hasar/});
+      await resolve.getByRole('button',{name:'Mire Goblin 1',exact:true}).click();
+      await expect(doubled).toHaveAttribute('aria-pressed','true');
+      await normal.click();
+      await resolve.getByRole('button',{name:'Devam'}).click();
+      await expect(normal).toHaveAttribute('aria-pressed','true');
+      await resolve.getByRole('button',{name:'Uygula',exact:true}).click();
+      await expect(silver).toContainText('Mire Goblin 1 · Normal');
+      await silver.click();
+      await resolve.getByRole('button',{name:'Geri al'}).click();
+      await expect(silver).toContainText('Hedef seç');
+      await silver.click();
+      await resolve.getByRole('button',{name:'Quick Knight',exact:true}).click();
+      await expect(normal).toHaveAttribute('aria-pressed','true');
+      await doubled.click();
+      await resolve.getByRole('button',{name:'Devam'}).click();
+      await expect(doubled).toHaveAttribute('aria-pressed','true');
+      await resolve.getByRole('button',{name:'Uygula',exact:true}).click();
+      await expect(silver).toContainText('Quick Knight · Kanıbozuk ×2');
+      await silver.click();
+      await resolve.getByRole('button',{name:'Geri al'}).click();
+      await expect(silver).toContainText('Hedef seç');
     }finally{await deleteApp(commandApp);}
 
 

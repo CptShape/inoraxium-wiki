@@ -1,7 +1,7 @@
 import {attackPlan,targetRules} from '../lib/targetRolls';
-import type {Operation,ScorchChoice,CleanseChoice} from '../lib/battleEventSchema';
+import type {Operation,ScorchChoice,CleanseChoice,AlternativeChoice} from '../lib/battleEventSchema';
 import {EventEditor} from './EventEditor';
-import {validGroups,type EventGroup} from '../lib/battleEventSchema';
+import {alternativeTargetTag,validGroups,type EventGroup} from '../lib/battleEventSchema';
 import {useBattleSheet} from './useBattleSheet';
 import {cleanseDefaultReason,scorchSuggestedMultiplier,tagged,commandTargetMode} from '../lib/combatRules';
 import {useEffect,useState} from 'react';
@@ -76,6 +76,27 @@ function ScorchTarget({row,index,damage,choice,choose,store,battleId,uid,dm}:Shi
     {([1,3] as const).map(value=><button key={value} type="button" aria-pressed={choice?.multiplier===value}
       onClick={()=>choose(index,row.id,value,false)}>
       {value===1?'Normal ×1':'Zehir / hastalık ×3'} · {Math.floor((damage.amount??0)*value)} {damage.type||''}
+    </button>)}
+  </fieldset>;
+}
+function TaggedAlternative({row,index,group,choice,combo,choose,store,battleId,uid,dm}:ShieldWatchProps&{
+  row:BattleCombatant;index:number;group:EventGroup;choice?:AlternativeChoice;combo:boolean;
+  choose:(index:number,row:string,combo:boolean,automatic:boolean)=>void;
+}){
+  const {character,unavailable}=useBattleSheet(store,battleId,row,uid,dm);
+  const tag=alternativeTargetTag(group)!;
+  const suggested=character?!!character.tags?.includes(tag):undefined;
+  useEffect(()=>{
+    if(suggested!==undefined&&(!choice||choice.row!==row.id||choice.automatic&&combo!==suggested))
+      choose(index,row.id,suggested,true);
+  },[suggested,choice,combo,index,row.id,choose]);
+  return <fieldset className="bt-options bt-shield">
+    <legend>{row.name} · Hasar seçimi</legend>
+    <small>{suggested===undefined?(unavailable||row.schemaVersion!==3?'Etiket bilgisi erişilemiyor. Hasarı seç.':'Etiket kontrol ediliyor…'):
+      'Etiket önerisi · '+(suggested?group.alternative||'Alternatif':'Normal')+(choice?.automatic?' · Otomatik seçildi':' · Değiştirilebilir')}</small>
+    {[group.effects,group.combo!].map((ops,k)=><button key={k} type="button" aria-pressed={choice?.row===row.id&&combo===!!k}
+      onClick={()=>choose(index,row.id,!!k,false)}>
+      {k?group.alternative||'Alternatif':'Normal'} · {ops.map(op=>describeOp(op,true)).join(' · ')}
     </button>)}
   </fieldset>;
 }
@@ -158,10 +179,23 @@ export function ResolvePanel({rows,entry,dm,submit,cancel,reaction,store,battleI
   const redirect=!!group?.effects[0]?.redirect;
   const blocked=dm&&reaction===undefined||reaction!==undefined&&reaction<1;
   const names=(c:Selection)=>c.targets.map(id=>rows.find(r=>r.id===id)?.name??'Hedef ayrıldı').join(', ');
-  const update=(index:number,value:Selection)=>set(choices.map((c,i)=>i===index?{...value,
-    ...(value.scorch?{scorch:value.scorch.filter(s=>value.targets.includes(s.row))}:{}),
-    ...(value.cleanse?{cleanse:value.cleanse.filter(s=>value.targets.includes(s.row))}:{}),
-    ...(value.commandFatal?{commandFatal:value.commandFatal.filter(row=>value.targets.includes(row))}:{})}:c));
+  const update=(index:number,value:Selection)=>set(choices.map((c,i)=>{
+    if(i!==index)return c;
+    const next={...value,
+      ...(value.scorch?{scorch:value.scorch.filter(s=>value.targets.includes(s.row))}:{}),
+      ...(value.cleanse?{cleanse:value.cleanse.filter(s=>value.targets.includes(s.row))}:{}),
+      ...(value.commandFatal?{commandFatal:value.commandFatal.filter(row=>value.targets.includes(row))}:{})};
+    if(alternativeTargetTag(groups[i])&&next.alternativeChoice&&!next.targets.includes(next.alternativeChoice.row)){
+      delete next.alternativeChoice;next.combo=false;
+    }
+    return next;
+  }));
+  const [chooseAlternative]=useState(()=>(index:number,row:string,combo:boolean,automatic:boolean)=>set(current=>current.map((c,i)=>{
+    if(i!==index||!c.targets.includes(row))return c;
+    if(automatic&&c.alternativeChoice?.row===row&&!c.alternativeChoice.automatic)return c;
+    if(c.alternativeChoice?.row===row&&c.alternativeChoice.automatic===automatic&&c.combo===combo)return c;
+    return {...c,combo,alternativeChoice:{row,automatic}};
+  })));
   const [chooseCleanse]=useState(()=>(index:number,choice:CleanseChoice)=>set(current=>current.map((c,i)=>
     i===index&&c.targets.includes(choice.row)?{...c,cleanse:[...(c.cleanse||[]).filter(s=>s.row!==choice.row),choice]}:c)));
   const [chooseScorch]=useState(()=>(index:number,row:string,multiplier:1|3,automatic:boolean)=>set(current=>current.map((c,i)=>{
@@ -185,7 +219,8 @@ export function ResolvePanel({rows,entry,dm,submit,cancel,reaction,store,battleI
     try {await submit(action,choices.map(c=>({...c,shields:(c.shields||[]).filter(s=>c.targets.includes(s.row)&&known.get(s.row)===s.shieldId)})));cancel();} catch(e){setError(String(e));setBusy(false);}
   };
   const cleanseReady=!dm||choices.every((c,i)=>!(c.combo?groups[i].combo!:groups[i].effects).some(op=>op.mechanic==='cleanse')||c.targets.every(row=>c.cleanse?.some(s=>s.row===row)));
-  const valid=cleanseReady&&choices.every((c,i)=>(!groups[i].effects.some(o=>o.mechanic==='age'||o.mechanic==='ageOutside')||Number.isSafeInteger(c.age)&&c.age!>=0)&&
+  const alternativeReady=!dm||choices.every((c,i)=>!alternativeTargetTag(groups[i])||c.targets.every(row=>c.alternativeChoice?.row===row));
+  const valid=alternativeReady&&cleanseReady&&choices.every((c,i)=>(!groups[i].effects.some(o=>o.mechanic==='age'||o.mechanic==='ageOutside')||Number.isSafeInteger(c.age)&&c.age!>=0)&&
     (!groups[i].effects[0].redirect||!blocked||c.targets[0]===entry.row))&&validSelection(groups,choices)&&choices.every(c=>c.targets.every(id=>rows.some(row=>row.id===id)));
   return <>
     <div className="battle-dialog-body bt-adjust">
@@ -223,7 +258,7 @@ export function ResolvePanel({rows,entry,dm,submit,cancel,reaction,store,battleI
               <input type="number" min={0} max={1000000} value={c.stored??''}
                 onChange={e=>update(i,{...c,stored:e.target.value===''?undefined:e.target.valueAsNumber})}/></label>}
             {g.effects.some(o=>o.mechanic==='age'||o.mechanic==='ageOutside')&&<p>{c.willing?'İstekli · ':''}Yaş {c.age??'girilmedi'} · {c.extreme?'WIS hariç MOD −3':'Normal'}</p>}
-            {!!c.targets.length&&(g.combo?<fieldset className="bt-options"><legend>{g.alternative?'Hangi etki uygulansın?':'Hangi hasar uygulansın?'}</legend>
+            {!!c.targets.length&&(alternativeTargetTag(g)?null:g.combo?<fieldset className="bt-options"><legend>{g.alternative?'Hangi etki uygulansın?':'Hangi hasar uygulansın?'}</legend>
               {[g.effects,g.combo].map((ops,k)=><button key={k} aria-pressed={c.combo===!!k} onClick={()=>update(i,{...c,combo:!!k})}>
                 {k?g.alternative||'Kombo':'Normal'} · {ops.map(op=>describeOp(op,true)).join(' · ')}</button>)}</fieldset>
               :<p>{g.effects.map(op=>describeOp(op,true)).join(' · ')}</p>)}
@@ -231,6 +266,11 @@ export function ResolvePanel({rows,entry,dm,submit,cancel,reaction,store,battleI
         })}
         <p>{dm?'Hedeflerin güncel değerleri kullanılacak.':'DM onaylayana kadar değerler değişmez.'}</p>
       </>}
+      {!entry.applied&&choices.map((c,i)=>{
+        if(group&&step!==i||!alternativeTargetTag(groups[i]))return null;
+        return rows.filter(row=>c.targets.includes(row.id)).map(row=><TaggedAlternative key={row.id}
+          {...{row,index:i,group:groups[i],choice:c.alternativeChoice,combo:c.combo,choose:chooseAlternative,store,battleId,uid,dm}}/>);
+      })}
       {!entry.applied&&choices.map((c,i)=>{
         if(group&&step!==i||!(c.combo?groups[i].combo!:groups[i].effects).some(op=>op.mechanic==='command'))return null;
         return rows.filter(row=>c.targets.includes(row.id)).map(row=><CommandTarget key={row.id} {...{row,store,battleId,uid,dm}}
