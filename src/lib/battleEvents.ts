@@ -1,3 +1,4 @@
+import {matchingImmunities} from './statusImmunity';
 import {cleanseDefaultReason,spellLevel,commandTargetMode} from './combatRules';
 import {infectionEvent} from './infection';
 import {consumeArmed,has,tagged,tagsOf,infer,d20Check,stats} from './combatRules';
@@ -127,7 +128,7 @@ export function castMessage(entry:Entry, action:CharacterAction, rolls:CastRoll[
       if(!s?.name || !targetsOthers(action,effect.id) || effect.active===false) continue;
       const modifiers=Object.fromEntries((s.effects||[]).filter(e=>e.active!==false&&(!e.effectType||e.effectType==='attribute')
         &&Number.isSafeInteger(Number(e.value))).map(e=>[e.targetId,Number(e.value)]));
-      const op:Operation={kind:'status',onHit:!!attack.length,status:{name:s.name,description:s.description?.slice(0,1000),
+      const op:Operation={kind:'status',onHit:!!attack.length,status:{name:s.name,tags:s.tags,description:s.description?.slice(0,1000),
         rounds:s.durationType==='round'?Number(s.duration):undefined,modifiers,rollModifier:s.rollModifier}};
       if(!groups.length) groups=[group([])];
       groups[0].effects.push(op);
@@ -196,10 +197,11 @@ function damageResistance(sheet:CharacterData,type?:string) {
   if(aliases.includes('psychic')) aliases.push('psisik','psisik hasar','psychic damage');
   if(aliases.includes('ses')) aliases.push('ses hasari','sound damage','sound');
   const attr=sheet.resistances?.find(a=>aliases.includes(fold(a.name))||aliases.includes(fold(a.id.replace(/^resistance_/,''))));
-  return attr ? buildCharacterFormulaContext(sheet)[attr.id]??0 : 0;
+  if(attr)return buildCharacterFormulaContext(sheet)[attr.id]??0;
+  return matchingImmunities(sheet,new Set(),[type]).length?100:0;
 }
 
-export type EventOrigin={commandFatal?:boolean;cleanseIds?:string[];scorchMultiplier?:1|3;shieldDecision?:'keep'|'spend';row?:string;stamp?:number;battle?:string;age?:number;willing?:boolean;extreme?:boolean;actorMod?:number;actorLevel?:number;projectileName?:string;ally?:boolean;actorTags?:string[];actorStatuses?:CharacterStatus[];target?:string};
+export type EventOrigin={checkImmunity?:(sheet:CharacterData,status:string,tags:string[])=>string|undefined;commandFatal?:boolean;cleanseIds?:string[];scorchMultiplier?:1|3;shieldDecision?:'keep'|'spend';row?:string;stamp?:number;battle?:string;age?:number;willing?:boolean;extreme?:boolean;actorMod?:number;actorLevel?:number;projectileName?:string;ally?:boolean;actorTags?:string[];actorStatuses?:CharacterStatus[];target?:string};
 export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math.floor(Math.random()*20)+1,origin:EventOrigin={}) {
   let sheet=original;
   const check=(key:string,modifier:number,roll:()=>number,mode='normal')=>{
@@ -209,6 +211,14 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
   };
   const messages:string[]=[];
   const statuses:string[]=[];
+  const prevented:string[]=[];
+  const prevent=(name:string,tags:string[])=>{
+    const reason=origin.checkImmunity?.(sheet,name,tags);
+    if(!reason)return false;
+    prevented.push(reason);
+    messages.push(reason);
+    return true;
+  };
   let stolen=0,healing=0;
   const removed:CharacterStatus[]=[];
   let landed=true;
@@ -280,7 +290,7 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
       const opponent=willing?9:check('con',con+(!outside&&con>int?2:0),die);
       messages.push('INT '+actor+(willing?' / DC ':' / CON ')+opponent);
       if(opponent>actor||sheet.tags?.includes('Yaşlanmaz'))continue;
-      for(const old of sheet.statuses||[])if(old.name.startsWith('Age Manipulation · '))remove(old);
+
       op.status={name:'Age Manipulation · '+origin.age,description:'Yeni yaş '+origin.age+(origin.extreme?' · Çocuk veya yaşlı':''),tags:['Magic','Transformation',...(origin.extreme?['Debuff']:[])],
         modifiers:origin.extreme?Object.fromEntries(stats.filter(k=>k!=='wis').map(k=>[k+'_mod',-3])):{}};
     }
@@ -337,8 +347,9 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
       if(delta)sheet=setBattleAp(sheet,'movement',current+delta);
       messages.push('MAP '+delta);
     } else if(op.kind==='bleed'){
+      if(prevent('Kanama',['Bleed']))continue;
       const id=crypto.randomUUID();
-      sheet={...sheet,statuses:[...sheet.statuses||[],{id,name:'Kanama',durationType:'round',duration:'2',
+      sheet={...sheet,statuses:[...sheet.statuses||[],{id,name:'Kanama',tags:['Bleed','Debuff'],durationType:'round',duration:'2',
         durationEndBehavior:'delete',turnDamage:amount,active:true,description:'Tur başı '+amount+' hasar.',effects:[]}]};
       statuses.push(id);messages.push('Kanama '+amount);
     } else if (op.kind==='damage'||op.kind==='currentHpDamage') {
@@ -392,12 +403,20 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
       if(data.tags?.includes('Infection Vision Link')){vision=true;messages.push('İki tur duvar arkası görüş');continue;}
       if(data.tags?.includes('Armor Corrosion')&&sheet.tags?.includes('Cüce metali')){messages.push('Cüce metali · Zırh erimesinden etkilenmedi');continue;}
       const prior=data.upgrade?sheet.statuses?.find(s=>s.active!==false&&s.name===data.name):undefined;
+      const statusName=prior?data.upgrade!:data.name;
+      const tags=[...new Set([...(data.tags??infer(statusName)),...(op.spell?['Magic']:[])])];
+      if(prior)for(const tag of infer(statusName))if(!tags.includes(tag))tags.push(tag);
+      if(op.mechanic==='transform')tags.push('Polymorph');
+      if(prevent(statusName,tags))continue;
+      if(op.mechanic==='age'||op.mechanic==='ageOutside'){
+        for(const old of sheet.statuses||[])if(old.name.startsWith('Age Manipulation · '))remove(old);
+      }
       if(prior){
         if(original.statuses?.some(s=>s.id===prior.id))removed.push(prior);
         sheet={...sheet,statuses:sheet.statuses?.filter(s=>s.id!==prior.id)};
       }
       const id=crypto.randomUUID();
-      const next:CharacterStatus={id,folderId:null,...(data.forceHeavy?{forceHeavy:true}:{}),...(data.armorSuppressedUntilTurn?{armorSuppressedUntilTurn:true}:{}),name:prior?data.upgrade!:data.name,description:data.description||'',active:true,
+      const next:CharacterStatus={id,folderId:null,...(data.forceHeavy?{forceHeavy:true}:{}),...(data.armorSuppressedUntilTurn?{armorSuppressedUntilTurn:true}:{}),name:statusName,description:data.description||'',active:true,
         duration:String(data.rounds||1),durationType:data.rounds?'round':'battle',durationEndBehavior:'delete',
         ...(data.speech?{nextAttackSpeech:true}:{}),
         ...(data.capture==='store'&&op.amount?{storedDamage:op.amount,name:'Depolanan hasar +'+op.amount}:{}),
@@ -407,8 +426,11 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
         }]}:{}),
         rollModifier:data.rollModifier||0,effects:Object.entries(data.modifiers||{}).map(([targetId,v])=>({
           id:crypto.randomUUID(),active:true,effectType:'attribute',targetId,value:String(v)}))};
+      if(data.grantsImmunity){
+        next.effects.push({id:crypto.randomUUID(),active:true,effectType:'attribute',targetId:data.grantsImmunity,value:'immune'});
+      }
       sheet={...sheet,statuses:[...(sheet.statuses||[]),next]};
-      next.tags=[...new Set([...(data.tags??infer(next.name)),...(op.spell?['Magic']:[])])];
+      next.tags=tags;
       if(tagged(next,'Retry'))next.pending='Başarısız sosyal denemeyi tekrarlarken avantajı hazırla';
       if(data.turnDamage!==undefined){next.turnDamage=data.turnDamage;next.damageType='Poison';}
       if(tagged(next,'Reduced Movement')){
@@ -423,7 +445,7 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
       if(origin.row){next.sourceRow=origin.row;next.sourceStamp=origin.stamp;next.battleId=origin.battle}
       if(data.upgrade)next.mental=prior?(next.name==='FRIEND'?'adv':next.name==='HOPELESS'?'disadv':undefined):
           next.name.startsWith('Happy')?'plus':next.name.startsWith('Sad')?'minus':undefined;
-      if(op.mechanic==='transform')next.tags.push('Polymorph');
+
       if(tagged(next,'Anti Magic'))for(const old of sheet.statuses||[])if(old!==next&&tagged(old,'Anti Magic'))remove(old);
       if(op.mechanic==='protect'||op.mechanic==='transform'){
         const tag=op.mechanic==='protect'?'Protection':'Transformation';
@@ -439,7 +461,7 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
     const base=before===null?0:Number(before);
     return [{id:b.id,before,after:b.currentValue,delta:Number(b.currentValue)-base}];
   });
-  return {sheet,bars,statuses,removed,healing,stolen,redirects,protector,riskWon,vision,usedMixture,summary:messages.join(' · ')};
+  return {sheet,bars,statuses,prevented,removed,healing,stolen,redirects,protector,riskWon,vision,usedMixture,summary:messages.join(' · ')};
 }
 
 export function reverseEffects(sheet:CharacterData, receipt:Receipt):CharacterData {

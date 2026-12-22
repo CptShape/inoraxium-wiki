@@ -636,3 +636,31 @@ test('default potion folders and inventory potion actions stay in Item', async (
   await expect(potion).toHaveCount(0);
   await expect(page.getByRole('group',{name:'Other Gear',exact:true})).toBeVisible();
 });
+
+test('self status immunity can cancel before payment or block only the status',async({page})=>{
+  await page.evaluate(()=>{
+    const key='battleTrackerLocalCharacters';
+    const data=JSON.parse(localStorage.getItem(key)!);
+    data[0].resistances=[{id:'resistance_poison',name:'Poison',value:'immune'}];
+    data[0].spells[0].actions[0].automation={
+      conditions:[],costs:[{kind:'bar',name:'AP',targetId:'ap',amount:1}],gains:[],
+      statuses:[{name:'Mist',tags:['Poison'],description:'Cloud',unit:'round',duration:2,modifiers:[]}]
+    };
+    localStorage.setItem(key,JSON.stringify(data));
+  });
+  await page.reload();
+  await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  const cast=page.getByRole('button',{name:'Cast',exact:true});
+  const dialog=page.getByRole('dialog',{name:'Statü bağışıklığı'});
+  await cast.click();
+  await dialog.getByText('Vazgeç').click();
+  await expect(page.locator('.desk-meter').first()).toContainText('3 / 4');
+  await cast.click();
+  await dialog.getByText('Statüyü engelle').click();
+  await expect(page.locator('.cast-result')).toContainText('Mist engellendi');
+  await expect(page.locator('.desk-condition')).toHaveCount(0);
+  await expect(page.locator('.desk-meter').first()).toContainText('2 / 4');
+  await cast.click();
+  await dialog.getByText('Yine de uygula').click();
+  await expect(page.locator('.desk-condition')).toContainText('Mist');
+});

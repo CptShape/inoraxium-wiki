@@ -1,4 +1,5 @@
 import {attackPlan,resolveAttack,targetRules} from './targetRolls';
+import {immunityCheck,ImmunityDecisionNeeded,type AskImmunity} from './statusImmunity';
 import {alternativeTargetTag,type AttackResult} from './battleEventSchema';
 import {consumeArmed,prepareCheck,has,tagged,d20Check} from './combatRules';
 import {buildCharacterFormulaContext} from './characterContext';
@@ -167,11 +168,12 @@ export async function openEncounterStore(dbOverride?: Firestore) {
       if(!validGroups(groups)) throw Error('Geçersiz etki.');
       tx.update(ref,{revision:entry.revision+1,groups:stripUndefinedDeep(groups)});
     }),
-    async resolve(id:string,uid:string,entry:Pick<BattleResult,'id'|'private'|'revision'|'name'|'title'>,action:'apply'|'undo'|'request'|'reject',choices:Selection[]=[]) {
+    async resolve(id:string,uid:string,entry:Pick<BattleResult,'id'|'private'|'revision'|'name'|'title'>,action:'apply'|'undo'|'request'|'reject',choices:Selection[]=[],ask?:AskImmunity) {
       const ref=doc(results(id,entry.private),entry.id);
       const receiptRef=doc(receipts(id),entry.id);
       const rolls:number[]=[],newDice:Record<string,number>={};
-      return runTransaction(db,async tx=>{
+      const decisions=new Map<string,boolean>();
+      const attempt=()=>runTransaction(db,async tx=>{
         if (action!=='request') await dm(tx,id,uid);
         const record=(await tx.get(ref)).data();
         if (!record || record.revision!==entry.revision) throw Error('Mesaj güncellendi. Yeniden aç.');
@@ -212,6 +214,8 @@ export async function openEncounterStore(dbOverride?: Firestore) {
         const changes:Receipt[]=[], children:{id:string;private:boolean}[]=[];
         const pending:{row:BattleCombatant;message:BattleMessage;secret:boolean}[]=[];
         const applied:string[]=[],details:string[]=[];
+        const checkFor=(state:NonNullable<Awaited<ReturnType<typeof load>>>)=>
+          immunityCheck(decisions,state.row+'-'+state.data.createdAt,state.data.name);
         let index=0;
         const die=()=>{const i=index++;return rolls[i]??(rolls[i]=Math.floor(Math.random()*20)+1)};
         if(undo){
@@ -299,8 +303,10 @@ export async function openEncounterStore(dbOverride?: Firestore) {
             const years=(c:CharacterData)=>Number(c.statuses?.find(s=>s.name.startsWith('Age Manipulation · '))?.name.split(' · ')[1]||c.bodyAge||c.age||NaN);
             const age=years(actor.next)+Number(choice.age)-years(target.next);
             if(!Number.isSafeInteger(age)||age<0)throw Error('Doğal 1 · İki karakterin yaşını kontrol edip farkı büyü sahibine uygula.');
-            const backlash=applyEffects(actor.next,[{kind:'status',mechanic:'ageOutside',amount:9}],die,{willing:true,age});
-            actor.next=backlash.sheet;details.push('Doğal 1 · '+actor.data.name+' · '+backlash.summary);continue;
+            const backlash=applyEffects(actor.next,[{kind:'status',mechanic:'ageOutside',amount:9}],die,{willing:true,age,checkImmunity:checkFor(actor)});
+            actor.next=backlash.sheet;
+            if(backlash.prevented.length)applied.push(actor.data.status==='unknown'&&!entry.private?'Gizli hedef':actor.data.name+' · '+backlash.prevented.join(' · '));
+            details.push('Doğal 1 · '+actor.data.name+' · '+backlash.summary);continue;
           }
           const guard=target.next.statuses?.find(s=>tagged(s,'Protection')&&s.battleId===id&&s.sourceRow);
           const provider=guard?.sourceRow?await load(guard.sourceRow,true):undefined;
@@ -308,7 +314,7 @@ export async function openEncounterStore(dbOverride?: Firestore) {
           const kinetic=actorStatus.find(s=>tagged(s,'Kinetic')&&s.battleId===id);
           const speaker=kinetic?.sourceRow?await load(kinetic.sourceRow,true):undefined;
           const effective=kinetic&&(!speaker||speaker.data.createdAt!==kinetic.sourceStamp||has(speaker.next.statuses,'Silence')||has(speaker.next.statuses,'Unconscious'))?actorStatus.filter(s=>!tagged(s,'Kinetic')):actorStatus;
-          const result=applyEffects(target.next,ops,die,{commandFatal,cleanseIds:cleanseChoice?.statusIds,scorchMultiplier,shieldDecision:decision?.decision,battle:id,row:who,stamp:actor?.data.createdAt,age:choice.age,willing:choice.willing,extreme:choice.extreme,
+          const result=applyEffects(target.next,ops,die,{checkImmunity:checkFor(target),commandFatal,cleanseIds:cleanseChoice?.statusIds,scorchMultiplier,shieldDecision:decision?.decision,battle:id,row:who,stamp:actor?.data.createdAt,age:choice.age,willing:choice.willing,extreme:choice.extreme,
             actorMod:actorStats.int_mod,actorLevel:actorStats.level,projectileName:entry.title,actorTags:actor?.next.tags,actorStatuses:effective,target:row,
             ally:target.next.statuses?.some(s=>tagged(s,'Project Analysis')&&s.sourceRow&&actor?.data.relations?.[s.sourceRow]==='ally')});
           target.next=result.sheet;
@@ -329,7 +335,11 @@ export async function openEncounterStore(dbOverride?: Firestore) {
             if(result.healing)extras.push({kind:'heal',amount:result.healing});
             if(result.stolen&&who!==row)extras.push({kind:'gainMovement',amount:result.stolen});
             if(result.riskWon)extras.push({kind:'status',status:{name:'Atrophy',rounds:2,tags:['Debuff','Physical']}});
-            if(extras.length){const credit=applyEffects(actor.next,extras,die);actor.next=credit.sheet;details.push(actor.data.name+' · '+credit.summary)}
+            if(extras.length){
+              const credit=applyEffects(actor.next,extras,die,{checkImmunity:checkFor(actor)});
+              if(credit.prevented.length)applied.push(actor.data.status==='unknown'&&!entry.private?'Gizli hedef':actor.data.name+' · '+credit.prevented.join(' · '));
+              actor.next=credit.sheet;details.push(actor.data.name+' · '+credit.summary);
+            }
             if(result.statuses.length&&(mechanic==='transform'||mechanic==='shield')){
               const protectedName=data.status==='unknown'?'Gizli hedef':data.name;
               const link=mechanic==='shield'?'Shield Owner':'Concentration';
@@ -346,9 +356,9 @@ export async function openEncounterStore(dbOverride?: Firestore) {
             }
           }
           details.push(data.name+' · '+result.summary);
-          const commandResult=mechanic==='command'?(' · '+(result.statuses.length?'Diz çöktü':result.summary.includes('Uygun hedef değil')?'Uygun hedef değil':'Direndi')):'';
+          const commandResult=mechanic==='command'&&!result.prevented.length?(' · '+(result.statuses.length?'Diz çöktü':result.summary.includes('Uygun hedef değil')?'Uygun hedef değil':'Direndi')):'';
           const alternativeResult=alternativeTargetTag(groups[i])?' · '+(choice.combo?groups[i].alternative||'Alternatif':'Normal'):'';
-          applied.push(data.status==='unknown'&&!entry.private?'Gizli hedef':data.name+commandResult+(blocked?' · Spell Shield harcandı, büyü engellendi':alternativeResult+(cleanseChoice?' · '+result.removed.length+' statü kaldırıldı':'')+(scorchMultiplier?' · ×'+scorchMultiplier:'')+(shield?' · Kalkan korundu':'')));
+          applied.push(data.status==='unknown'&&!entry.private?'Gizli hedef':data.name+commandResult+result.prevented.map(reason=>' · '+reason).join('')+(blocked?' · Spell Shield harcandı, büyü engellendi':alternativeResult+(cleanseChoice?' · '+result.removed.length+' statü kaldırıldı':'')+(scorchMultiplier?' · ×'+scorchMultiplier:'')+(shield?' · Kalkan korundu':'')));
         }
         for(const {row,message,secret} of pending){
           const ref=doc(results(id,secret));
@@ -376,6 +386,15 @@ export async function openEncounterStore(dbOverride?: Firestore) {
         tx.update(ref,{groups:updatedGroups,revision,proposal:deleteField(),applied:undo?deleteField():applied.join(', ')});
         return undo?'Etki geri alındı.':details.join(' / ');
       });
+      while(true){
+        try{return await attempt()}
+        catch(error){
+          if(!(error instanceof ImmunityDecisionNeeded)||!ask)throw error;
+          const block=await ask(error.warning);
+          if(block===undefined)throw Error('Uygulama iptal edildi.');
+          decisions.set(error.id,block);
+        }
+      }
     },
     post: (id:string,uid:string,row:BattleCombatant,message:BattleMessage) => log(id,uid,row,message)!,
     results: (id:string,secret:boolean,receive:(entries:BattleResult[])=>void,fail:OnError) =>

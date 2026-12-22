@@ -1,3 +1,4 @@
+import {askImmunity} from './ImmunityDialog';
 import {useBattleSheet} from './useBattleSheet';
 import {prepareCheck,tagged,d20Check} from '../lib/combatRules';
 import {buildCharacterFormulaContext} from '../lib/characterContext';
@@ -397,7 +398,7 @@ function EncounterView({ store,id,uid,name,back,start }: {
         await store.define(id,uid,event,groups);
         setEvent({...event,groups,revision:event.revision+1});
       }}/> : <ResolvePanel store={store} battleId={id} uid={uid} reaction={protector.character?combatSnapshot(protector.character).ap.reaction.current:undefined} entry={event} rows={ordered} dm={isDm} cancel={()=>setEvent(undefined)}
-        submit={async(action,choices)=>{const result=await store.resolve(id,uid,event,action,choices);setNotice(result);}}/>}
+        submit={async(action,choices)=>{const result=await store.resolve(id,uid,event,action,choices,askImmunity);setNotice(result);}}/>}
     </BattleDialog>}
     {setup && isDm && <BattleStartDialog {...setup.plan} cancel={()=>setSetup(undefined)}
       begin={plan=>{setSetup(undefined);roll(setup.row,setup.mode,plan.answers);}}/>}

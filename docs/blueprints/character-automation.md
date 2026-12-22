@@ -183,6 +183,15 @@ Battle Tracker ve çoklu ekran testleri için `demo-tracked-battles` Firestore e
 5. Açıklamada formülü tekrarlamak yeterli olmaz. Birikim, yenileme, tur sonu ve kaldırmayı tasarla. Örneğin `grantNotes`, `note`, `noteTurns` ve `sequence` bir büyünün sabit modlarına hak verir. Süreler hem sheet tur sonunda hem tracker ilerlerken azalır. Başka bir Play aksiyonu zinciri keser.
 6. Bar maliyetini Cast öncesi hesapla. Eşik aşağı geçilirse etkilenecek tüm kademeleri tek onayda göster. Vazgeçince zar atılmamalı ve kaynak harcanmamalı. Test Mode ile önce maliyeti ve sonucu, ardından gerçek işlem yerine emülatörde bağlantıları sına.
 
+### Statü bağışıklığı
+
+Her yeni otomasyonda statünün kendi etkisini etiketle. Hedefe giden battleEvent içindeki effects ve combo dallarını, mühimmat seçeneklerini, automation.statuses ve statusEntry şablonlarını birlikte kontrol et. Kaynakta açıkça geçen koşulları kullan. Örneğin zehirli hedefe fazladan hasar veren bir silah kendi başına Poison statüsü uygulamaz. Adından bağımsız bir zehir için `{"kind":"status","status":{"name":"Yeşil sis","tags":["Poison","Debuff"],"rounds":2}}` yeterlidir.
+
+- Etkin resistance satırı veya onu değiştiren aktif efekt immune/immunity değerini taşımalıdır. Sayısal %100 yalnızca hasarı etkiler. Bağışıklık adını veya resistance_ kimliğini etiket ile eşleştir. Fear, Scared ve Korku aynı eşleşmedir. Yeni etiketleri combatRules.traits içinde seçilebilir yap. Bağışıklık veren bir statüde Immune ve Buff kullan, hedefe geçici bağışıklık veren battleEvent statüsünde örneğin `"grantsImmunity":"resistance_acid"` ekle. Süreyi kaynak kurala göre belirle.
+- Battle Tracker’da oyuncu hedef önerir. DM uygularken kalkan, isabet ve kurtarma sonrasında gerçekten oluşan her statü için eşleşen bağışıklıkları bir pencerede görür. Engelleme o statünün bütün modifier ve süreli etkilerini atlar. Bağımsız etkiler ayrı kalır. Ayrı ayrı engellenmesi gereken etkileri ayrı statülere böl. Aynı olayda eski statünün yerini alan gelişmiş etki engellenirse eski statüyü koru.
+- Kararı işlem dışında al, işlem tekrarında aynı zarları kullan, güncel hedef ve bağışıklığı yeniden doğrula. DM engellediyse nedenini uygulanan mesajda göster, gizli hedefi ifşa etme. Geri alma ve iptali sına. Play ile kendi üzerinde statü oluşturan aksiyonlar ve elle “Apply this status now” aynı soruyu kullanıcıya gösterir. Pasif ekipman bağları ve sürekli script koşulları ayrı çalışır. Mevcut statüler geriye dönük silinmez.
+- Regresyon için ekipmanı çıkarıp tak, sayısal 100, açık bağışıklık, manuel istisna, çoklu hedef, başarılmış kurtarma, birden fazla etki ve geri almayı dene. Uygulama ve örnekler için statusImmunity.ts, battleEvents.test.ts ve live-battle.spec.ts dosyalarına bak.
+
 ### Hedef etiketine bağlı saldırı
 
 Tags → Statüler altında saldırganın statüsünü aç. Hedef etiketine göre saldırı bölümünde karakter etiketi, aktif statü etiketi veya zırh türü seç. Statü şablonundaki `targetRolls` örneği aşağıdadır. Bu örnek doğrudan karakter statüsü verisidir.

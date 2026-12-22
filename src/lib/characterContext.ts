@@ -204,7 +204,7 @@ const normalizeGeneralItemForContext = (item: CharacterGeneralItem): CharacterGe
   hidden: item.hidden ?? false,
 });
 
-export const buildCharacterFormulaContext = (character: CharacterData | null | undefined): Record<string, number> => {
+export const buildCharacterFormulaContext = (character: CharacterData | null | undefined, immunities = new Set<string>()): Record<string, number> => {
   if (!character) return {};
 
   const context: Record<string, number> = {};
@@ -220,7 +220,7 @@ export const buildCharacterFormulaContext = (character: CharacterData | null | u
   const charSpells = character.spells || [];
   const modFormula = character.modifierFormula || 'Math.floor((@value - 10) / 2)';
 
-  const immunities = new Set<string>();
+
   const resistanceIds = new Set(resistances.map(attr => attr.id));
   resistances.forEach(attr => { if (immune(attr.value)) immunities.add(attr.id); });
   const baseAttrs = [...mainAttrs, ...secondaryAttrs, ...otherAttrs, ...resistances];

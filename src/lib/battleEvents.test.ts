@@ -1,3 +1,4 @@
+import {immunityCheck,ImmunityDecisionNeeded} from './statusImmunity';
 import {alternativeTargetTag,validTemplate} from './battleEventSchema';
 import {infectionEvent} from './infection';
 import {scorchSuggestedMultiplier,suppressed,mentalMode,cleanseDefaultReason,commandTargetMode} from './combatRules';
@@ -374,5 +375,55 @@ describe('Command Bad-blood target types',()=>{
     expect(validSelection(groups,[{...base,commandFatal:['b']}])).toBe(true);
     expect(validSelection(groups,[{...base,commandFatal:['c']}])).toBe(false);
     expect(validSelection(groups,[{...base,commandFatal:['b','b']}])).toBe(false);
+  });
+});
+
+describe('status immunity',()=>{
+  const poison:Operation={kind:'status',status:{name:'Mist',tags:['Poison','Disease'],modifiers:{ac:-5}}};
+  it('distinguishes numeric 100, equipped immunity and inactive effects',()=>{
+    const sheet=actor();
+    sheet.resistances=[{id:'resistance_poison',name:'Zehir',value:'100'}];
+    const checkImmunity=immunityCheck(new Map(),'a','Test');
+    const cast=()=>applyEffects(sheet,[poison],()=>1,{checkImmunity});
+    expect(cast().statuses).toHaveLength(1);
+    sheet.inventory=[{id:'coat',name:'Coat',status:'equipped',macros:[],quantity:1,equipped:true,description:'',effects:[
+      {id:'immune',targetId:'resistance_poison',value:'IMMUNITY',active:true}
+    ]}];
+    expect(cast).toThrow(ImmunityDecisionNeeded);
+    sheet.inventory[0].equipped=false;
+    expect(cast().statuses).toHaveLength(1);
+  });
+  it('checks only after saves and leaves other effects intact',()=>{
+    const sheet=actor();
+    sheet.resistances=[{id:'poison',name:'Poison',value:'immune'},{id:'disease',name:'Disease',value:'immune'}];
+    const decisions=new Map<string,boolean>();
+    const origin=()=>({checkImmunity:immunityCheck(decisions,'a','Test')});
+    expect(applyEffects(sheet,[{...poison,save:{stat:'wis',dc:1}}],()=>20,origin()).statuses).toHaveLength(0);
+    const cast=()=>applyEffects(sheet,[{kind:'damage',amount:10},poison],()=>1,origin());
+    try{cast();throw Error('Expected prompt')}catch(error){
+      if(!(error instanceof ImmunityDecisionNeeded))throw error;
+      expect(error.warning.reasons).toEqual(['Poison','Disease']);
+      decisions.set(error.id,true);
+      expect(cast().statuses).toHaveLength(0);
+      expect(combatSnapshot(cast().sheet).vitals.armor.current).toBe(90);
+      decisions.set(error.id,false);
+      expect(combatSnapshot(cast().sheet).vitals.ac).toBe(14);
+    }
+  });
+  it('honors temporary Acid immunity without a pre-existing resistance row',()=>{
+    const sheet=applyEffects(actor(),[{kind:'status',status:{name:'Asit Immunity',tags:['Buff','Immune'],grantsImmunity:'resistance_acid'}}]).sheet;
+    const checkImmunity=immunityCheck(new Map(),'a','Test');
+    expect(()=>applyEffects(sheet,[{kind:'status',status:{name:'Acid cloud',tags:['Acid']}}],()=>1,{checkImmunity})).toThrow(ImmunityDecisionNeeded);
+    expect(applyEffects(sheet,[{kind:'damage',amount:40,type:'Acid'}]).bars).toHaveLength(0);
+  });
+  it('checks Scared against Fear and checks Taunt only on upgrade',()=>{
+    const sheet=actor();
+    sheet.resistances=[{id:'fear',name:'Fear',value:'immune'},{id:'taunt',name:'Taunt',value:'immune'}];
+    const checkImmunity=immunityCheck(new Map(),'a','Test');
+    expect(()=>applyEffects(sheet,[{kind:'status',status:{name:'Terror',tags:['Scared']}}],()=>1,{checkImmunity})).toThrow(ImmunityDecisionNeeded);
+    const melody:Operation={kind:'status',status:{name:'Irritating Melody',upgrade:'TAUNT'}};
+    const first=applyEffects(sheet,[melody],()=>1,{checkImmunity}).sheet;
+    expect(()=>applyEffects(first,[melody],()=>1,{checkImmunity})).toThrow(ImmunityDecisionNeeded);
+    expect(first.statuses?.[0].name).toBe('Irritating Melody');
   });
 });

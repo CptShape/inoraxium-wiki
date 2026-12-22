@@ -1,3 +1,5 @@
+import {askImmunity} from './ImmunityDialog';
+import {immunityReason,matchingImmunities} from '../lib/statusImmunity';
 import {ensurePotionFolders} from '../lib/inventoryFolders';
 import {CombatTags} from './CombatTags';
 import {expireNotes,has,suppressed,oxygenContext,movementContext,movementPenalty,spellLevel,mentalMode,tagsOf,bestStat,warning} from '../lib/combatRules';
@@ -168,7 +170,7 @@ const replayRoll = new WeakMap<RollResult, () => RollResult>();
 interface LastRoll {
   reportId?: string;
   snapshot: string;
-  repeat: () => void;
+  repeat: () => void | Promise<false | undefined | void>;
 }
 interface CharacterDiceState {
   macros: CharacterDiceMacro[];
@@ -1938,7 +1940,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
   const rerollButton = lastRoll && isCharacterOwner && isViewingSheet ? (
     <button className="reroll-btn" disabled={rerolls < 1 || castBusy}
       title="Son zar grubunu yeniden at. AP veya kullanım hakkı tekrar harcanmaz."
-      onClick={() => {
+      onClick={async () => {
         if (rerolls < 1 || pendingCast.current) return;
         if (lastRoll.snapshot !== JSON.stringify([charInventory,charStatuses])) {
           setLastRoll(undefined);
@@ -1946,7 +1948,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
           return;
         }
         try {
-          lastRoll.repeat();
+          if(await lastRoll.repeat()===false)return;
           if (battle && battleRerolls(battle) > 0) setBattle(current => current && ({...current,spent:current.spent+1}));
           else setBank(n=>n-1);
           setActionNotice('Zar yenilendi. 1 reroll harcandı.');
@@ -4004,6 +4006,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
     folderId: string | null,
   ): CharacterStatus => ({
     id: `st_${uid()}`,
+    tags:template.tags,
     name: template.name || 'Script Status',
     duration: template.duration || 'Script',
     durationType: template.durationType || 'custom',
@@ -4250,10 +4253,25 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
     }
   };
 
-  const applyStatusEffect = (effect: StatusEffect) => {
+  const applyStatusEffect = async (effect: StatusEffect) => {
     if (effect.effectType !== 'status' || !effect.statusEntry) return;
     const folderId = effect.statusFolderId || null;
-    setCharStatuses(prev => [...prev, buildImportedStatus(effect.statusEntry as Partial<CharacterStatus>, folderId)]);
+    const status=buildImportedStatus(effect.statusEntry,folderId);
+    const active=new Set<string>();
+    getCharacterContext(active);
+    const reasons=matchingImmunities({resistances,statuses:charStatuses,inventory:charInventory,tags:charTags},active,tagsOf(status));
+    if(reasons.length&&status.active!==false){
+      const warning={target:selectedCharacter?.name||'Karakter',status:status.name,reasons};
+      const block=await askImmunity(warning);
+      if(block===undefined)return;
+      if(block){
+        const text=immunityReason(warning);
+        setActionNotice(text);
+        onBattleResult?.({title:status.name,text});
+        return;
+      }
+    }
+    setCharStatuses(prev => [...prev,status]);
     setActiveSheetTab('statuses');
     if (folderId) {
       setActiveStatusCategoryId(getRootFolderId(statusFolders, folderId) || folderId);
@@ -7574,7 +7592,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
             const existing = source === 'spells' ? paid.statuses.find(status =>
               status.linkedStatusSourceType === 'spell' && status.linkedStatusSourceId === entryId && status.name === effect.statusEntry?.name)
               : undefined;
-            if (existing) existing.active = true;
+            if (existing) paid.statuses=paid.statuses.map(s=>s===existing?{...s,active:true}:s);
             else {
               const copies = paid.resonating ? 2 : 1;
               for (let i = 0; i < copies; i++) {
@@ -7585,8 +7603,23 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
               }
             }
           }
+          const prevented:string[]=[];
+          for(const status of paid.statuses){
+            const previous=sheet.statuses.find(old=>old.id===status.id);
+            if(status.active===false||previous&&previous.active!==false)continue;
+            const reasons=matchingImmunities({...sheet,resistances},immunities,tagsOf(status));
+            if(!reasons.length)continue;
+            const warning={target:selectedCharacter.name,status:status.name,reasons};
+            const block=await askImmunity(warning);
+            if(block===undefined)return;
+            if(block){
+              prevented.push(immunityReason(warning));
+              paid.statuses=paid.statuses.flatMap(s=>s!==status?[s]:previous?[previous]:[]);
+            }
+          }
           // Reuse the paid state and original inputs. Only the new roll's consequences survive.
-          const finishCast = (again:boolean) => {
+          const finishCast = async (again:boolean) => {
+            const blockedStatuses=[...prevented];
             const next = structuredClone(paid);
             const eventRolls:CastRoll[]=[];
             const rolls: RollResult[] = [];
@@ -7627,16 +7660,23 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
               rolls.push(rolled);
               if (outcome.curse) {
                 const { key, name, amount } = outcome.curse;
-                const active = next.statuses.find(status => status.rollModifierKey === key);
-                details.push(name + ' · ' + ((active?.rollModifier || 0) + amount) + ' to dice rolls');
-                if (active) {
-                  active.rollModifier = (active.rollModifier || 0) + amount;
-                  active.active = true;
-                } else next.statuses.push({
-                  id: `st_${uid()}`, name, description: outcome.description, active: true,
-                  duration: '-', durationType: 'custom', effects: [],
-                  rollModifierKey: key, rollModifier: amount,
-                });
+                const reasons=matchingImmunities({...sheet,resistances},immunities,['Curse']);
+                const warning={target:selectedCharacter.name,status:name,reasons};
+                const block=reasons.length?await askImmunity(warning):false;
+                if(block===undefined)return false as const;
+                if(block)blockedStatuses.push(immunityReason(warning));
+                else {
+                  const active = next.statuses.find(status => status.rollModifierKey === key);
+                  details.push(name + ' · ' + ((active?.rollModifier || 0) + amount) + ' to dice rolls');
+                  if (active) {
+                    active.rollModifier = (active.rollModifier || 0) + amount;
+                    active.active = true;
+                  } else next.statuses.push({
+                    id: `st_${uid()}`, name, description: outcome.description, active: true,
+                    duration: '-', durationType: 'custom', effects: [],
+                    tags:['Curse','Debuff'],rollModifierKey: key, rollModifier: amount,
+                  });
+                }
               }
             }
             if (!resolution) {
@@ -7713,6 +7753,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
             if (used.automation?.extraTargetAPType === 'reaction') {
               summary = count + ' hedef · ' + summary;
             }
+            if(blockedStatuses.length)summary+=' · '+blockedStatuses.join(' · ');
             const report: CastReport = {
               summary: again ? 'Reroll · ' + summary : summary,
               id: crypto.randomUUID(), stepId, key: actionKey(ref), title: actionTitle(entry, used), instructions, details, discord: '',
@@ -7730,7 +7771,9 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
               onBattleResult?.({title:'Vos Can Magicae · '+entry.name,text:'Alanda büyü denemesi · Alan sahibinin INT MOD değeriyle hasar',
                 groups:[{label:'Büyü yapan',limit:1,effects:[{kind:'damage',mechanic:'fieldHit',type:'Magic',amount:0}]}]});
             }
-            onBattleResult?.(castMessage(entry,used,eventRolls,count,summary+"\n"+instructions,again,!!next.resonating));
+            const message=castMessage(entry,used,eventRolls,count,summary+"\n"+instructions,again,!!next.resonating);
+            for(const reason of blockedStatuses)if(!message.text.includes(reason))message.text+=' · '+reason;
+            onBattleResult?.(message);
             const followUps = next.inventory.flatMap(item => (item.actions || [])
               .filter(a => a.followUpReady && a.automation).map(a => actionTitle(item, a)));
             setActionNotice(followUps.length ? followUps.join(', ') + ' · Sıradaki eylemde kullanılabilir.'
@@ -7738,7 +7781,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
             const dice = sharing.current;
             if (dice.webhookUrl || dice.autoSend) void publishCast(report);
           };
-          finishCast(false);
+          await finishCast(false);
         } catch (error) { setActionNotice(error instanceof Error ? error.message : 'Action failed.'); }
         finally { pendingCast.current = false; setCastBusy(false); }
       };

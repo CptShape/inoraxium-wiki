@@ -131,6 +131,8 @@ Include damage, healing, saving throw type and DC, target selection, duration an
 
 ## Live Battle Tracker · battleEvent
 
+For every status, assign tags for the conditions it actually applies. The DM can block a matching status or override immunity when resolving a target. Use status.grantsImmunity (for example, `"resistance_acid"`) to grant temporary immunity in a battle event. See [status immunity](character-automation.md#statü-bağışıklığı) for matching and tests.
+
 Put an optional battleEvent array on the action. Each group prompts for a separate set of targets. Omit limit for multiple targets or set it to 1 for a single target. Separate groups cannot share targets. The DM confirms one transaction. For each target the combo array replaces effects when selected. Costs, gains and statuses on the action affect the caster once. Keep target statuses inside battleEvent only.
 
 ```json

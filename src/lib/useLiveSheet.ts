@@ -79,7 +79,7 @@ function session(options:Options & {status:(text:string)=>void}) {
       ? {...draft,inventoryFolders:folders} : undefined);
     // Some legacy editors mutate a row before replacing its array. Snapshot changed fields.
     const changed = base ? keys(draft).filter(k=>!sameField(base[k],draft[k])) : [];
-    previous = base ? {...base} : structuredClone(draft);
+    previous = previous ? {...previous} : structuredClone(draft);
     for (const k of changed) Object.assign(previous,{[k]:structuredClone(draft[k])});
     const changes = changed.filter(k=>!incoming.has(k));
     incoming.clear();

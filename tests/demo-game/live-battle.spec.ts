@@ -467,6 +467,33 @@ test('public lobby, private additions, initiative and live DM transfer', async (
       await silver.click();
       await resolve.getByRole('button',{name:'Geri al'}).click();
       await expect(silver).toContainText('Hedef seç');
+      await updateDoc(quickDoc,{'character.resistances':[{id:'resistance_poison',name:'Poison',value:'immune'}]});
+      await setDoc(doc(commandDb,'trackedBattles',activeBattle.id,'results','immune-test'),{
+        row:source.id,name:'Elara Vane',author:'mara-'+marker,time:serverTimestamp(),revision:0,title:'Immunity test',text:'Mixed effects',
+        groups:[{label:'Hedef',limit:1,effects:[
+          {kind:'status',status:{name:'Green cloud',tags:['Poison']}},
+          {kind:'status',status:{name:'Slow',tags:['Debuff']}}
+        ]}]
+      });
+      const immunity=owner.locator('.bt-chat button').filter({hasText:'Immunity test'});
+      const warning=owner.getByRole('dialog',{name:'Statü bağışıklığı'});
+      for(const block of [true,false]){
+        await immunity.click();
+        await resolve.getByRole('button',{name:'Quick Knight',exact:true}).click();
+        await resolve.getByRole('button',{name:'Devam'}).click();
+        await resolve.getByRole('button',{name:'Uygula',exact:true}).click();
+        await expect(warning).toContainText('Poison bağışıklığı');
+        await warning.getByRole('button',{name:block?'Statüyü engelle':'Yine de uygula'}).click();
+        await expect(immunity).toContainText('Quick Knight');
+        if(block)await expect(immunity).toContainText('Green cloud engellendi (Poison bağışıklığı)');
+        const names=(await getDocFromServer(quickDoc)).data()!.character.statuses.map((s:any)=>s.name);
+        expect(names.includes('Green cloud')).toBe(!block);
+        expect(names).toContain('Slow');
+        await immunity.click();
+        await resolve.getByRole('button',{name:'Geri al'}).click();
+        await expect(immunity).toContainText('Hedef seç');
+      }
+      await updateDoc(quickDoc,{'character.resistances':result.resistances||[]});
     }finally{await deleteApp(commandApp);}
 
 
