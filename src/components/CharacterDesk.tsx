@@ -246,7 +246,7 @@ function TargetDialog({ effects, entry, action, choices, inCombat, cancel, confi
 export function ActionButtons({ refillSpell, reroll, instrument, values, modifier, inCombat, action:base, entry, source, choices, editable, edit, cast, report, resend, busy }: {
   refillSpell?:()=>void; reroll?: React.ReactNode; instrument: ReturnType<typeof instrumentEffects>; values: Record<string, number>; modifier: number;
   inCombat: boolean; action: CharacterAction; entry: Entry; source: Source; choices: Target[]; editable: boolean;
-  edit: (ref: ActionRef) => void; cast: (ref: ActionRef, count: number,index:number,units:number,ingredients:number[]) => void;
+  edit: (ref: ActionRef) => void; cast: (ref: ActionRef, count: number,index:number,units:number,ingredients:number[],text?:string) => void;
   report?: CastReport | null; resend: () => void; busy: boolean;
 }) {
   base=weaponChoices(base,choices);
@@ -255,6 +255,9 @@ export function ActionButtons({ refillSpell, reroll, instrument, values, modifie
   const [ingredients,choose]=useState<number[]>([]);
   const index=selected??(base.magazine==='fire'?Math.max(0,base.options?.findIndex(o=>o.doseId&&pool?.loaded[o.doseId])??0):0);
   const [amount,change]=useState(String(base.spend?.min??0));
+  const [customText,setText]=useState('');
+  const rayCharges=base.mechanic==='temptingRay'&&'loveHurts' in entry?entry.loveHurts?.charges:undefined;
+  React.useEffect(()=>{if(rayCharges!==undefined)change('0')},[rayCharges]);
   const units=amount===''?NaN:Number(amount);
   const action=prepareAction(base,choices,index,units);
   const ref = { source, entryId: entry.id, actionId: action.id };
@@ -264,9 +267,15 @@ export function ActionButtons({ refillSpell, reroll, instrument, values, modifie
   const plan = isAutomation(action.automation) ? castPlan(action.automation, choices, inCombat) : undefined;
   const { reason:blocked,changes } = previewAction(entry, action, choices, inCombat);
   const mixture=base.mixture;
-  const reason=blocked||(mixture&&ingredients.length!==mixture.count?mixture.count+' farklı etki seç.':'');
+  const reason=blocked||(base.mechanic==='loveAttack'&&(!Number.isSafeInteger(units)||units<0)?'Mesafe indirimini kontrol et.':'')||(base.mechanic==='blightForge'&&!customText.trim()?'Üretilecek eşyanın etkisini yaz.':'')||(mixture&&ingredients.length!==mixture.count?mixture.count+' farklı etki seç.':'');
   return <div className="action-controls">
     {choices.filter(b=>thresholds[b.id]&&([...(action.automation?.costs||[]),...(action.automation?.gains||[])].some(r=>r.targetId===b.id)||base.mechanic==='gas'&&b.id==='bar_oxygen'||base.mechanic==='blood'&&b.id==='bar_blood')).map(b=><ResourceTrack key={b.id} bar={b}/>)}
+    {'loveHurts' in entry&&entry.loveHurts&&['loveAttack','loveMode','temptingRay','lustCharge','curseSave'].includes(base.mechanic||'')&&
+      <div className="action-summary"><span className="gain">Şehvet {entry.loveHurts.charges} / 10</span>
+        <span>{entry.loveHurts.whip?'BDSM · Kamçı':'Kılıç'}</span>
+        {entry.loveHurts.bound&&entry.equipped&&(choices.some(t=>t.id===entry.id&&t.curseImmune)?<span className="gain">Curse bağışıklığı · Serbest</span>:<span className="spend">Lanetli · Bırakılamaz</span>)}</div>}
+    {base.mechanic==='blightForge'&&<label className="cast-choice">Blight Forged · Eşya ve hedef statüsünün açıklaması
+      <textarea rows={3} maxLength={1000} className="desk-search w-full p-3" value={customText} placeholder="Ürettiğin mühimmat veya hançerin etkisini yaz…" onChange={e=>setText(e.target.value)}/></label>}
     {base.note&&<span>{action.chained?'Kombo hazır · ':''}{base.noteTurns?.length?base.noteTurns.join(' / ')+' tur kaldı':'Önce Tritone kullan'}</span>}
     {pool&&base.magazine&&<small>Lumen · {Object.values(pool.loaded).reduce((n,x)=>n+x,0)} / {pool.capacity}
       {base.options?.filter(o=>o.doseId&&pool.loaded[o.doseId]).map(o=>' · '+o.label+' ×'+pool.loaded[o.doseId!])}</small>}
@@ -282,6 +291,10 @@ export function ActionButtons({ refillSpell, reroll, instrument, values, modifie
         return <option key={i} value={i}>{o.label}{preview&&' · '+preview}{pool&&o.doseId?' · '+(pool.loaded[o.doseId]??0)+' doz':''}{item?' · Stok '+(resolve(item,choices)?.base??'—'):''}</option>;
       })}</select>
       <small>{base.options[index]?.description}</small></label>}
+    {base.mechanic==='temptingRay'&&'loveHurts' in entry&&entry.loveHurts&&<label className="cast-choice">Harcanacak şehvet yükü
+      <select value={amount} onChange={e=>change(e.target.value)}>{Array.from({length:entry.loveHurts.charges+1},(_,n)=><option key={n} value={n}>{n} · +{30*n} Psychic · Kalan {entry.loveHurts!.charges-n}</option>)}</select></label>}
+    {base.mechanic==='loveAttack'&&<label className="cast-choice">Daria’ya uzaklık · DM’in düşeceği hasar
+      <input type="number" min={0} value={amount} onChange={e=>change(e.target.value)}/></label>}
     {base.spend&&<label className="cast-choice">{base.spend.label}<input type="number" min={base.spend.min} max={base.magazine==='load'?pool?.capacity:undefined} value={amount} onChange={e=>change(e.target.value)}/></label>}
     <div className="action-summary">
       {plan ? <>
@@ -289,6 +302,7 @@ export function ActionButtons({ refillSpell, reroll, instrument, values, modifie
         {[...plan.costs,...plan.gains].map((r,i) => <span key={'r'+i} className={i < plan.costs.length ? 'spend' : 'gain'}>{i < plan.costs.length ? '−' : resolve(r,choices)?.decay?'Decay · −':'+'}{Number.isFinite(r.amount)?r.amount:'?'} {resolve(r,choices)?.name || r.name}</span>)}
         {!inCombat && action.automation?.costs.some(c => apType(c, choices)) && <span>0 AP</span>}
         {plan.extraTargetAP && <span>{inCombat ? 'Ek hedef başına ' + plan.extraTargetAP + (plan.extraTargetAPType === 'reaction' ? ' Reaction AP' : ' AP') : 'Çoklu hedef'}</span>}
+        {action.forcedCritical&&<span className="gain">Corpse Vessel · Kritik isabet</span>}
         {action.speech&&<span className="gain">{action.speech==='discount'?'Speech · 2 AP indirim':'Speech · Verilen hasar kadar iyileş'}</span>}
         {!!action.storedBonus&&<span className="gain">Arcane Catcher +{action.storedBonus}</span>}
         {base.magazine==='load'&&!reason&&<span className="gain">+{units} doz</span>}
@@ -310,7 +324,7 @@ export function ActionButtons({ refillSpell, reroll, instrument, values, modifie
     </div>
     {editable && <div className="desk-tools">
       <button title="Edit automation" aria-label={'Edit automation for ' + action.name} onClick={() => edit(ref)}><Pencil size={14}/>{!plan && 'Automate'}</button>
-      {plan && <button className="hero-btn" disabled={!!reason || busy} onClick={() => plan.extraTargetAP ? setSelecting(true) : cast(ref, 1,index,units,ingredients)}><Sparkles size={14}/>{action.instrumentAction === 'bonus-damage' ? 'Hesapla' : source === 'spells' && action.isSpellCast !== false ? 'Cast' : 'Use'}</button>}
+      {plan && <button className="hero-btn" disabled={!!reason || busy} onClick={() => plan.extraTargetAP ? setSelecting(true) : (base.mechanic!=='freeBlade'||window.confirm(action.name+' · Koşul gerçekleşti mi? Lanet kaldırılacak.'))&&cast(ref, 1,index,units,ingredients,customText)}><Sparkles size={14}/>{action.instrumentAction === 'bonus-damage' ? 'Hesapla' : source === 'spells' && action.isSpellCast !== false ? 'Cast' : 'Use'}</button>}
     </div>}
     {editable&&base.mechanic==='infection'&&refillSpell&&'totalUsage' in entry&&entry.totalUsage&&<button type="button" disabled={busy||Number(entry.usageRemaining)>=Number(entry.totalUsage)} onClick={refillSpell}>Üretim hakkı +1</button>}
     {selecting && editable && plan?.extraTargetAP && <TargetDialog effects={effects} entry={entry} action={action} choices={choices} inCombat={inCombat}

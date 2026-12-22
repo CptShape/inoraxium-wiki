@@ -1,10 +1,10 @@
 import { actionTitle, fold } from './actionCombos';
-import type { CharacterSpell, CharacterAction } from '../types/character';
+import type { CharacterSpell, CharacterAction, CharacterInventoryItem } from '../types/character';
 
 const normalized = (title: string) =>
   fold(title.replace(/^Reroll · /i, '').replace(/\s*\(Level \d+\)$/i, ''));
 
-export function findChatSpell(spells: CharacterSpell[], title: string): {
+export function findChatSpell(spells: CharacterSpell[], title: string, equipment:CharacterInventoryItem[] = []): {
   spell: CharacterSpell;
   action?: CharacterAction;
   optionIndex?: number;
@@ -14,7 +14,14 @@ export function findChatSpell(spells: CharacterSpell[], title: string): {
     .filter(spell => key === normalized(spell.name) || key.startsWith(normalized(spell.name) + ' · '))
     .sort((a, b) => b.name.length - a.name.length);
   const spell = candidates[0];
-  if (!spell) return;
+  if (!spell) {
+    for(const item of equipment){
+      const action=item.actions?.find(a=>a.embeddedSpellLevel&&key===normalized(actionTitle(item,a)));
+      if(action)return {action,spell:{name:action.name,id:action.id,description:'',level:'Level '+action.embeddedSpellLevel,
+        resourceCost:action.cost,usageRemaining:'',totalUsage:'',magicSchool:item.name,color:'',macros:[]}};
+    }
+    return;
+  }
 
   for (const action of spell.actions || []) {
     const matchingOption = action.options?.findIndex(option =>

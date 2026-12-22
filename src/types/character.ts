@@ -51,6 +51,7 @@ export interface CharacterEntryFolder {
 }
 
 export interface ActionOption {
+  mechanic?:string;
   creates?:string;
   doseId?:string;
   statusEffects?:StatusEffect[];
@@ -64,6 +65,10 @@ export interface ActionOption {
   description?:string;
 }
 export interface CharacterAction {
+  chargeSpend?:number;
+  triggerToken?:string;
+  forcedCritical?:boolean;
+  embeddedSpellLevel?:number;
   options?:ActionOption[];
   speech?:'discount'|'heal';
   storedBonus?:number;
@@ -192,6 +197,7 @@ export interface CharacterGalleryImage {
 }
 
 export interface CharacterSpell {
+  passive?:'schizophrenicPlague';
   id: string;
   name: string;
   description: string;
@@ -235,6 +241,7 @@ export interface CharacterGeneralItem {
 }
 
 export interface CharacterInventoryItem {
+  loveHurts?:{bound:boolean;whip:boolean;charges:number};
   grantedTraits?: string[];
   magicLevel?:number;
   magical?:boolean;

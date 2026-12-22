@@ -1,3 +1,4 @@
+import {boundSword,makeBlightGear,spellTransitions,swordUpdate} from './gearActions';
 import {infectionEvent} from './infection';
 import {has,infer,movementPenalty,spellLevel} from './combatRules';
 import {validTemplate,type EventTemplate} from './battleEventSchema';
@@ -46,12 +47,14 @@ export type Source = keyof Book;
 export type Entry = Book[Source][number];
 export interface Sheet extends Book {
   tags?:string[];
+  curseImmune?:boolean;
   inCombat?: boolean;
   bars: CharacterBar[];
   attributes: CustomAttribute[];
   values: Record<string, number>;
 }
 export type Target = {
+  curseImmune?:boolean;ray?:boolean;inside?:boolean;critical?:boolean;overlook?:boolean;
   noAttack?:boolean; mist?:boolean; recharge?:boolean; offline?:boolean; poxVision?:boolean; disarmed?:boolean; decay?:boolean; corrosion?:boolean; sanctumBlock?:string; gear?:CharacterInventoryItem; disabled?:boolean; chain?:string[]; breath?:boolean;
   speech?:boolean; storedBonus?:number;
   kind: Kind;
@@ -89,7 +92,7 @@ export function targets(sheet: Sheet): Target[] {
     ...sheet.bars.map(bar => ({
       ...(bar.id==='bar_oxygen'?{breath:has(sheet.statuses,'Breath')}:{}),
       ...(bar.id==='bar_cap'?{chain:sheet.spells.flatMap(s=>s.actions||[]).find(a=>a.grantNotes)?.sequence}:{}),
-      ...((bar.id==='bar_hp'||bar.name.trim().toLowerCase()==='hp')?{speech,storedBonus,decay:has(sheet.statuses,'Decay'),corrosion:has(sheet.statuses,'Armor Corrosion')&&!sheet.tags?.includes('Cüce metali'),disarmed:has(sheet.statuses,'Disarmed'),noAttack:sheet.tags?.includes('Kanıbozuk')&&has(sheet.statuses,'Restraint'),mist:has(sheet.statuses,"Mist"),recharge:has(sheet.statuses,"Wayfinder Recharge"),offline:has(sheet.statuses,'Coils Offline'),poxVision:has(sheet.statuses,'Pox-Seer'),sanctumBlock:!sheet.tags?.includes('İmparatorluk toprakları')?'Tags · İmparatorluk toprakları gerekli.':
+      ...((bar.id==='bar_hp'||bar.name.trim().toLowerCase()==='hp')?{ray:has(sheet.statuses,'Tempting Ray'),inside:has(sheet.statuses,'Corpse Vessel'),critical:has(sheet.statuses,'Corpse Critical'),overlook:has(sheet.statuses,'Overlook'),speech,storedBonus,decay:has(sheet.statuses,'Decay'),corrosion:has(sheet.statuses,'Armor Corrosion')&&!sheet.tags?.includes('Cüce metali'),disarmed:has(sheet.statuses,'Disarmed'),noAttack:sheet.tags?.includes('Kanıbozuk')&&has(sheet.statuses,'Restraint'),mist:has(sheet.statuses,"Mist"),recharge:has(sheet.statuses,"Wayfinder Recharge"),offline:has(sheet.statuses,'Coils Offline'),poxVision:has(sheet.statuses,'Pox-Seer'),sanctumBlock:!sheet.tags?.includes('İmparatorluk toprakları')?'Tags · İmparatorluk toprakları gerekli.':
         has(sheet.statuses,'Silence')||has(sheet.statuses,'Unconscious')||sheet.statuses.some(s=>s.active!==false&&s.spellLevel===4)?'Susturulma, baygınlık veya 4. seviye büyü ışınlanmayı engelliyor.':''}:{}),
       kind: 'bar' as const, id: bar.id, name: bar.name, base: numberValue(bar.currentValue),
       value: sheet.values[bar.id + '_current'] ?? numberValue(bar.currentValue),
@@ -100,7 +103,7 @@ export function targets(sheet: Sheet): Target[] {
       value: sheet.values[attr.id] ?? numberValue(attr.value),
     })),
     ...[...sheet.inventory, ...sheet.generalItems].map(item => ({
-      ...(sheet.inventory.some(i=>i.id===item.id)?{gear:item as CharacterInventoryItem,disabled:gearDisabled(item,sheet.statuses)}:{}),
+      ...(sheet.inventory.some(i=>i.id===item.id)?{gear:item as CharacterInventoryItem,curseImmune:sheet.curseImmune,disabled:gearDisabled(item,sheet.statuses)}:{}),
       kind: 'item' as const, id: item.id, name: item.name, base: item.quantity, value: item.quantity,
     })),
   ].filter(target => target.id);
@@ -365,8 +368,38 @@ export function prepareAction(base:CharacterAction,choices:Target[],index=0,unit
   const picked:CharacterAction={...base,...patch,effects:statusEffects??base.effects,
     dose:doseId?{id:doseId,quantity:loading?units:-1}:undefined,name:label?base.name+' · '+label:base.name,options:undefined,spend:undefined,
     automation:{...plan,conditions:[...plan.conditions,...conditions],costs:paid,gains:[...plan.gains,...gains,...extra].map(scale)}};
-  const hp=choices.find(t=>t.kind==='bar'&&(t.speech||t.storedBonus));
-  if(hp && !base.speech && (picked.category==='Attack'||picked.macros?.some(m=>/^(attack|saldırı|saldiri)\b/i.test(m.name)))){
+  const weapon=choices.find(t=>t.gear?.loveHurts&&t.gear.actions?.some(a=>a.id===base.id))?.gear;
+  if(weapon?.loveHurts){
+    const {charges,whip}=weapon.loveHurts;
+    if(picked.mechanic==='loveAttack'){
+      const reduction=Number.isSafeInteger(units)&&units>=0?units:0;
+      picked.macros=picked.macros?.map(m=>({...m,formula:m.formula.split('$loss').join(String(reduction))}));
+      if(whip){
+        picked.mechanic='loveWhip';
+        picked.macros=[...picked.macros||[],{id:'whip-heal',name:'BDSM iyileşme',formula:'max(0, 250 * (@int_mod + 1) + '+(charges*50)+')'}];
+      }
+      picked.resultText=(whip?'BDSM · ':'')+(reduction?'Mesafe indirimi −'+reduction:'');
+    }
+    if(picked.mechanic==='temptingRay'&&picked.chargeSpend===undefined){
+      picked.chargeSpend=units;
+      picked.macros=picked.macros?.map(m=>({...m,formula:m.formula.split('$charges').join(String(units||0))}));
+      picked.resultText=units+' şehvet yükü harcandı. Çekim alanındaki humanoidlerin yürüme bedeli 1 tur iki kat. MAP elle takip edilir.';
+      picked.previewText='20 × 2 m · 5 m çekim · 1 tur';
+    }
+    if(picked.mechanic==='loveMode'){
+      picked.previewText=whip?'Kılıca dön':'BDSM moduna geç';
+      picked.resultText=whip?'Kılıç modu aktif.':'BDSM modu aktif · Kanca 4 m.';
+    }
+    if(picked.mechanic==='lustCharge')picked.resultText='Şehvet '+Math.min(10,charges+1)+' / 10';
+  }
+  if(picked.mechanic==='reload'){
+    const map=choices.some(t=>t.overlook);
+    picked.automation!.costs=[{kind:'bar',name:map?'Movement AP':'Combat AP',targetId:map?'bar_map':'bar_cap',amount:1}];
+    picked.resultText='Küçük hazne +1'+(map?' · Marshall’s Overlook':'');
+  }
+  const hp=choices.find(t=>t.kind==='bar'&&(t.speech||t.storedBonus||t.critical));
+  if(hp && !base.speech && (picked.category==='Attack'||picked.battleEvent?.some(g=>g.effects.some(o=>o.attackRoll!==undefined))||picked.macros?.some(m=>/^(attack|saldırı|saldiri)\b/i.test(m.name)))){
+    if(hp.critical&&(picked.macros?.some(m=>/^(attack|saldırı|saldiri)\b/i.test(m.name))||picked.battleEvent?.some(g=>g.effects.some(o=>o.attackRoll!==undefined))))picked.forcedCritical=true;
     if(hp.storedBonus)picked.storedBonus=hp.storedBonus;
     if(hp.speech){
       picked.speech=hp.max&&hp.value>=hp.max?'discount':'heal';
@@ -397,7 +430,7 @@ import {gearDisabled} from './combatRules';
 export function previewAction(entry: Entry, action: CharacterAction, choices: Target[], inCombat = true, count = 1):{reason:string;changes:Map<string,number>} {
   const changes = new Map<string, number>();
   const blocked = (reason: string) => ({ reason, changes: new Map<string, number>() });
-  if(isAutomation(action.automation)&&(action.options?.length||action.spend||action.automation?.costs?.some?.(r=>r?.scale)||action.automation?.gains?.some?.(r=>r?.scale))){
+  if(isAutomation(action.automation)&&(action.mechanic==='reload'||action.options?.length||action.spend||action.automation?.costs?.some?.(r=>r?.scale)||action.automation?.gains?.some?.(r=>r?.scale))){
     if(action.options?.length){
       const modes=action.options.map((_,i)=>previewAction(entry,prepareAction(action,choices,i),choices,inCombat,count));
       return modes.find(m=>!m.reason)??modes[0];
@@ -406,6 +439,19 @@ export function previewAction(entry: Entry, action: CharacterAction, choices: Ta
   }
   if(!action.speech&&choices.some(t=>t.speech))action=prepareAction(action,choices);
   if(action.battleEvent?.length&&!validTemplate(action.battleEvent,action.macros?.length??0))return blocked('Geçersiz hedef veya zar bağlantısı');
+  if('loveHurts' in entry&&entry.loveHurts){
+    if(!choices.some(t=>t.id===entry.id&&t.gear))return blocked('Kılıcı Equipment klasörüne taşı.');
+    const sword=entry.loveHurts;
+    if(action.mechanic==='temptingRay'&&action.chargeSpend!==undefined&&(!Number.isSafeInteger(action.chargeSpend)||action.chargeSpend<0||action.chargeSpend>sword.charges))return blocked('0 ile '+sword.charges+' arasında şehvet yükü seç.');
+    if(['curseSave','freeBlade'].includes(action.mechanic||'')&&choices.some(t=>t.id===entry.id&&t.curseImmune))return blocked('Curse bağışıklığın var. Lanet seni etkilemiyor.');
+    if(action.mechanic==='lustCharge'&&sword.charges>=10)return blocked('Şehvet yükleri dolu.');
+    if(['curseSave','freeBlade'].includes(action.mechanic||'')&&!sword.bound)return blocked('Lanet yok.');
+    if(action.mechanic==='whipHook'&&!sword.whip)return blocked('Önce BDSM moduna geç.');
+  }
+  if(action.mechanic==='temptingRay'&&choices.some(t=>t.ray))return blocked('Tempting Ray zaten açık.');
+  if(action.mechanic==='vesselExit'&&!choices.some(t=>t.inside))return blocked('Önce bir cesedin içinde kal.');
+  if(['vesselHide','vesselBurst'].includes(action.mechanic||'')&&choices.some(t=>t.inside))return blocked('Önce bulunduğun cesetten çık.');
+  if(action.mechanic==='smallChamber'&&Number(action.usageRemaining)<=0)return blocked('Hazne boş · Reload ile bir mermi doldur.');
   if(action.rechargeActionId){
     const slot=entry.actions?.find(a=>a.id===action.rechargeActionId);
     if(!slot||slot.id===action.id||!Number.isSafeInteger(Number(slot.maxUsage))||Number(slot.maxUsage)<1)
@@ -468,6 +514,7 @@ export function previewAction(entry: Entry, action: CharacterAction, choices: Ta
       const target = resolve(rule, choices)!;
       const id = key(target);
       if (!Number.isFinite(target.base)) return blocked(target.name + ' is calculated. Choose a numeric resource.');
+      if(target.gear&&boundSword(target.gear,target.curseImmune)&&(changes.get(id)??target.base)+sign*rule.amount<1)return blocked('Lanetli kılıç bırakılamaz.');
       if(sign>0&&target.decay){
         const armor=choices.find(t=>t.kind==='bar'&&['bar_armor','bar_armor_points','armor_points','bar_ar'].includes(t.id))||choices.find(t=>t.kind==='bar'&&['armor','armour','armor points'].includes(t.name.toLowerCase()));
         const armorKey=armor&&key(armor);
@@ -491,11 +538,12 @@ export function previewAction(entry: Entry, action: CharacterAction, choices: Ta
   return { reason: '', changes };
 }
 
-export function executeAction(sheet: Sheet, source: Source, entryId: string, actionId: string, count = 1, index=0, units?:number, ingredients:number[]=[]) {
+export function executeAction(sheet: Sheet, source: Source, entryId: string, actionId: string, count = 1, index=0, units?:number, ingredients:number[]=[],customText='') {
   const entry = sheet[source].find(e => e.id === entryId);
   const raw = entry?.actions?.find(a => a.id === actionId);
   const base = raw&&weaponChoices(raw,targets(sheet));
   if(!base || (base.options?.length && !base.options[index]))throw Error('Seçenek bulunamadı.');
+  if(base.mechanic==='loveAttack'&&units!==undefined&&(!Number.isSafeInteger(units)||units<0))throw Error('Mesafe indirimini kontrol et.');
   const action = prepareAction(base,targets(sheet),index,units);
   if (!entry || !action?.automation) throw Error('Action is unavailable.');
   if(base.mixture){
@@ -526,7 +574,7 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
         next.magazine={...pool,loaded:{...pool.loaded,[id]:(pool.loaded[id]??0)+quantity}};
       }
       next.actions = item.actions?.map(a => a.id === actionId ? { ...a, usageRemaining: spendUse(a.usageRemaining) }
-        : action.rechargeActionId && a.id === action.rechargeActionId ? {...a,usageRemaining:a.maxUsage!} : a);
+        : action.rechargeActionId && a.id === action.rechargeActionId ? {...a,usageRemaining:action.mechanic==='reload'?String(Math.min(Number(a.maxUsage),Number(a.usageRemaining)+1)):a.maxUsage!} : a);
     }
     return next;
   }
@@ -539,6 +587,7 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
       id: freshId(), effectType: 'attribute', targetId: resolve(r, choices)!.id, value: String(r.amount), active: true,
     })),
   }));
+  if(action.mechanic==='temptingRay')applied.push({id:freshId(),folderId:null,name:'Tempting Ray',description:'Işın 1 tur açık. Görüş hattını ve 5 m çekim alanını takip et.',duration:'1',durationType:'round',durationEndBehavior:'delete',spellLevel:4,active:true,effects:[],tags:['Magic','Tempting Ray']});
   if(action.mechanic==='coilShot'){
     if(!sheet.inCombat||has(sheet.statuses,'Coils Used')||has(sheet.statuses,'Coils Offline')||
       !sheet.inventory.some(i=>i.equipped&&i.quantity>0&&!gearDisabled(i,sheet.statuses)&&i.actions?.some(a=>a.mechanic==='coils')))delete action.mechanic;
@@ -561,8 +610,14 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
     if(action.note&&a.id===actionId)turns.shift();
     return {...a,noteTurns:turns,usageRemaining:String(turns.length),maxUsage:String(Math.max(1,turns.length))};
   })});
+  const previous=spellTransitions(action,sheet.statuses,applied);
   for(const s of applied){s.tags??=infer(s.name);if(originLevel!==undefined)s.spellLevel=originLevel;}
   const generalItems=sheet.generalItems.map(i=>update(i,'generalItems'));
+  if(action.mechanic==='blightForge'){
+    const forged=makeBlightGear(customText);
+    generalItems.push(forged);
+    action.resultText='Blight Forged üretildi · '+forged.description;
+  }
   if(action.creates)generalItems.push({id:freshId(),name:action.creates,quantity:1,macros:[],status:'unequipped',description:entry.name});
   return {
     resolvedAction:action, resonating,
@@ -571,6 +626,7 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
     attributeChanges: changes,
     inventory: sheet.inventory.map(item => {
       let next = update(item, 'inventory');
+      if(source==='inventory'&&item.id===entryId)next=swordUpdate(next,action);
       if (resonating || !next.equipped || next.quantity <= 0) next = clearResonance(next);
       if (source === 'inventory' && item.id === entryId && action.instrumentAction === 'resonance') {
         next.actions = next.actions?.map(a => a.id === actionId ? { ...a, resonanceReady: true } : a);
@@ -578,7 +634,7 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
       return action.instrumentAction === 'bonus-damage' ? next : updateFollowUps(next, school);
     }),
     generalItems,spells,
-    statuses: [...sheet.statuses.filter(s=>!(action.mechanic==='poxVision'&&(has([s],'Pox-Seer')||has([s],'Pox Renewal')))).filter(s=>!(source==='statuses'&&s.id===entryId&&action.mechanic==='infection'&&has([s],'Infection Preparation')&&Number(action.usageRemaining)===1)).filter(s=>s.active===false||!(action.speech&&s.nextAttackSpeech||action.storedBonus&&s.storedDamage)).map(s => action.mechanic==='poxExtend'&&has([s],'Pox-Seer')?{...s,duration:String(Number(s.duration)+1)}:update(s, 'statuses')), ...applied],
+    statuses: [...previous.filter(s=>!(action.mechanic==='poxVision'&&(has([s],'Pox-Seer')||has([s],'Pox Renewal')))).filter(s=>!(source==='statuses'&&s.id===entryId&&action.mechanic==='infection'&&has([s],'Infection Preparation')&&Number(action.usageRemaining)===1)).filter(s=>s.active===false||!(action.speech&&s.nextAttackSpeech||action.storedBonus&&s.storedDamage)).map(s => action.mechanic==='poxExtend'&&has([s],'Pox-Seer')?{...s,duration:String(Number(s.duration)+1)}:update(s, 'statuses')), ...applied],
   };
 }
 

@@ -14,6 +14,7 @@ import { ResistanceList } from './ResistanceList';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Roster, defaultFilter, PlayDesk, Portrait, ActionButtons, actionTitle, actionKey, type CastReport, type ActionRef } from './CharacterDesk';
 import { BattleStartDialog, RollCounters } from './BattleStartDialog';
+import {boundSword,checkCurse,equipUpdate} from '../lib/gearActions';
 import {rerollSources,spendUse} from '../lib/battleGear';
 import {castReplay,rememberRefresh} from '../lib/battleReplay';
 import {d20Check,consumeArmed} from '../lib/combatRules';
@@ -2820,15 +2821,21 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     }));
   };
 
+  const protectedFromCurse=()=>{
+    const active=new Set<string>();
+    getCharacterContext(active);
+    return !!matchingImmunities({resistances,statuses:charStatuses,inventory:charInventory,tags:charTags},active,['Curse']).length;
+  };
   const updateInventoryItem = (itemId: string, updater: (item: CharacterInventoryItem) => CharacterInventoryItem) => {
     setCharInventory(prev => prev.map(item => {
       if (item.id !== itemId) return item;
-      const updated = updater(item);
+      const updated = equipUpdate(item,updater(item),!!item.loveHurts&&protectedFromCurse());
       return updated.equipped && updated.quantity > 0 ? updated : clearResonance(updateFollowUps(updated));
     }));
   };
 
   const removeInventoryItem = (itemId: string) => {
+    if(charInventory.some(i=>i.id===itemId&&boundSword(i)&&!protectedFromCurse()))return;
     setCharInventory(prev => prev.filter(item => item.id !== itemId));
     setCollapsedInventoryItems(prev => prev.filter(id => id !== itemId));
     setExpandedInventoryDescriptions(prev => prev.filter(id => id !== itemId));
@@ -3138,10 +3145,12 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
   };
 
   const moveInventoryItemToGeneralItems = (itemId: string) => {
+    if(charInventory.some(i=>i.id===itemId&&boundSword(i)&&!protectedFromCurse()))return;
     const sourceItem = charInventory.find(item => item.id === itemId);
     if (!sourceItem) return;
     const movedItem: CharacterGeneralItem = normalizeGeneralItem({
       ...sourceItem,
+      ...(sourceItem.loveHurts?{equipped:false,status:'unequipped'}:{}),
     });
     setCharGeneralItems(prev => [...prev, movedItem]);
     setCharInventory(prev => prev.filter(item => item.id !== itemId));
@@ -3736,7 +3745,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
   const cloneActionForImport = (action: Partial<CharacterAction> = {}): CharacterAction => {
     const effects = Array.isArray(action.effects) ? action.effects.map(cloneEffectForImport) : [];
     return {
-      mechanic:action.mechanic,grantNotes:action.grantNotes,note:action.note,noteTurns:action.noteTurns,mixture:action.mixture,arcaneCatcher:action.arcaneCatcher,requireCheck:action.requireCheck,magazine:action.magazine,options:action.options?structuredClone(action.options):undefined,spend:action.spend,
+      mechanic:action.mechanic,embeddedSpellLevel:action.embeddedSpellLevel,grantNotes:action.grantNotes,note:action.note,noteTurns:action.noteTurns,mixture:action.mixture,arcaneCatcher:action.arcaneCatcher,requireCheck:action.requireCheck,magazine:action.magazine,options:action.options?structuredClone(action.options):undefined,spend:action.spend,
       manualOutcome:action.manualOutcome,requiresEquipped:action.requiresEquipped,combatOnly:action.combatOnly,
       ...(action.instrumentAction ? { instrumentAction: action.instrumentAction } : {}),
       ...(action.requiresSpellSchool ? { requiresSpellSchool: action.requiresSpellSchool } : {}),
@@ -3988,6 +3997,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
   });
 
   const buildImportedInventoryItem = (entry: Partial<CharacterGeneralItem | CharacterInventoryItem>, folderId: string): CharacterInventoryItem => ({
+    ...('loveHurts' in entry&&entry.loveHurts?{loveHurts:{...entry.loveHurts,bound:true,whip:false}}:{}),
     ...('grantedTraits' in entry&&entry.grantedTraits?{grantedTraits:[...entry.grantedTraits]}:{}),
     magical:entry.magical,magicLevel:'magicLevel' in entry?entry.magicLevel:undefined,deathSave:entry.deathSave,
     ...buildImportedGeneralItem(entry),
@@ -3997,6 +4007,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
   });
 
   const buildImportedSpell = (entry: Partial<CharacterSpell>, folderId: string | null): CharacterSpell => ({
+    passive:entry.passive,
     id: `sp_${uid()}`,
     name: typeof entry.name === 'string' ? entry.name : 'Imported Spell',
     description: typeof entry.description === 'string' ? entry.description : '',
@@ -4598,6 +4609,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     if (selectedItem.kind === 'general') {
       setCharGeneralItems(prev => prev.map(item => item.id === selectedItem.id ? { ...item, quantity: nextQuantity } : item));
     } else {
+      if(nextQuantity<1&&charInventory.some(i=>i.id===selectedItem.id&&boundSword(i)&&!protectedFromCurse()))return;
       setCharInventory(prev => prev.map(item => item.id === selectedItem.id ? { ...item, quantity: nextQuantity } : item));
     }
     setSheetSyncStatus({
@@ -4736,8 +4748,11 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     const resolvedEntry = await resolveImportTargets(payload.entry);
 
     if (payload.kind === 'item') {
-      const folderId = getMatchingFolderIdByName(inventoryFolders, payload.folderName);
       const original = resolvedEntry as Partial<CharacterGeneralItem | CharacterInventoryItem>;
+      const sword='loveHurts' in original&&original.loveHurts;
+      const folderId = getMatchingFolderIdByName(inventoryFolders, payload.folderName)||
+        (sword&&inventoryFolders.find(f=>f.name==='Weapon'||f.name==='Equipment')?.id);
+      if(sword&&!folderId)throw Error('Love Hurts için önce Equipment klasörü oluştur.');
       const item = folderId ? buildImportedInventoryItem(original, folderId) : buildImportedGeneralItem(original);
       for (const action of item.actions || []) {
         if (!isAutomation(action.automation)) continue;
@@ -7572,8 +7587,9 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     if (isViewingSheet && selectedCharacter) {
       const immunities = new Set<string>();
       const finalContext = getCharacterContext(immunities);
+      const curseImmune=!!matchingImmunities({resistances,statuses:charStatuses,inventory:charInventory,tags:charTags},immunities,['Curse']).length;
       const sheet: Sheet = {
-        tags:charTags,
+        tags:charTags,curseImmune,
         inCombat, bars, values: finalContext, attributes: [...mainAttrs,...secondaryAttrs,...skills,...otherAttrs,...resistances.map(r=>({...r,favorite:false}))],
         spells: charSpells, inventory: charInventory, generalItems: charGeneralItems, statuses: charStatuses,
       };
@@ -7616,13 +7632,13 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
           ...current, discord: error ? 'Discord: ' + error : 'Sent to Discord',
         } : current);
       };
-      const cast = async (ref: ActionRef, count: number, stepId?:string,option=0,units?:number,ingredients?:number[]) => {
+      const cast = async (ref: ActionRef, count: number, stepId?:string,option=0,units?:number,ingredients?:number[],customText?:string) => {
         const { source, entryId, actionId } = ref;
         if (!isCharacterOwner || pendingCast.current) return;
         pendingCast.current = true;
         setCastBusy(true);
         try {
-          const paid = executeAction(testing ? structuredClone(sheet) : sheet, source, entryId, actionId, count,option,units,ingredients);
+          const paid = executeAction(testing ? structuredClone(sheet) : sheet, source, entryId, actionId, count,option,units,ingredients,customText);
           const warnings=warning(sheet.bars,paid.bars);
           if(!testing&&warnings.length&&!window.confirm(warnings.join('\n')+'\nDevam edilsin mi?'))return;
           const entry = sheet[source].find(e => e.id === entryId)!;
@@ -7788,6 +7804,10 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
               setCharSpells(next.spells);
             }
             const natural20 = inCombat && rolls.some(result => result.natural20);
+            if(used.mechanic==='curseSave'&&eventRolls[0]){
+              next.inventory=checkCurse(next.inventory,entry.id,eventRolls[0].value);
+              summary=eventRolls[0].value>=31?'Lanet kalktı. Kılıcı bırakabilirsin.':'Lanet sürüyor.';
+            }
             const inventoryAfterRoll = natural20 ? replenishNatural20(next.inventory) : next.inventory;
             if (!testing) setCharInventory(inventoryAfterRoll);
             const remaining=next.statuses.filter(s=>!spentRolls.current.has(s.id));
@@ -7797,6 +7817,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
             if (!testing && rolls.length) {
               setRollResults(prev => [...rolls, ...prev.slice(again ? rolls.length : 0)]);
             }
+            if(used.forcedCritical)outcomes.unshift('Corpse Vessel · Kritik isabet ×2');
             if(used.speech)outcomes.push(used.speech==='heal'?'Speech · Gerçek hasar kadar iyileş':'Speech · AP indirimi');
             if(used.storedBonus)outcomes.push('Arcane Catcher +'+used.storedBonus);
             if (outcomes.length) summary = [summary, ...outcomes].filter(Boolean).join(' · ');
@@ -7838,7 +7859,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
             const message=castMessage(entry,used,eventRolls,count,summary+"\n"+instructions,again,!!next.resonating);
             natOne.current=eventRolls.some(r=>r.natural===1);
             message.replay=castReplay(entry,used,eventRolls,count,!!next.resonating,resolution?finalContext[resolution.modifierId]:undefined);
-            if(message.replay)message.replay.state={restored:rememberRefresh([...next.inventory,...remaining],[...inventoryAfterRoll,...statusesAfterRoll]),curse:appliedCurse};
+            if(message.replay)message.replay.state={...(used.mechanic==='curseSave'?{blade:{id:entry.id,bound:eventRolls[0].value<31}}:{}),restored:rememberRefresh([...next.inventory,...remaining],[...inventoryAfterRoll,...statusesAfterRoll]),curse:appliedCurse};
             for(const reason of blockedStatuses)if(!message.text.includes(reason))message.text+=' · '+reason;
             onBattleResult?.(message);
             const followUps = next.inventory.flatMap(item => (item.actions || [])
@@ -7855,7 +7876,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
       const actionButtons = (entry: Entry, action: CharacterAction, source: Source, stepId?:string) => (
         <ActionButtons refillSpell={source==='spells'&&!testing&&action.mechanic==='infection'?()=>updateSpell(entry.id,current=>({...current,usageRemaining:String(Math.min(Number(current.totalUsage)||3,(Number(current.usageRemaining)||0)+1))})):undefined} instrument={instrument} values={finalContext} modifier={rollModifier} inCombat={inCombat} entry={entry} action={action} source={source} choices={choices} editable={isCharacterOwner}
           reroll={lastRoll?.reportId === castReport?.id && castReport ? rerollButton : null}
-          edit={setStudio} cast={(ref, count,index,units,ingredients) => void cast(ref, count, stepId,index,units,ingredients)} report={!stepId || castReport?.stepId===stepId ? castReport : null} busy={castBusy}
+          edit={setStudio} cast={(ref, count,index,units,ingredients,text) => void cast(ref, count, stepId,index,units,ingredients,text)} report={!stepId || castReport?.stepId===stepId ? castReport : null} busy={castBusy}
           resend={() => { if (castReport) void publishCast(castReport); }}/>
       );
       const inventoryRootCategories = inventoryFolders.filter(folder => (folder.parentId ?? null) === null);
@@ -12453,6 +12474,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                     const isFolderSectionCollapsed = !!collapsedAncestorId;
                     const shouldShowFolderHeader = !!folderLabel && effectiveFolderId !== activeStatusCategoryId;
                     const isStatusActive = status.active ?? true;
+                    const rayLocked = isStatusActive && status.tags?.includes('Tempting Ray') && status.durationType==='round';
                     return (
                     <React.Fragment key={status.id}>
                     {shouldShowFolderHeader && previousFolderId !== effectiveFolderId && (
@@ -12552,6 +12574,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                                 <ArrowDown size={15} />
                               </button>
                               <button
+                                disabled={rayLocked} title={rayLocked?'Işın tur sonunda söner':undefined}
                                 onClick={() => removeStatus(status.id)}
                                 className="p-1 text-stone-500 hover:text-red-400 cursor-pointer"
                               >
@@ -12565,7 +12588,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                         {renderActionField('Active', (
                           <button
                             onClick={() => updateStatus(status.id, current => ({ ...current, active: !(current.active ?? true) }))}
-                            disabled={!isCharacterOwner}
+                            disabled={!isCharacterOwner||rayLocked}
                             className={`h-10 w-10 shrink-0 rounded-lg border grid place-items-center transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 ${
                               isStatusActive
                                 ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-200 shadow-[0_0_16px_rgba(16,185,129,0.28)]'
@@ -13459,6 +13482,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                                     <ArrowDown size={15} />
                                   </button>
                                   <button
+                                    disabled={boundSword(item,curseImmune)}
                                     onClick={() => removeInventoryItem(item.id)}
                                     className="p-1 text-stone-600 hover:text-red-400 cursor-pointer"
                                   >
@@ -13488,7 +13512,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                                   min={0}
                                   value={item.quantity}
                                   onChange={(e) => updateInventoryItem(item.id, current => ({ ...current, quantity: parseWholeNumberInput(e.target.value) }))}
-                                  disabled={!canEditInventory}
+                                  disabled={!canEditInventory||boundSword(item,curseImmune)}
                                   className="min-w-0 w-full bg-stone-900/60 border border-stone-800 rounded px-3 py-2 text-sm text-amber-100 focus:outline-none focus:border-amber-500/40 disabled:opacity-60 font-mono"
                                   placeholder="Qty"
                                 />
@@ -13496,9 +13520,9 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                             {renderActionField('Equip', (
                               <button
                                 onClick={() => canEditInventory && updateInventoryItem(item.id, current => ({ ...current, equipped: !current.equipped, status: !current.equipped ? 'equipped' : (current.status === 'equipped' ? 'unequipped' : current.status) }))}
-                                disabled={!canEditInventory}
+                                disabled={!canEditInventory||boundSword(item,curseImmune)}
                                 className={`grid h-[38px] w-full place-items-center rounded border transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${item.equipped ? 'bg-amber-400/20 border-amber-300/60 text-amber-100 shadow-[0_0_14px_rgba(251,191,36,0.35)]' : 'bg-stone-900/60 border-stone-700 text-stone-400 hover:text-amber-200'}`}
-                                title={item.equipped ? 'Unequip item' : 'Equip item'}
+                                title={boundSword(item,curseImmune)?'Lanet sürüyor · Play üzerinden laneti kaldır':item.equipped ? 'Unequip item' : 'Equip item'}
                               >
                                 <Shield size={15} />
                               </button>
@@ -13530,7 +13554,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                                 disabled={!canEditInventory}
                                 className="bg-stone-900/60 border border-stone-800 rounded px-3 py-2 text-sm text-amber-100 focus:outline-none focus:border-amber-500/40 disabled:opacity-60"
                               >
-                                <option value="general">General Items</option>
+                                <option disabled={boundSword(item,curseImmune)} value="general">General Items</option>
                                 {getFolderOptions(inventoryFolders).map(option => (
                                   <option key={option.id} value={option.id}>
                                     {option.label}

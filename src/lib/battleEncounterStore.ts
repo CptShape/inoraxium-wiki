@@ -1,3 +1,4 @@
+import {whipTarget,interceptShot,hasPlague,mentalThreat,plagueMessage,sigilAdvantage} from './gearActions';
 import {ability,absorb,cbsLinks,dispellable,dmDecision,expireVision,incoming,lowestRoll,renewVision,rewardReaction,spendCombat,useSpear,without} from './battleLinks';
 import {replayMessage,replayConsequences} from './battleReplay';
 import {payReroll,rerollSources,gearPower,ilgenInitiative,mistGuard,mistText,sibbirItems} from './battleGear';
@@ -410,12 +411,75 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
           const actorStatus=actor?.next.statuses||[];
           const beforeHp=combatSnapshot(target.next).vitals.hp.current;
           if(mechanic==='grenade')continue;
+          const visible=data.status!=='unknown'||entry.private;
+          const decisionsForRow=choice.decisions?.find(d=>d.row===row);
+          if(!blocked&&!groups[i].resumed&&actor&&actor!==target&&hasPlague(target.next)&&mentalThreat(ops)){
+            const msg=plagueMessage({row:actor.row,stamp:actor.data.createdAt,effects:ops});
+            msg.text=actor.data.name+' · '+record.title+' · '+msg.text;
+            pending.push({row:{...data,id:row},secret:entry.private||actor.data.status==='unknown'||data.status==='unknown',message:msg});
+            applied.push(visible?data.name+' · Schizophrenic Plague kararı bekliyor':'Gizli hedef');
+            continue;
+          }
+          if(mechanic==='plague'){
+            if(!actor||actor===target||!hasPlague(actor.next)||!choice.casterClass)throw Error('Büyü sahibini ve sınıfını seç.');
+            const attempt=groups[i].attempt;
+            if(attempt&&(row!==attempt.row||data.createdAt!==attempt.stamp))throw Error('Büyünün asıl sahibini seç.');
+            const score=choice.casterClass==='wizard'?ability(target.next,'int',die):undefined;
+            if(score!==undefined)target.next=consumeArmed(target.next);
+            const success=choice.casterClass==='other'||(score!==undefined&&score>=20);
+            const line=(score===undefined?'':'INT '+score+' / 20 · ')+(success?'Büyü geçerli':'Büyü başarısız');
+            if(visible)applied.push(line);
+            if(success){
+              if(attempt){
+                pending.push({row:{...data,id:row},secret:entry.private||data.status==='unknown'||actor.data.status==='unknown',
+                  message:{title:'Schizophrenic Plague · Büyüyü uygula',text:actor.data.name+' · '+line,
+                    groups:[{label:actor.data.name,limit:1,resumed:true,fixed:{row:actor.row,stamp:actor.data.createdAt,sourceStamp:data.createdAt},effects:attempt.effects}]}});
+              }
+              applied.push(visible?data.name:'Gizli hedef');continue;
+            }
+            ops=[{kind:'damage',type:'Psychic',amount:Math.max(0,Math.floor(150*((actorStats.wis_mod||0)+1)))}];
+          }
+          if(mechanic==='concentrationCheck'){
+            if(!fixed)throw Error('Bağlı büyü sahibi eksik.');
+            if(choice.skip){applied.push(data.name+' · Konsantrasyon yok');continue;}
+            const score=d20Check(target.next,'wis',buildCharacterFormulaContext(target.next).wis_mod||0,die,'disadv');
+            target.next=consumeArmed(target.next);
+            const line=data.name+' · Dezavantajlı WIS '+score+' / 18 · '+(score>=18?'Konsantrasyon sürüyor':'Konsantrasyon bozuldu · DM büyüyü kapatır');
+            details.push(line);applied.push(line);continue;
+          }
+          if(mechanic==='temptingRay'){
+            if(decisionsForRow?.beam===false)ops=[];
+            if(decisionsForRow?.pull)ops.push({kind:'status',spell:true,level:4,status:{name:'Tempting Ray · Çekim',description:'Işına doğru çekilirsin. Yürüme maliyeti iki kat.',tags:['Ray Pull','Debuff','Magic'],rounds:1}});
+            if(!ops.length)throw Error('Her hedef için ışın veya çekim seç.');
+          }
+          if(mechanic==='sigil'){
+            if(!decisionsForRow||typeof decisionsForRow.longLook!=='boolean')throw Error('Her hedefin bakış süresini seç.');
+            const advantage=decisionsForRow.advantage??sigilAdvantage(target.next);
+            if(decisionsForRow.longLook){
+              const score=d20Check(target.next,'wis',buildCharacterFormulaContext(target.next).wis_mod||0,die,advantage?'adv':'normal');
+              target.next=consumeArmed(target.next);
+              const line=(advantage?'Avantajlı ':'')+'WIS '+score+' / 20';
+              details.push(data.name+' · '+line);
+              if(score>=20){applied.push(visible?data.name+' · '+line+' · Direndi':'Gizli hedef');continue;}
+              if(visible)applied.push(line);
+            }
+          }
           if(choice.skip&&fixed&&['ashes','silenceCheck','killCheck','poxRenew','dispel'].includes(mechanic||'')){
             if(mechanic==='poxRenew'){
               const token=actorStatus.find(s=>s.id===fixed.link&&tagged(s,'Pox Renewal'));
               if(actor&&token)actor.next=without(actor.next,token);
             }
             applied.push(data.name+(mechanic==='silenceCheck'?' · Kurtuldu':' · Atlandı'));continue;
+          }
+          if(mechanic==='intercept'){
+            if(!actor||actor!==target)throw Error('Mühür sahibini seç.');
+            const original=await linkSource(choice);
+            if(!validGroups(original.groups)||!incoming(original.groups,true))throw Error('Bekleyen bir projectile büyü seç.');
+            const shot=interceptShot(actor.next,groups[i].token,choice.itemId);
+            actor.next=shot.sheet;
+            lock=choice.sourceMessage!.id;
+            const text=original.title+' · Havada vuruldu · '+shot.name+' −1';
+            details.push(text);applied.push(text);continue;
           }
           if(mechanic==='coilBlock'){
             if(!actor||actor!==target||!gearPower(actor.next,'coils'))throw Error('I.E.C. için aktif kol zırhı gerekir.');
@@ -597,7 +661,8 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
           const kinetic=actorStatus.find(s=>tagged(s,'Kinetic')&&s.battleId===id);
           const speaker=kinetic?.sourceRow?await load(kinetic.sourceRow,true):undefined;
           const effective=kinetic&&(!speaker||speaker.data.createdAt!==kinetic.sourceStamp||has(speaker.next.statuses,'Silence')||has(speaker.next.statuses,'Unconscious'))?actorStatus.filter(s=>!tagged(s,'Kinetic')):actorStatus;
-          const result=applyEffects(target.next,ops,die,{checkImmunity:checkFor(target),commandFatal,cleanseIds:mechanic==='dispel'?[choice.statusId!]:cleanseChoice?.statusIds,scorchMultiplier,shieldDecision:decision?.decision,battle:id,row:who,stamp:actor?.data.createdAt,age:choice.age,willing:choice.willing,extreme:choice.extreme,
+          const whipHeal=mechanic==='loveWhip'&&actor&&actor!==target&&whipTarget(actor.next,target.next)?ops[0].whipHeal:undefined;
+          const result=applyEffects(target.next,ops,die,{whipHeal,checkImmunity:checkFor(target),commandFatal,cleanseIds:mechanic==='dispel'?[choice.statusId!]:cleanseChoice?.statusIds,scorchMultiplier,shieldDecision:decision?.decision,battle:id,row:who,stamp:actor?.data.createdAt,age:choice.age,willing:choice.willing,extreme:choice.extreme,
             actorMod:actorStats.int_mod,actorLevel:actorStats.level,projectileName:entry.title,actorTags:actor?.next.tags,actorStatuses:effective,target:row,
             ally:target.next.statuses?.some(s=>tagged(s,'Project Analysis')&&s.sourceRow&&actor?.data.relations?.[s.sourceRow]==='ally')});
           target.next=absorb(result.sheet,result.spellDamageLevel,result.notices);
@@ -616,6 +681,8 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
               const secret=entry.private||actor.data.status==='unknown'||data.status==='unknown';
               pending.push({row:{...actor.data,id:actor.row},secret,message:{title,text:data.name+' · '+text,groups:[{label:data.name,limit:1,fixed:{row,stamp:data.createdAt,sourceStamp:actor.data.createdAt,link},effects:[op]}]}});
             };
+            if(mechanic==='plague')follow('Schizophrenic Plague · Konsantrasyon','Aktif konsantrasyon varsa dezavantajlı WIS 18+.',
+              {kind:'status',mechanic:'concentrationCheck',status:{name:'Konsantrasyon kontrolü'}});
             if(mechanic==='performative'&&result.hit)follow('Performative Fighter · Silence','DM · DC 10 kontrolü başarısızsa 1 tur Silence uygula.',
               {kind:'status',mechanic:'silenceCheck',status:{name:'Silence',rounds:1,tags:['Silence','Debuff']}});
             if(mechanic==='velocis'||mechanic==='spear'){
@@ -691,7 +758,7 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
           if(mechanic==='ilgen'&&!result.prevented.length)continue;
           const commandResult=mechanic==='command'&&!result.prevented.length?(' · '+(result.statuses.length?'Diz çöktü':result.summary.includes('Uygun hedef değil')?'Uygun hedef değil':'Direndi')):'';
           const alternativeResult=alternativeTargetTag(groups[i])?' · '+(choice.combo?groups[i].alternative||'Alternatif':'Normal'):'';
-          applied.push(data.status==='unknown'&&!entry.private?'Gizli hedef':data.name+commandResult+(["silenceCheck","spear","dispel","catcher","wayfinderPulse","grapple","pull","sibbir","tiggir"].includes(mechanic||"")?" · "+result.summary:"")+result.notices.map(n=>" · "+n).join("")+result.prevented.map(reason=>' · '+reason).join('')+(blocked?' · Spell Shield harcandı, büyü engellendi':alternativeResult+(cleanseChoice?' · '+result.removed.length+' statü kaldırıldı':'')+(scorchMultiplier?' · ×'+scorchMultiplier:'')+(shield?' · Kalkan korundu':'')));
+          applied.push(data.status==='unknown'&&!entry.private?'Gizli hedef':data.name+commandResult+(["sigil","plague","vesselExit","vesselBurst","temptingRay","blightUse","silenceCheck","spear","dispel","catcher","wayfinderPulse","grapple","pull","sibbir","tiggir"].includes(mechanic||"")?" · "+result.summary:"")+result.notices.map(n=>" · "+n).join("")+result.prevented.map(reason=>' · '+reason).join('')+(blocked?' · Spell Shield harcandı, büyü engellendi':alternativeResult+(cleanseChoice?' · '+result.removed.length+' statü kaldırıldı':'')+(scorchMultiplier?' · ×'+scorchMultiplier:'')+(shield?' · Kalkan korundu':'')));
         }
         if(unlock&&unlock!==lock)tx.update(messageRef(unlock),{applied:deleteField(),revision:sdk.increment(1)});
         if(lock&&lock!==unlock)tx.update(messageRef(lock),{applied:'🔒 '+record.title,revision:sdk.increment(1)});
@@ -1088,6 +1155,7 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
           };
           let skip=false;
           for(const s of state.sheet.statuses||[]){
+            if(tagged(s,'Intercept')){purge(state,s);announce('Marshall’s Overlook','Havada vurma süresi bitti.');continue;}
             if(s.armorSuppressedUntilTurn)purge(state,s);
             if(s.active===false)continue;
             if(tagged(s,'Skip Turn')&&(!s.battleId||s.battleId===id)){

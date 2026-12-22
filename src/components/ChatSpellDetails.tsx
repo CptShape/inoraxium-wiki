@@ -33,7 +33,7 @@ function ActionDetails({ action, optionIndex, bars }: {
     {description && <p>{description}</p>}
     {action.previewText && <small>{action.previewText}</small>}
     {action.resultText && action.resultText !== description && <p>{action.resultText}</p>}
-    {macros.length > 0 && <dl>{macros.map(macro => <div key={macro.id}><dt>{macro.name}</dt><dd>{macro.formula}</dd></div>)}</dl>}
+    {macros.length > 0 && <dl>{macros.map(macro => <div key={macro.id}><dt>{macro.name}</dt><dd>{macro.formula.replace('$charges','seçilen yük')}</dd></div>)}</dl>}
   </section>;
 }
 
@@ -41,7 +41,7 @@ export function ChatSpellDetails({ entry, row, store, id, uid, dm }: {
   entry: BattleResult; row?: BattleCombatant; store: EncounterStore; id: string; uid: string | null; dm: boolean;
 }) {
   const {character, unavailable} = useBattleSheet(store, id, row, uid, dm);
-  const match = character && findChatSpell(character.spells || [], entry.title);
+  const match = character && findChatSpell(character.spells || [], entry.title,character.inventory);
   if (!row || unavailable || row.schemaVersion !== 3) return <div className="battle-dialog-body">
     <strong>{entry.name} · {entry.title}</strong><p>Kaynak karakterin büyü kartına şu anda erişilemiyor.</p><p>{entry.text}</p>
   </div>;

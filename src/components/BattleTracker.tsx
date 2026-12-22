@@ -1,3 +1,4 @@
+import {hasPlague,plagueMessage,interceptMessage} from '../lib/gearActions';
 import {rerollSources} from '../lib/battleGear';
 import {askImmunity} from './ImmunityDialog';
 import {useBattleSheet} from './useBattleSheet';
@@ -368,7 +369,17 @@ function EncounterView({ store,id,uid,name,back,start }: {
             <small>{tagged(s,'Shield Owner')?'Korunan hedefe büyü kullanıldığında':'Üzerinde büyü kullanıldığında'} · Long Rest’e kadar</small>
             <small>Hedef seçiminde büyüyü engelle veya kalkanı sakla.</small></div>)}
           {infectionNotices.map(s=><div className="bt-shield" key={s.id}><b>{s.name}</b><small>{s.description} · {s.durationType==='round'?s.duration+' tur':'Savaş boyunca'}</small></div>)}
-          {!shields.length&&!infectionNotices.length&&!pendingEffects.length&&<small>Bekleyen etki yok.</small>}
+          {hasPlague(sheet.character)&&<button disabled={!canManage||busy} onClick={()=>void run(async()=>{
+            const msg=plagueMessage();
+            const key=await store.post(id,uid!,selected,msg);
+            setEvent({...msg,id:key,row:selected.id,name:selected.name,revision:0,time:Date.now(),private:selected.status==='unknown'});
+          })}><b>Schizophrenic Plague</b><small>Fear, Charm, Mad, Hypnosis, Mind Control · Etiketli büyüler otomatik bildirilir. Harici deneme için tıkla.</small></button>}
+          {sheet.character.statuses?.filter(s=>tagged(s,'Intercept')).map(s=><button key={s.id} disabled={!canManage||busy} onClick={()=>void run(async()=>{
+            const msg=interceptMessage(s.id);
+            const key=await store.post(id,uid!,selected,msg);
+            setEvent({...msg,id:key,row:selected.id,name:selected.name,revision:0,time:Date.now(),private:selected.status==='unknown'});
+          })}><b>Marshall’s Overlook · Havada vur</b><small>Görüşündeki projectile büyü · Yeni turuna kadar</small></button>)}
+          {!hasPlague(sheet.character)&&!sheet.character.statuses?.some(s=>tagged(s,'Intercept'))&&!shields.length&&!infectionNotices.length&&!pendingEffects.length&&<small>Bekleyen etki yok.</small>}
           {pendingEffects.map(s=><button key={s.id} disabled={!canManage||busy||!!s.armedBonus||!!s.armedMode} onClick={()=>void run(async()=>{
             if(tagged(s,'Wayfinder')){
               const msg:BattleMessage={title:'Wayfinder · Işık',text:'Yaklaşan Kanıbozuklar · CON 14 veya altı bir tur sersemler.',groups:[{label:'Yaklaşanlar',suggestTag:'Kanıbozuk',effects:[{kind:'status',mechanic:'wayfinderPulse',save:{stat:'con',dc:14},status:{name:'Wayfinder · Sersemleme',tags:['Stun','Skip Turn','Debuff']}}]}]};

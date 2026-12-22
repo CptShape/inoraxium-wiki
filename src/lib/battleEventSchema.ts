@@ -3,6 +3,7 @@ export type Stat = typeof STATS[number];
 export type TargetStatus = {grantsImmunity?:string;turnDamage?:number;tags?:string[];speech?:boolean; upgrade?:string; capture?:'store'|'throw';forceHeavy?:boolean;armorSuppressedUntilTurn?:boolean; name:string; description?:string; rounds?:number; modifiers?:Record<string,number>; rollModifier?:number};
 export type Operation = {
   kind:'drainMovement'|'gainMovement'|'bleed'|'damage'|'heal'|'healPercent'|'armorPercent'|'currentHpDamage'|'armor'|'setArmor'|'restoreArmor'|'status';
+  whipHeal?:number;forcedCritical?:boolean;
   mechanic?:string;
   spell?:boolean; level?:number; weapon?:boolean; projectile?:boolean;dexAttack?:boolean;
   actorMod?:number; actorTags?:string[]; advantageRoll?:number; disadvantageRoll?:number;
@@ -13,7 +14,7 @@ export type Operation = {
   save?:{stat:Stat;dc:number;half?:boolean};
 };
 export type AttackResult={name:string;before:number;total:number;detail:string};
-export type EventGroup = {throwLink?:{id:string;stamp:number};fixed?:{row:string;stamp:number;sourceStamp:number;link?:string};suggestTag?:string;attackResults?:AttackResult[];label:string;alternative?:string;alternativeTargetTag?:string;limit?:number;effects:Operation[];combo?:Operation[]};
+export type EventGroup = {token?:string;attempt?:{row:string;stamp:number;effects:Operation[]};resumed?:boolean;throwLink?:{id:string;stamp:number};fixed?:{row:string;stamp:number;sourceStamp:number;link?:string};suggestTag?:string;attackResults?:AttackResult[];label:string;alternative?:string;alternativeTargetTag?:string;limit?:number;effects:Operation[];combo?:Operation[]};
 export type EventTemplate = Omit<EventGroup,'effects'|'combo'> & {effects:TemplateOp[];combo?:TemplateOp[]};
 export type TemplateOp = Operation & {amountRoll?:number;attackRoll?:number;dcRoll?:number};
 export type BattleMessage = {replay?:import("./battleReplay").Replay;title:string;text:string;groups?:EventGroup[]};
@@ -21,7 +22,8 @@ export type ShieldChoice={row:string;shieldId:string;decision:'spend'|'keep'};
 export type ScorchChoice = {row:string;multiplier:1|3;automatic?:boolean};
 export type CleanseChoice = {row:string;statusIds:string[];knownIds?:string[]};
 export type AlternativeChoice = {row:string;automatic:boolean};
-export type Selection = {spear?:'activate'|'inject'|'remove'|'leave';sourceMessage?:{id:string;revision:number};dose?:string;statusId?:string;itemId?:string;skip?:boolean;alternativeChoice?:AlternativeChoice;commandFatal?:string[];cleanse?:CleanseChoice[];scorch?:ScorchChoice[];shields?:ShieldChoice[];age?:number;extreme?:boolean;willing?:boolean;stored?:number;targets:string[];combo:boolean};
+export type TargetDecision={row:string;longLook?:boolean;advantage?:boolean;beam?:boolean;pull?:boolean;manual?:boolean};
+export type Selection = {decisions?:TargetDecision[];casterClass?:'sorcerer'|'wizard'|'other';spear?:'activate'|'inject'|'remove'|'leave';sourceMessage?:{id:string;revision:number};dose?:string;statusId?:string;itemId?:string;skip?:boolean;alternativeChoice?:AlternativeChoice;commandFatal?:string[];cleanse?:CleanseChoice[];scorch?:ScorchChoice[];shields?:ShieldChoice[];age?:number;extreme?:boolean;willing?:boolean;stored?:number;targets:string[];combo:boolean};
 export type Proposal = {author:string; choices:Selection[]};
 export type CastRoll = Pick<Operation,'attackMode'|'attackDice'> & {expression?:string;extra?:number;dc?:number;name:string;value:number;natural?:number;type?:string;healPercent?:boolean;bonus?:boolean};
 const number = (v:unknown)=>typeof v==='number' && Number.isSafeInteger(v) && Math.abs(v)<=1e9;
@@ -35,11 +37,12 @@ function validAlternativeTag(group:Pick<EventGroup,'alternativeTargetTag'|'alter
 }
 function validOp(op:Operation) {
   if (!op || (op.leech!==undefined&&typeof op.leech!=='boolean') || !['drainMovement','gainMovement','bleed','damage','heal','healPercent','armorPercent','currentHpDamage','armor','setArmor','restoreArmor','status'].includes(op.kind)) return false;
+  if(op.whipHeal!==undefined&&(!number(op.whipHeal)||op.whipHeal<0))return false;
   if(op.attackId!==undefined&&(!number(op.attackId)||op.attackId<0||op.attackId>999))return false;
   if(op.attackMode!==undefined&&!['adv','disadv','cancelled'].includes(op.attackMode))return false;
   if(op.attackDice!==undefined&&(!Array.isArray(op.attackDice)||!op.attackDice.length||op.attackDice.length>2||op.attackDice.some(x=>!number(x)||x<1||x>20)))return false;
   if(op.mechanic!==undefined&&!short(op.mechanic,60))return false;
-  if([op.spell,op.weapon,op.projectile,op.dexAttack,op.redirect,op.ignoreAC].some(v=>v!==undefined&&typeof v!=='boolean'))return false;
+  if([op.forcedCritical,op.spell,op.weapon,op.projectile,op.dexAttack,op.redirect,op.ignoreAC].some(v=>v!==undefined&&typeof v!=='boolean'))return false;
   if([op.level,op.actorMod,op.advantageRoll,op.disadvantageRoll,op.protectorStamp].some(v=>v!==undefined&&!Number.isSafeInteger(v)))return false;
   for(const tags of [op.actorTags,op.status?.tags])if(tags!==undefined&&(!Array.isArray(tags)||!tags.every(t=>short(t))))return false;
   if (op.natural!==undefined&&!number(op.natural) || op.attack!==undefined && !number(op.attack) || op.type!==undefined && !short(op.type,50)) return false;
@@ -59,6 +62,8 @@ function validOp(op:Operation) {
 export function validGroups(list:unknown):list is EventGroup[] {
   const ops=(v:unknown)=>Array.isArray(v)&&v.length>0&&v.length<=40&&v.every(validOp);
   return Array.isArray(list)&&list.length>0&&list.length<=12&&list.every(g=>g&&
+    (!g.token||short(g.token,150))&&(!g.attempt||short(g.attempt.row,500)&&Number.isSafeInteger(g.attempt.stamp)&&ops(g.attempt.effects))&&
+    (g.resumed===undefined||g.resumed===true)&&
     (!g.throwLink||short(g.throwLink.id,200)&&Number.isSafeInteger(g.throwLink.stamp))&&
     (!g.fixed||short(g.fixed.row,500)&&Number.isSafeInteger(g.fixed.stamp)&&Number.isSafeInteger(g.fixed.sourceStamp)&&(!g.fixed.link||short(g.fixed.link,500)))&&
     (!g.suggestTag||short(g.suggestTag))&&(!g.attackResults||Array.isArray(g.attackResults)&&g.attackResults.every((r:AttackResult)=>r&&short(r.name,160)&&number(r.before)&&number(r.total)&&short(r.detail,20000)))&&short(g.label)&&(!g.alternative||short(g.alternative))&&validAlternativeTag(g)&&
@@ -69,10 +74,14 @@ export function validSelection(groups:EventGroup[],choices:Selection[]) {
   const seen=new Set<string>();
   return groups.every((g,i)=>{
     const c=choices[i];
+    if(c?.casterClass!==undefined&&!['sorcerer','wizard','other'].includes(c.casterClass))return false;
+    if(c?.decisions!==undefined&&(!Array.isArray(c.decisions)||!Array.isArray(c.targets)||c.decisions.length>c.targets.length||
+      new Set(c.decisions.map(d=>d?.row)).size!==c.decisions.length||
+      c.decisions.some(d=>!d||!c.targets.includes(d.row)||[d.longLook,d.advantage,d.beam,d.pull,d.manual].some(v=>v!==undefined&&typeof v!=='boolean'))))return false;
     if(c?.spear!==undefined&&(!g.fixed||g.effects[0].mechanic!=='spear'||!['inject','activate','remove','leave'].includes(c.spear)))return false;
     if(c?.sourceMessage&&(!short(c.sourceMessage.id,200)||c.sourceMessage.id.includes('/')||!number(c.sourceMessage.revision)))return false;
     if([c?.dose,c?.statusId].some(x=>x!==undefined&&!short(x,500)))return false;
-    if(c?.skip!==undefined&&(typeof c.skip!=='boolean'||!g.fixed)||c?.itemId!==undefined&&(!short(c.itemId,500)||!g.fixed))return false;
+    if(c?.skip!==undefined&&(typeof c.skip!=='boolean'||!g.fixed)||c?.itemId!==undefined&&(!short(c.itemId,500)||!g.fixed&&g.effects[0].mechanic!=='intercept'))return false;
     if(g.fixed&&(c?.targets?.length!==1||c.targets[0]!==g.fixed.row))return false;
     if(c?.shields!==undefined&&(!Array.isArray(c.shields)||!Array.isArray(c.targets)||c.shields.length>c.targets.length||
       new Set(c.shields.map(s=>s?.row)).size!==c.shields.length||

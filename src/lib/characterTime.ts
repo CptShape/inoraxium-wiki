@@ -507,7 +507,7 @@ export const applyCharacterTimeProgression = (
       battleResources: undefined,
       statuses: applyStatusTimePassage(nextCharacter.statuses, {
         battle: 1,
-      }),
+      }).filter(s=>!s.tags?.some(tag=>['Overlook','Tempting Ray','Ray Pull'].includes(tag))),
     };
     replenishTriggers = ['battle'];
     resetTrigger = 'battle-end';

@@ -51,6 +51,10 @@ Hedefi oyuncu önerebilir. DM sohbet olayını onayladığında sonuçlar hedefl
 | Pox-Seer | Hastalık statüsü, görüş süresi ve HP ile uzatma | Bakterilerin toplandığı yeri seç. |
 | Pox Bomb | Heavy zırh türü ve MAP/AC modifier’ları | 12 m alan, zehir alt etkileri ve bitiş zamanı |
 | Poxigor Bioknight’s Bless | İyileşme ve seçilebilir statü temizliği. Aktif 1–3 seviye büyüler ile zehir/hastalık/lanet ön işaretli | Hedefte seçimi gözden geçir, başka statü ekle veya önerilenleri kaldır. |
+| Marshall’s Overlook | Reload maliyeti, mühimmat, duman ve bekleyen büyünün iptali | Görüş ve projectile doğrulaması |
+| Corpse Vessel | Bedel, bekleme/çıkış, ilk kritik saldırı, WIS ve tur kaybı | Ceset boyutu ve bakanlar |
+| Schizophrenic Plague | Pasif, yansıma ve konsantrasyon zarı | Sınıf kararı ve kapanacak büyü |
+| Blight Forge | Tek kullanımlık eşya ve hedef statüsü | Malzeme ve etki metni |
 | Sanctum Savior | İmparatorluk etiketi, aktif engeller, HP ve WIS 11 kontrolü | Işınlanma havuzu ve daha önce alınmış 4. seviye anlık hasar |
 | Command Bad-blood | Tür filtresi, Kadim için WIS ve diğer ölümcül hastalarda avantaj | Menzili ve etiketleri doğrula. Etiketsiz hedef için DM bir defalık ölümcül hasta seçebilir. |
 

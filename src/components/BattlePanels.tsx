@@ -109,7 +109,7 @@ export function BattleChat({store,id,isDm,open,inspect,uid,reroll,player}:{rerol
             i?<span key={i}> / Kombo ise {part}</span>:<span key={i}>{part}</span>)}</span>
           {entry.problem&&<small>{entry.problem}</small>}
           {entry.intent?<small>İşlem sırada · DM ekranı bekleniyor</small>:entry.applied?<small>{entry.applied}{locked||entry.applied.includes('büyü engellendi')?'':' · Uygulandı'}{canAct?' · Geri al':''}</small>:
-            entry.proposal?<small>DM onayı bekliyor{isDm?' · İncele':''}</small>:manual?<small>Etki ekle +</small>:actionable?<small>{entry.groups?.[0]?.fixed?"Karar ver":entry.groups?.[0]?.effects[0].mechanic==='coilBlock'||entry.groups?.[0]?.effects[0].status?.capture==='throw'?'Büyü seç':entry.groups?.[0]?.effects[0].status?.capture==='store'?'Hasar gir':"Hedef seç"} →</small>:null}
+            entry.proposal?<small>DM onayı bekliyor{isDm?' · İncele':''}</small>:manual?<small>Etki ekle +</small>:actionable?<small>{entry.groups?.[0]?.fixed?"Karar ver":['coilBlock','intercept'].includes(entry.groups?.[0]?.effects[0].mechanic||'')||entry.groups?.[0]?.effects[0].status?.capture==='throw'?'Büyü seç':entry.groups?.[0]?.effects[0].status?.capture==='store'?'Hasar gir':"Hedef seç"} →</small>:null}
         </>;
         return <li key={entry.id} onContextMenu={e=>{if(!entry.title)return;e.preventDefault();inspect(entry);}}>{actionable?<button onClick={()=>open(entry)}>{content}</button>:content}{canAct&&entry.replay&&<button className="bt-reroll" onClick={()=>reroll(entry)}>↻ Reroll</button>}</li>;
       })}

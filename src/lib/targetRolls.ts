@@ -20,7 +20,7 @@ export function targetRules(actor:CharacterData,target?:CharacterData){
   }));
 }
 export function attackPlan(op:Operation,rules:ReturnType<typeof targetRules>){
-  if(op.attack===undefined||!rules.length)return;
+  if(op.forcedCritical||op.attack===undefined||!rules.length)return;
   const initial=op.attackMode||'normal';
   const plus=initial==='adv'||rules.some(r=>r.mode==='adv');
   const minus=initial==='disadv'||rules.some(r=>r.mode==='disadv');

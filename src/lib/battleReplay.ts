@@ -1,3 +1,4 @@
+import {checkCurse} from './gearActions';
 import {replenishNatural20} from './actionBlueprint';
 import type {CharacterData,CharacterInventoryItem,CharacterStatus,CharacterAction} from '../types/character';
 import type {Entry} from './actionBlueprint';
@@ -5,7 +6,7 @@ import {castMessage,targetsOthers,type CastRoll} from './battleEvents';
 
 export interface Replay {
   rolls:CastRoll[];
-  state?:{restored:{id:string;before:string;after:string}[];curse?:{key:string;amount:number}};
+  state?:{blade?:{id:string;bound:boolean};restored:{id:string;before:string;after:string}[];curse?:{key:string;amount:number}};
   cast?:{entry:Entry;action:CharacterAction;count:number;resonant:boolean;modifier?:number};
 }
 
@@ -53,15 +54,23 @@ export function replayConsequences(sheet:CharacterData,replay:Replay,result:Retu
        [...active,{id:crypto.randomUUID(),name:curse.name,description:curse.name,active:true,duration:'-',durationType:'custom',tags:['Curse','Debuff'],effects:[],rollModifierKey:curse.key,rollModifier:curse.amount}];
    }
  }
- return {next,state:{restored,...(curse&&!reason?{curse:{key:curse.key,amount:curse.amount}}:{})},reason};
+ let blade=state?.blade;
+ if(blade&&result.bladeScore!==undefined){
+   const sword=inventory.find(i=>i.id===blade?.id&&i.equipped&&i.loveHurts);
+   if(!sword||sword.loveHurts!.bound!==blade.bound||!sword.actions?.some(a=>a.mechanic==='curseSave'&&a.id===replay.cast?.action.id))
+     throw Error('Kılıç veya lanet değişti. Yeniden atılamıyor.');
+   next.inventory=checkCurse(inventory,sword.id,result.bladeScore);
+   blade={...blade,bound:result.bladeScore<31};
+ }
+ return {next,state:{restored,...(blade?{blade}:{}),...(curse&&!reason?{curse:{key:curse.key,amount:curse.amount}}:{})},reason};
 }
 
 export function castReplay(entry:Entry,a:CharacterAction,rolls:CastRoll[],count:number,resonant:boolean,modifier?:number):Replay|undefined{
  if(!rolls.some(r=>r.expression))return;
  // Never embed the source sheet, item, costs or unrelated macros in a public chat document.
  const source={name:entry.name,...('magicSchool' in entry?{magicSchool:'',level:entry.level}:'quantity' in entry?{quantity:1}:{})} as Entry;
- const {id,name,category,instrumentAction,arcaneCatcher,requireCheck,battleEvent,battleSettings,mechanic,isSpellCast,note,chained,speech,storedBonus,rollResolution}=a;
- const action:CharacterAction={id,name,description:/magical melodies/i.test(entry.name)?a.description:'',cost:'',usageRemaining:'',category,instrumentAction,
+ const {id,name,category,forcedCritical,embeddedSpellLevel,instrumentAction,arcaneCatcher,requireCheck,battleEvent,battleSettings,mechanic,isSpellCast,note,chained,speech,storedBonus,rollResolution}=a;
+ const action:CharacterAction={id,name,description:/magical melodies/i.test(entry.name)?a.description:'',cost:'',usageRemaining:'',category,forcedCritical,embeddedSpellLevel,instrumentAction,
   arcaneCatcher,requireCheck,battleEvent,battleSettings,mechanic,isSpellCast,note,chained,speech,storedBonus,rollResolution,
   macros:a.macros?.map(m=>({id:m.id,name:m.name,formula:/@dex_mod/i.test(m.formula)?'@dex_mod':''})),
   effects:a.effects?.filter(e=>targetsOthers(a,e.id)&&e.statusEntry).map(e=>({...e,statusEntry:{...e.statusEntry!,actions:[],localVariables:[]}}))};
@@ -125,5 +134,5 @@ export function replayMessage(replay:Replay,random=Math.random){
  }
  const result=cast?castMessage(cast.entry,cast.action,rolls,cast.count,summary,false,cast.resonant):
    {text:rolls.map(r=>r.name+' '+r.value).join(' · '),groups:undefined};
- return {text:result.text,groups:result.groups,curse,nat20:rolls.some(r=>r.attackDice?.includes(20)),nat1:rolls.some(r=>r.expression&&r.natural===1)};
+ return {text:result.text,groups:result.groups,curse,bladeScore:cast?.action.mechanic==='curseSave'?rolls[0].value:undefined,nat20:rolls.some(r=>r.attackDice?.includes(20)),nat1:rolls.some(r=>r.expression&&r.natural===1)};
 }
