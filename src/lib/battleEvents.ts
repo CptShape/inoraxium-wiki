@@ -1,3 +1,4 @@
+import {sameField} from './sheetEdit';
 import {matchingImmunities} from './statusImmunity';
 import {cleanseDefaultReason,spellLevel,commandTargetMode} from './combatRules';
 import {infectionEvent} from './infection';
@@ -60,11 +61,16 @@ export function castMessage(entry:Entry, action:CharacterAction, rolls:CastRoll[
   const group=(effects:Operation[],limit:number|undefined=count):EventGroup=>({label:'Hedef',limit,effects});
   const status=(name:string,description:string,rounds?:number):Operation=>({kind:'status',status:{name,description:description.slice(0,1000),rounds}});
   let groups:EventGroup[]=[];
+  if(action.mechanic==='coilBlock')return {title,text:'2 Reaction AP · Gelen büyüyü sohbetten seç · I.E.C. sonraki tur kapalı',
+    groups:[group([{kind:'status',mechanic:'coilBlock',status:{name:'Gelen büyüyü durdur'}}],1)]};
+  if(action.instrumentAction==='countermelody'&&rolls[0]){
+    return {title,text:'Mental '+rolls[0].value+' · Counterspell ile karşılaştır',groups:[group([{kind:'status',mechanic:'countermelody',amount:rolls[0].value,status:{name:'Counterspell kapışması'}}],1)]};
+  }
   if(action.arcaneCatcher&&rolls[0]){
     const success=rolls[0].value>=18;
     const name=success?'Yakalanan büyü':'Depolanan hasar';
-    return {title,text:'INT '+rolls[0].value+' · '+(success?'Yakalandı · Fırlat 2 AP':'Enerji · Miktarı DM belirler'),
-      groups:[{label:'Büyüyü yakalayan',limit:1,effects:[{kind:'status',status:{name,capture:success?'throw':'store'}}]}]};
+    return {title,text:'INT '+rolls[0].value+' · '+(success?'Yakalandı · Fırlat 2 AP':'Enerji · Depolanan hasarı gir'),
+      groups:[{label:'Büyüyü yakalayan',limit:1,effects:[{kind:'status',mechanic:'catcher',status:{name,capture:success?'throw':'store'}}]}]};
   }
   let text=summary.split('\n')[0].slice(0,160);
   const checks=rolls.filter(r=>r.dc!==undefined);
@@ -167,6 +173,13 @@ export function castMessage(entry:Entry, action:CharacterAction, rolls:CastRoll[
     const damage=groups.flatMap(g=>g.effects).find(op=>op.mechanic==='scorch'&&op.kind==='damage')!;
     text+=' / ×3 '+Math.floor((damage.amount??0)*3)+' '+(damage.type||'')+' · Hedef başına seç · DM: Etkilenen hedefleri zehir/hastalık etkilerinden ve bunları verme yeteneğinden arındır.';
   }
+  if(action.mechanic==='poxExtend'){
+    for(const g of groups)for(const op of g.effects){op.spell=true;op.level=4;}
+    text='Görüş +1 tur · Unknown Disease için hedef seç';
+  }
+  if(action.mechanic==='grenade')text=(rolls.length?'Atış '+rolls[0].value+' · ':'')+'3 m · Adayları seç · En düşük d100';
+  if(action.mechanic==='velocis')text+=' · İsabette mızrak seçenekleri';
+  if(action.mechanic==='performative'&&!text.includes('Silence'))text+=' · İsabette Silence DC 10';
   return {title:(repeat?'Reroll · ':'')+title,text:text||'Kullanıldı',groups:groups.length?groups:undefined};
 }
 function attackFields(hit:CastRoll|undefined,index:number){
@@ -186,6 +199,9 @@ export function castRoll(entry:Entry,macro:NonNullable<CharacterAction['macros']
 
 import {elemental,mistGuard,mistText} from './battleGear';
 export interface Receipt {
+  defeated?:import('./battleEncounter').BattleStatus;
+  doses?:{id:string;dose:string;before:number;after:number}[];
+  changed?:{before:CharacterStatus;after:CharacterStatus}[];
   uses?:{id:string;before:string;after:string}[];
   initiative?:{before:import('./battleEncounter').BattleCombatant['initiative'];after:import('./battleEncounter').BattleCombatant['initiative']};
   down?:{before:import('./battleEncounter').BattleStatus;death?:import('./deathSave').DeathState;after:import('./deathSave').DeathState};
@@ -209,10 +225,11 @@ function damageResistance(sheet:CharacterData,type?:string) {
   return matchingImmunities(sheet,new Set(),[type]).length?100:0;
 }
 
-export type EventOrigin={checkImmunity?:(sheet:CharacterData,status:string,tags:string[])=>string|undefined;commandFatal?:boolean;cleanseIds?:string[];scorchMultiplier?:1|3;shieldDecision?:'keep'|'spend';row?:string;stamp?:number;battle?:string;age?:number;willing?:boolean;extreme?:boolean;actorMod?:number;actorLevel?:number;projectileName?:string;ally?:boolean;actorTags?:string[];actorStatuses?:CharacterStatus[];target?:string};
+export type EventOrigin={periodic?:boolean;checkImmunity?:(sheet:CharacterData,status:string,tags:string[])=>string|undefined;commandFatal?:boolean;cleanseIds?:string[];scorchMultiplier?:1|3;shieldDecision?:'keep'|'spend';row?:string;stamp?:number;battle?:string;age?:number;willing?:boolean;extreme?:boolean;actorMod?:number;actorLevel?:number;projectileName?:string;ally?:boolean;actorTags?:string[];actorStatuses?:CharacterStatus[];target?:string};
 export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math.floor(Math.random()*20)+1,origin:EventOrigin={}) {
   let sheet=original;
-  let qualifyingHit=false;
+  let qualifyingHit=false,hit=false,damageDealt=0,spellDamageLevel=-1;
+  const spellHits:number[]=[];
   const notices:string[]=[];
   const check=(key:string,modifier:number,roll:()=>number,mode='normal')=>{
     const result=d20Check(sheet,key,modifier,roll,mode);
@@ -247,7 +264,7 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
     sheet={...sheet,statuses:sheet.statuses?.filter(s=>s.id!==status.id)};
   };
   const shield=sheet.statuses?.find(s=>tagged(s,'Spell Shield'));
-  if(shield&&ops.some(op=>op.spell)){
+  if(shield&&!origin.periodic&&ops.some(op=>op.spell)){
     if(!origin.shieldDecision)throw Error('Spell Shield kararını seç.');
     if(origin.shieldDecision==='spend'){remove(shield);ops=[];messages.push('Spell Shield harcandı, büyü engellendi.')}
     else messages.push('Spell Shield korundu');
@@ -273,6 +290,7 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
   const queue=[...ops];
   for (const raw of queue) {
     const op={...raw};
+    if(op.mechanic==='dispel'){cleanse();continue;}
     if(op.status){
       const tags=tagsOf(op.status);
       const core=sheet.tags?.includes('PNEUMA Core')||sheet.inventory?.some(i=>i.equipped&&i.name.includes('P.N.E.U.M.A.'));
@@ -341,6 +359,7 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
       landed=op.natural!==1 && (op.natural===20 || op.attack>ac);
       if(landed&&op.attack>=18&&op.attack>ac)qualifyingHit=true;
       if(op.mechanic==='grapple'&&op.attack<=ac)landed=false;
+      if(landed)hit=true;
       factor=op.natural===20?2:landed?1:op.natural!==1 && (armorType===2||armorType===3)?0.5:0;
       if(marked&&landed)factor=2;
       messages.push(factor===2?'Kritik':factor===0?'Iska':factor===0.5?'Blok':'İsabet');
@@ -381,7 +400,7 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
         redirects.push({kind:'damage',redirect:true,amount:half,type:op.type,soundBonus:sonic||undefined,protectorStamp:protector.sourceStamp});
         base-=half-sonic;extra-=sonic;messages.push('Divert '+half);
       }
-      const value=afterResistance(base,damageResistance(sheet,op.type))+(extra?afterResistance(extra,damageResistance(sheet,'Sound')):0);
+      const value=op.mechanic==='spearExtra'?base:afterResistance(base,damageResistance(sheet,op.type))+(extra?afterResistance(extra,damageResistance(sheet,'Sound')):0);
       if(op.mechanic==='scorch'){
         messages.push('DM: Zehir/hastalık etkilerinden ve bunları verme yeteneğinden arındır.');
         clear(['Poison','Disease']);
@@ -402,6 +421,9 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
         if(total<=16)queue.push({kind:'status',status:{name:'Silah düştü',tags:['Disarmed','Debuff'],description:'Koşullu etkilerden 1 AP ile geri al.'}});
       }
       const hpDamage=value-Math.ceil(block/(corrosion?2:1));
+      const actual=block+Math.min(Math.max(0,hp.current),Math.max(0,hpDamage));
+      damageDealt+=actual;
+      if(actual>0&&op.spell){spellDamageLevel=Math.max(spellDamageLevel,op.level||0);spellHits.push(op.level||0);}
       if(op.leech)healing+=Math.max(0,block+hpDamage);
       messages.push(corrosion&&block?'Zırh −'+block+' · HP −'+hpDamage:value+' hasar');
     } else if (op.kind==='heal'||op.kind==='healPercent') {
@@ -463,6 +485,7 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
         next.description='Üzerinde büyü kullanıldığında kalkanı harcayarak engelleyebilirsin. Long Rest’e kadar sürer.';
       }
       if(op.spell)next.spellLevel=op.level;
+      next.folderId=null;
       if(origin.row){next.sourceRow=origin.row;next.sourceStamp=origin.stamp;next.battleId=origin.battle}
       if(data.upgrade)next.mental=prior?(next.name==='FRIEND'?'adv':next.name==='HOPELESS'?'disadv':undefined):
           next.name.startsWith('Happy')?'plus':next.name.startsWith('Sad')?'minus':undefined;
@@ -482,10 +505,21 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
     const base=before===null?0:Number(before);
     return [{id:b.id,before,after:b.currentValue,delta:Number(b.currentValue)-base}];
   });
-  return {sheet,qualifyingHit,notices,bars,statuses,prevented,removed,healing,stolen,redirects,protector,riskWon,vision,usedMixture,summary:messages.join(' · ')};
+  return {sheet,hit,damageDealt,spellHits,spellDamageLevel,qualifyingHit,notices,bars,statuses,prevented,removed,healing,stolen,redirects,protector,riskWon,vision,usedMixture,summary:messages.join(' · ')};
 }
 
 export function reverseEffects(sheet:CharacterData, receipt:Receipt):CharacterData {
+  for(const d of receipt.doses||[]){
+    const item=sheet.inventory?.find(i=>i.id===d.id);
+    if(!item?.magazine||(item.magazine.loaded[d.dose]||0)!==d.after)throw Error('Doz sayısı sonradan değişti.');
+    const magazine={...item.magazine,loaded:{...item.magazine.loaded,[d.dose]:d.before}};
+    sheet={...sheet,inventory:sheet.inventory!.map(i=>i===item?{...i,magazine}:i)};
+  }
+  for(const {before,after} of receipt.changed||[]){
+    const current=sheet.statuses?.find(s=>s.id===after.id);
+    if(!current||!sameField(current,after))throw Error('Statü sonradan değişti · '+after.name);
+    sheet={...sheet,statuses:sheet.statuses!.map(s=>s===current?before:s)};
+  }
   for(const use of receipt.uses||[]){
     const action=sheet.inventory?.flatMap(i=>i.actions||[]).find(a=>a.id===use.id);
     if(!action||action.usageRemaining!==use.after)throw Error('Eşya hakkı sonradan değişti.');
@@ -536,6 +570,15 @@ export function makeReceipt(row:string,createdAt:number,before:CharacterData,aft
    const updated=after.inventory?.find(x=>x.id===i.id)?.actions?.find(x=>x.id===a.id);
    return !updated||updated.usageRemaining===a.usageRemaining?[]:[{id:a.id,before:a.usageRemaining||'',after:updated.usageRemaining||''}];
  }));
- return {row,createdAt,bars,...(uses.length?{uses}:{}),statuses:(after.statuses||[]).filter(s=>!before.statuses?.some(x=>x.id===s.id)).map(s=>s.id),
+ const doses=(before.inventory||[]).flatMap(item=>{
+   const next=after.inventory?.find(i=>i.id===item.id)?.magazine;
+   if(!item.magazine||!next)return [];
+   return Object.entries(item.magazine.loaded).flatMap(([dose,n])=>n===(next.loaded[dose]||0)?[]:[{id:item.id,dose,before:n,after:next.loaded[dose]||0}]);
+ });
+ const changed=(before.statuses||[]).flatMap(s=>{
+   const next=after.statuses?.find(x=>x.id===s.id);
+   return next&&!sameField(s,next)?[{before:s,after:next}]:[];
+ });
+ return {row,createdAt,bars,...(doses.length?{doses}:{}),...(changed.length?{changed}:{}),...(uses.length?{uses}:{}),statuses:(after.statuses||[]).filter(s=>!before.statuses?.some(x=>x.id===s.id)).map(s=>s.id),
   removed:before.statuses?.filter(s=>!after.statuses?.some(x=>x.id===s.id))};
 }

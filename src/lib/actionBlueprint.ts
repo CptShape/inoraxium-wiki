@@ -52,7 +52,7 @@ export interface Sheet extends Book {
   values: Record<string, number>;
 }
 export type Target = {
-  noAttack?:boolean; mist?:boolean; recharge?:boolean; poxVision?:boolean; disarmed?:boolean; decay?:boolean; corrosion?:boolean; sanctumBlock?:string; gear?:CharacterInventoryItem; disabled?:boolean; chain?:string[]; breath?:boolean;
+  noAttack?:boolean; mist?:boolean; recharge?:boolean; offline?:boolean; poxVision?:boolean; disarmed?:boolean; decay?:boolean; corrosion?:boolean; sanctumBlock?:string; gear?:CharacterInventoryItem; disabled?:boolean; chain?:string[]; breath?:boolean;
   speech?:boolean; storedBonus?:number;
   kind: Kind;
   id: string;
@@ -89,7 +89,7 @@ export function targets(sheet: Sheet): Target[] {
     ...sheet.bars.map(bar => ({
       ...(bar.id==='bar_oxygen'?{breath:has(sheet.statuses,'Breath')}:{}),
       ...(bar.id==='bar_cap'?{chain:sheet.spells.flatMap(s=>s.actions||[]).find(a=>a.grantNotes)?.sequence}:{}),
-      ...((bar.id==='bar_hp'||bar.name.trim().toLowerCase()==='hp')?{speech,storedBonus,decay:has(sheet.statuses,'Decay'),corrosion:has(sheet.statuses,'Armor Corrosion')&&!sheet.tags?.includes('Cüce metali'),disarmed:has(sheet.statuses,'Disarmed'),noAttack:sheet.tags?.includes('Kanıbozuk')&&has(sheet.statuses,'Restraint'),mist:has(sheet.statuses,"Mist"),recharge:has(sheet.statuses,"Wayfinder Recharge"),poxVision:has(sheet.statuses,'Pox-Seer'),sanctumBlock:!sheet.tags?.includes('İmparatorluk toprakları')?'Tags · İmparatorluk toprakları gerekli.':
+      ...((bar.id==='bar_hp'||bar.name.trim().toLowerCase()==='hp')?{speech,storedBonus,decay:has(sheet.statuses,'Decay'),corrosion:has(sheet.statuses,'Armor Corrosion')&&!sheet.tags?.includes('Cüce metali'),disarmed:has(sheet.statuses,'Disarmed'),noAttack:sheet.tags?.includes('Kanıbozuk')&&has(sheet.statuses,'Restraint'),mist:has(sheet.statuses,"Mist"),recharge:has(sheet.statuses,"Wayfinder Recharge"),offline:has(sheet.statuses,'Coils Offline'),poxVision:has(sheet.statuses,'Pox-Seer'),sanctumBlock:!sheet.tags?.includes('İmparatorluk toprakları')?'Tags · İmparatorluk toprakları gerekli.':
         has(sheet.statuses,'Silence')||has(sheet.statuses,'Unconscious')||sheet.statuses.some(s=>s.active!==false&&s.spellLevel===4)?'Susturulma, baygınlık veya 4. seviye büyü ışınlanmayı engelliyor.':''}:{}),
       kind: 'bar' as const, id: bar.id, name: bar.name, base: numberValue(bar.currentValue),
       value: sheet.values[bar.id + '_current'] ?? numberValue(bar.currentValue),
@@ -423,6 +423,7 @@ export function previewAction(entry: Entry, action: CharacterAction, choices: Ta
   if(['inspiration','mist','sibbir'].includes(action.mechanic||''))return blocked('Otomatik ekipman etkisi.');
   if(action.mechanic==='wayfinder'&&choices.some(t=>t.recharge))return blocked('Yüzük şarj oluyor · Statülerden kalan süreyi kontrol et.');
   if(choices.some(t=>t.mist)&&(action.battleEvent?.some(g=>g.effects.some(o=>['damage','currentHpDamage','bleed'].includes(o.kind)))||action.macros?.some(m=>/damage|hasar/i.test(m.name))))return blocked('Beyaz sis · Hasar veremezsin.');
+  if(['coils','coilBlock'].includes(action.mechanic||'')&&choices.some(t=>t.offline))return blocked('I.E.C. bekleme süresinde.');
   if(action.mechanic==='poxExtend'&&!choices.some(t=>t.poxVision))return blocked('Önce Pox-Seer kullan.');
   if(choices.some(t=>t.noAttack)&&(action.category==='Attack'||action.macros?.some(m=>/^attack|saldırı/i.test(m.name))||action.battleEvent?.some(g=>g.effects.some(o=>o.attackRoll!==undefined))))return blocked('Chains of Restrainment · Kanıbozuk saldırı yapamaz.');
   if(choices.some(t=>t.disarmed)&&'equipped' in entry&&(action.category==='Attack'||action.macros?.some(m=>/^attack/i.test(m.name))))return blocked('Koşullu etkilerden silahı geri al.');
@@ -538,6 +539,11 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
       id: freshId(), effectType: 'attribute', targetId: resolve(r, choices)!.id, value: String(r.amount), active: true,
     })),
   }));
+  if(action.mechanic==='coilShot'){
+    if(!sheet.inCombat||has(sheet.statuses,'Coils Used')||has(sheet.statuses,'Coils Offline')||
+      !sheet.inventory.some(i=>i.equipped&&i.quantity>0&&!gearDisabled(i,sheet.statuses)&&i.actions?.some(a=>a.mechanic==='coils')))delete action.mechanic;
+    else applied.push({id:freshId(),name:'I.E.C. · İlk saldırı yapıldı',description:'Tur sonunda yenilenir.',duration:'1',durationType:'round',durationEndBehavior:'delete',active:true,effects:[],tags:['Coils Used']});
+  }
   if(action.mechanic==='poxVision')applied.push({id:freshId(),name:'Pox-Seer',description:'Bakteriler görünür.',duration:'1',durationType:'round',durationEndBehavior:'delete',active:true,effects:[],tags:['Vision','Pox-Seer','Magic']});
   if(base.mixture&&base.mechanic!=='infection'&&applied.length){
     Object.assign(applied.at(-1)!,{mixtureParts:ingredients,tags:['Infection'],pending:'Karışımı hazırla · Koşullu etkilerden kullan'});
@@ -572,7 +578,7 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
       return action.instrumentAction === 'bonus-damage' ? next : updateFollowUps(next, school);
     }),
     generalItems,spells,
-    statuses: [...sheet.statuses.filter(s=>!(source==='statuses'&&s.id===entryId&&action.mechanic==='infection'&&has([s],'Infection Preparation')&&Number(action.usageRemaining)===1)).filter(s=>s.active===false||!(action.speech&&s.nextAttackSpeech||action.storedBonus&&s.storedDamage)).map(s => action.mechanic==='poxExtend'&&has([s],'Pox-Seer')?{...s,duration:String(Number(s.duration)+1)}:update(s, 'statuses')), ...applied],
+    statuses: [...sheet.statuses.filter(s=>!(action.mechanic==='poxVision'&&(has([s],'Pox-Seer')||has([s],'Pox Renewal')))).filter(s=>!(source==='statuses'&&s.id===entryId&&action.mechanic==='infection'&&has([s],'Infection Preparation')&&Number(action.usageRemaining)===1)).filter(s=>s.active===false||!(action.speech&&s.nextAttackSpeech||action.storedBonus&&s.storedDamage)).map(s => action.mechanic==='poxExtend'&&has([s],'Pox-Seer')?{...s,duration:String(Number(s.duration)+1)}:update(s, 'statuses')), ...applied],
   };
 }
 

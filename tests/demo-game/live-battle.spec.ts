@@ -467,6 +467,28 @@ test('public lobby, private additions, initiative and live DM transfer', async (
       await silver.click();
       await resolve.getByRole('button',{name:'Geri al'}).click();
       await expect(silver).toContainText('Hedef seç');
+      await setDoc(doc(commandDb,'trackedBattles',activeBattle.id,'results','fighter-test'),{
+        row:source.id,name:'Elara Vane',author:'mara-'+marker,time:serverTimestamp(),revision:0,title:'Blade test',text:'Attack 50',
+        groups:[{label:'Hedef',limit:1,effects:[{kind:'damage',attack:50,amount:1,mechanic:'performative'}]}]
+      });
+      const blade=owner.locator('.bt-chat button').filter({hasText:'Blade test'});
+      await blade.click();
+      await resolve.getByRole('button',{name:'Quick Knight',exact:true}).click();
+      await resolve.getByRole('button',{name:'Devam'}).click();
+      await resolve.getByRole('button',{name:'Uygula',exact:true}).click();
+      const linkedSilence=owner.locator('.bt-chat button').filter({hasText:'Performative Fighter · Silence'});
+      await linkedSilence.click();
+      await expect(resolve.getByRole('button',{name:'Uygula',exact:true})).toBeDisabled();
+      await resolve.getByRole('button',{name:'Başarısız · 1 tur Silence'}).click();
+      await resolve.getByRole('button',{name:'Uygula',exact:true}).click();
+      await expect(linkedSilence).toContainText('Uygulandı');
+      expect((await getDocFromServer(quickDoc)).data()!.character.statuses.at(-1).tags).toContain('Silence');
+      await linkedSilence.click();
+      await resolve.getByRole('button',{name:'Geri al'}).click();
+      await expect(linkedSilence).toContainText('Karar ver');
+      await blade.click();
+      await resolve.getByRole('button',{name:'Geri al'}).click();
+      await expect(linkedSilence).toHaveCount(0);
       await updateDoc(quickDoc,{'character.resistances':[{id:'resistance_poison',name:'Poison',value:'immune'}]});
       await setDoc(doc(commandDb,'trackedBattles',activeBattle.id,'results','immune-test'),{
         row:source.id,name:'Elara Vane',author:'mara-'+marker,time:serverTimestamp(),revision:0,title:'Immunity test',text:'Mixed effects',

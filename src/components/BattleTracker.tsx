@@ -377,7 +377,7 @@ function EncounterView({ store,id,uid,name,back,start }: {
               return;
             }
             if(tagged(s,'Disguise')){
-              const msg:BattleMessage={title:'Disguise',text:'Saldırı veya temas · DEX karşılaştır',groups:[{label:'Temas edilen kişi',limit:1,effects:[{kind:'status',mechanic:'disguise',status:{name:'DEX karşılaştır'}}]}]};
+              const msg:BattleMessage={title:'Disguise',text:'Temas · DEX karşılaştır',groups:[{label:'Temas edilen kişi',limit:1,effects:[{kind:'status',mechanic:'disguise',status:{name:'DEX karşılaştır'}}]}]};
               const key=await store.post(id,uid!,selected,msg);
               setEvent({...msg,id:key,row:selected.id,name:selected.name,revision:0,time:Date.now(),private:selected.status==='unknown'});
               return;
@@ -418,7 +418,7 @@ function EncounterView({ store,id,uid,name,back,start }: {
               post({title:s.name,text:'STR '+total+' / 17 · '+(total>=17?'Çıkarıldı':'Başarısız')});return;
             }
             await updateSelected({statuses:original.statuses?.map(v=>v.id===s.id?replacement:v)});
-          })}><b>{s.name}</b>{s.mixtureParts&&<small>{s.description}</small>}<small>{s.mixtureReady?'Hazır · Hazırlığı iptal et':s.armedBonus||s.armedMode?'Sıradaki zara hazır':s.pending||(tagged(s,'Wayfinder')?'Kanıbozuk yaklaştığında · CON kontrolü':tagged(s,'Cage')?'Kaçmayı dene · STR 16+':tagged(s,'Disruptor')?'Yürümeyi dene · DEX 17+':tagged(s,'Disarmed')?'Silahı geri al · 1 AP':tagged(s,'Anti Magic')?'Alandan çıktım · Etkiyi kaldır':tagged(s,'Disguise')?'Saldırı veya temas sonrası · Hedef seç':tagged(s,'Rebalance')?'Çıkarmayı dene · 1 AP · STR 17+':'Kanıbozuk öldürdüm · 3 tura yenile')}</small></button>)}
+          })}><b>{s.name}</b>{s.mixtureParts&&<small>{s.description}</small>}<small>{s.mixtureReady?'Hazır · Hazırlığı iptal et':s.armedBonus||s.armedMode?'Sıradaki zara hazır':s.pending||(tagged(s,'Wayfinder')?'Kanıbozuk yaklaştığında · CON kontrolü':tagged(s,'Cage')?'Kaçmayı dene · STR 16+':tagged(s,'Disruptor')?'Yürümeyi dene · DEX 17+':tagged(s,'Disarmed')?'Silahı geri al · 1 AP':tagged(s,'Anti Magic')?'Alandan çıktım · Etkiyi kaldır':tagged(s,'Disguise')?'Temas sonrası hedef seç · Saldırıda otomatik':tagged(s,'Rebalance')?'Çıkarmayı dene · 1 AP · STR 17+':'Kanıbozuk öldürdüm · 3 tura yenile')}</small></button>)}
         </section>}
       </aside>
     </div>

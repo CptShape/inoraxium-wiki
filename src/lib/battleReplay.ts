@@ -60,8 +60,8 @@ export function castReplay(entry:Entry,a:CharacterAction,rolls:CastRoll[],count:
  if(!rolls.some(r=>r.expression))return;
  // Never embed the source sheet, item, costs or unrelated macros in a public chat document.
  const source={name:entry.name,...('magicSchool' in entry?{magicSchool:'',level:entry.level}:'quantity' in entry?{quantity:1}:{})} as Entry;
- const {id,name,category,arcaneCatcher,requireCheck,battleEvent,battleSettings,mechanic,isSpellCast,note,chained,speech,storedBonus,rollResolution}=a;
- const action:CharacterAction={id,name,description:/magical melodies/i.test(entry.name)?a.description:'',cost:'',usageRemaining:'',category,
+ const {id,name,category,instrumentAction,arcaneCatcher,requireCheck,battleEvent,battleSettings,mechanic,isSpellCast,note,chained,speech,storedBonus,rollResolution}=a;
+ const action:CharacterAction={id,name,description:/magical melodies/i.test(entry.name)?a.description:'',cost:'',usageRemaining:'',category,instrumentAction,
   arcaneCatcher,requireCheck,battleEvent,battleSettings,mechanic,isSpellCast,note,chained,speech,storedBonus,rollResolution,
   macros:a.macros?.map(m=>({id:m.id,name:m.name,formula:/@dex_mod/i.test(m.formula)?'@dex_mod':''})),
   effects:a.effects?.filter(e=>targetsOthers(a,e.id)&&e.statusEntry).map(e=>({...e,statusEntry:{...e.statusEntry!,actions:[],localVariables:[]}}))};

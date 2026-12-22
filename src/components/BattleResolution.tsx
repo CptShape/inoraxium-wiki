@@ -43,6 +43,7 @@ export function DeathPanel({sheet,current,save,cancel}:{
   </form>;
 }
 
+import {ammunition,dispellable,incoming,isCandidate} from '../lib/battleLinks';
 import {sibbirItems} from '../lib/battleGear';
 type ShieldWatchProps={store:EncounterStore;battleId:string;uid:string;dm:boolean};
 function AttackPreview({actor,ops,row,store,battleId,uid,dm}:ShieldWatchProps&{
@@ -165,7 +166,7 @@ function ShieldWatch({store,battleId,uid,dm,row,report}:ShieldWatchProps&{
 
 function SuggestedTarget({store,battleId,uid,dm,row,tag,add}:ShieldWatchProps&{row:BattleCombatant;tag:string;add:(row:string)=>void}){
   const {character}=useBattleSheet(store,battleId,row,uid,dm);
-  useEffect(()=>{if(character?.tags?.includes(tag)||character?.statuses?.some(s=>tagged(s,tag)))add(row.id)},[character,tag,add,row.id]);
+  useEffect(()=>{if(character&&isCandidate(character,tag))add(row.id)},[character,tag,add,row.id]);
   return null;
 }
 
@@ -175,17 +176,35 @@ export function ResolvePanel({rows,entry,dm,spectator,submit,cancel,reaction,sto
 }) {
   const groups=entry.groups!;
   const attacking=groups.some(g=>[...g.effects,...g.combo||[]].some(op=>op.attack!==undefined));
-  const {character:actor}=useBattleSheet(store,battleId,attacking&&!entry.applied?rows.find(r=>r.id===entry.row):undefined,uid,dm);
+  const {character:actor}=useBattleSheet(store,battleId,(attacking||groups[0].effects[0].mechanic==='spear')&&!entry.applied?rows.find(r=>r.id===entry.row):undefined,uid,dm);
   const fixed=groups[0].fixed;
   const special=groups[0].effects[0].mechanic;
-  const fixedTarget=!!fixed||groups.length===1&&special==='fieldHit';
-  const victim=useBattleSheet(store,battleId,special==='sibbir'?rows.find(r=>r.id===fixed?.row):undefined,uid,dm);
+  const fixedTarget=!!fixed||groups.length===1&&(special==='fieldHit'||special==='catcher'||special==='coilBlock');
+  const capture=groups[0].effects[0].status?.capture;
+  const binding=capture==='throw'||special==='coilBlock';
+  const [events,showEvents]=useState<BattleResult[]>([]);
+  const [sourceError,sourceFail]=useState('');
+  useEffect(()=>{
+    if(!entry.applied&&(binding||special==='countermelody'))
+      return store.results(battleId,entry.private,showEvents,()=>sourceFail('Sohbet yüklenemedi.'));
+  },[store,battleId,entry.applied,entry.private,binding,special]);
+  const sources=events.filter(e=>!e.intent&&!e.applied&&!e.proposal&&e.row!==entry.row&&
+    (binding?incoming(e.groups,special==='coilBlock'):/counter\s*spell/i.test(e.title)));
+  const decisions:Record<string,string[]>={
+    ashes:['Kül etkisi','HP 0 · Defeated','İptal et'],
+    silenceCheck:['Silence · DC 10','Başarısız · 1 tur Silence','Kurtuldu'],
+    killCheck:['Kanıbozuk öldü mü?','Evet · 3 tura yenile','Hayır'],
+    poxRenew:['Görüşü sürdür','1 tur uzat · −%10 maks. HP','Sona erdir']
+  };
+  const decision=special?decisions[special]:undefined;
+  const doses=actor?ammunition(actor):undefined;
+  const victim=useBattleSheet(store,battleId,(special==='sibbir'||special==='dispel')?rows.find(r=>r.id===fixed?.row):undefined,uid,dm);
   const items=victim.character?sibbirItems(victim.character):[];
   const [choices,set]=useState<Selection[]>(()=>entry.proposal?.choices.map(c=>({...c}))??groups.map(()=>({targets:fixedTarget?[fixed?.row||entry.row]:[],combo:false})));
   const [suggest]=useState(()=>{
     const seen=new Set<string>();
     return (row:string)=>{
-      if(row===entry.row||seen.has(row))return;
+      if(row===entry.row&&special!=='grenade'||seen.has(row))return;
       seen.add(row);
       set(old=>old.map((c,i)=>i||c.targets.includes(row)?c:{...c,targets:[...c.targets,row]}));
     };
@@ -239,6 +258,11 @@ export function ResolvePanel({rows,entry,dm,spectator,submit,cancel,reaction,sto
   };
   const cleanseReady=!dm||choices.every((c,i)=>!(c.combo?groups[i].combo!:groups[i].effects).some(op=>op.mechanic==='cleanse')||c.targets.every(row=>c.cleanse?.some(s=>s.row===row)));
   const alternativeReady=!dm||choices.every((c,i)=>!alternativeTargetTag(groups[i])||c.targets.every(row=>c.alternativeChoice?.row===row));
+  const complete=(!decision||choices[0].skip!==undefined)&&
+    (!binding||sources.some(s=>s.id===choices[0].sourceMessage?.id&&s.revision===choices[0].sourceMessage?.revision))&&
+    (capture!=='store'||Number.isSafeInteger(choices[0].stored))&&
+    (special!=='spear'||!!choices[0].spear)&&
+    (special!=='dispel'||choices[0].skip||choices[0].statusId||!dm);
   const valid=(!dm||special!=="sibbir"||choices[0].skip||items.some(i=>i.id===choices[0].itemId))&&alternativeReady&&cleanseReady&&choices.every((c,i)=>(!groups[i].effects.some(o=>o.mechanic==='age'||o.mechanic==='ageOutside')||Number.isSafeInteger(c.age)&&c.age!>=0)&&
     (!groups[i].effects[0].redirect||!blocked||c.targets[0]===entry.row))&&validSelection(groups,choices)&&choices.every(c=>c.targets.every(id=>rows.some(row=>row.id===id)));
   return <>
@@ -249,7 +273,7 @@ export function ResolvePanel({rows,entry,dm,spectator,submit,cancel,reaction,sto
       group?<>
         <h3>{groups.length>1?(step+1)+' / '+groups.length+' · ':''}{group.label} seç {group.limit?'('+choice.targets.length+'/'+group.limit+')':'('+choice.targets.length+')'}</h3>
         <p>{group.effects.map(op=>describeOp(op,true)).join(' · ')}</p>
-        {group.suggestTag&&!entry.proposal&&<><small>{group.suggestTag} etiketli görünür hedefler önerilir. Mesafeyi haritada kontrol et.</small>{rows.map(row=><SuggestedTarget key={row.id} {...{row,store,battleId,uid,dm}} tag={group.suggestTag!} add={suggest}/>)}</>}
+        {group.suggestTag&&!entry.proposal&&<><small>{special==='grenade'?'Büyülü eşya taşıyan '+(group.suggestTag.includes('Humanoid')?'humanoidler':'karakterler')+' önerilir. 3 m alanı haritadan kontrol et.':group.suggestTag+' etiketli görünür hedefler önerilir. Mesafeyi haritada kontrol et.'}</small>{rows.map(row=><SuggestedTarget key={row.id} {...{row,store,battleId,uid,dm}} tag={group.suggestTag!} add={suggest}/>)}</>}
         {rows.length>5&&<input placeholder="Karakter ara" value={search} onChange={e=>find(e.target.value)}/>}
         {redirect&&<>
           <h4>Protector · Ücretsiz</h4>
@@ -273,14 +297,35 @@ export function ResolvePanel({rows,entry,dm,spectator,submit,cancel,reaction,sto
         {groups.map((g,i)=>{
           const c=choices[i];
           return <section key={i}>
-            {fixed?<strong>{names(c)}</strong>:<button onClick={()=>go(i)}>{g.label} · {names(c)||'Atlandı'}</button>}
+            {fixedTarget?<strong>{names(c)}</strong>:<button onClick={()=>go(i)}>{g.label} · {names(c)||'Atlandı'}</button>}
+            {decision&&<fieldset className="bt-options"><legend>{decision[0]}</legend>
+              {decision.slice(1).map((label,k)=><button key={label} aria-pressed={c.skip===!!k} onClick={()=>update(i,{...c,skip:!!k})}>{label}</button>)}
+            </fieldset>}
+            {(binding||special==='countermelody')&&<fieldset className="bt-options">
+              <legend>{special==='coilBlock'?'Durdurulacak büyü':capture==='throw'?'Yakalanacak büyü · Seviye 1–4':'Counterspell · Rakibin en yüksek mental MOD’u ile zar atılır'}</legend>
+              {special==='countermelody'&&<button aria-pressed={!c.sourceMessage} onClick={()=>update(i,{...c,sourceMessage:undefined})}>Kayıt bağlamadan karşılaştır</button>}
+              {sources.filter(s=>binding||c.targets.includes(s.row)).map(s=><button key={s.id} aria-pressed={c.sourceMessage?.id===s.id} onClick={()=>update(i,{...c,sourceMessage:{id:s.id,revision:s.revision}})}>{s.name} · {s.title} · {s.text}</button>)}
+              {sourceError||(!sources.length&&binding&&<small>Son mesajlarda uygulanmamış, hedefli bir büyü yok.</small>)}
+            </fieldset>}
+            {special==='dispel'&&<fieldset className="bt-options"><legend>Bir büyü kapat</legend>
+              {victim.character?.statuses?.filter(dispellable).map(s=><button key={s.id} aria-pressed={!c.skip&&c.statusId===s.id} onClick={()=>update(i,{...c,skip:false,statusId:s.id})}>{s.name} · Lv {s.spellLevel}</button>)}
+              {!victim.character&&!dm&&<small>Gizli hedefte büyüyü DM seçer.</small>}
+              <button aria-pressed={!!c.skip} onClick={()=>update(i,{...c,skip:true})}>Atla</button>
+            </fieldset>}
+            {special==='spear'&&<fieldset className="bt-options"><legend>Velocis · Aynı hedef</legend>
+              {g.effects[0].status?.tags?.includes('Velocis Open')?
+                <button aria-pressed={c.spear==='remove'} onClick={()=>update(i,{...c,spear:'remove'})}>Çıkar · 2 AP · STR 18+</button>:
+                <button aria-pressed={c.spear==='activate'} onClick={()=>update(i,{...c,spear:'activate'})}>Aktifleştir · 1 AP · CON ≤14 ek hasar {g.effects[0].amount} · ≤7 Stun</button>}
+              {doses?.options.map(o=><button key={o.doseId} aria-pressed={c.spear==='inject'&&c.dose===o.doseId} onClick={()=>update(i,{...c,spear:'inject',dose:o.doseId})}>Enjekte · {o.label} ×{doses.spear?.magazine?.loaded[o.doseId!]} · 1 AP</button>)}
+              <button aria-pressed={c.spear==='leave'} onClick={()=>update(i,{...c,spear:'leave'})}>Bırak · 0 AP</button>
+            </fieldset>}
             {special==='sibbir'&&<fieldset className="bt-options"><legend>Zemine temas ediyor mu?</legend>
               <button aria-pressed={!!c.skip} onClick={()=>update(i,{...c,skip:true})}>Temas yok / Atla</button>
               {items.map(item=><button key={item.id} aria-pressed={!c.skip&&c.itemId===item.id} onClick={()=>update(i,{...c,skip:false,itemId:item.id})}>Evet · {item.name} · {item.magicLevel==null?'Seviye ≤5 onayla':'Lv '+item.magicLevel}</button>)}
               {!items.length&&<small>{dm?'Seviyesi uygun büyülü eşya bulunamadı.':'Gizli ekipman seçimini DM tamamlar.'}</small>}
             </fieldset>}
             {special==='pull'&&<fieldset className="bt-options"><legend>Kanca</legend><button aria-pressed={!c.skip} onClick={()=>update(i,{...c,skip:false})}>Çek ve hasar ver</button><button aria-pressed={!!c.skip} onClick={()=>update(i,{...c,skip:true})}>Kancayı bırak</button></fieldset>}
-            {dm&&g.effects.some(op=>op.status?.capture==='store')&&<label>Depolanacak hasar (DM)
+            {g.effects.some(op=>op.status?.capture==='store')&&<label>Depolanacak hasar · Gelen büyü ayrıca uygulanır
               <input type="number" min={0} max={1000000} value={c.stored??''}
                 onChange={e=>update(i,{...c,stored:e.target.value===''?undefined:e.target.valueAsNumber})}/></label>}
             {g.effects.some(o=>o.mechanic==='age'||o.mechanic==='ageOutside')&&<p>{c.willing?'İstekli · ':''}Yaş {c.age??'girilmedi'} · {c.extreme?'WIS hariç MOD −3':'Normal'}</p>}
@@ -346,7 +391,7 @@ export function ResolvePanel({rows,entry,dm,spectator,submit,cancel,reaction,sto
       {entry.applied?<button className="battle-primary" disabled={busy} onClick={()=>send('undo')}><Undo2 size={16}/>Geri al</button>:
       group?<button className="battle-primary" disabled={step===groups.length-1&&!valid} onClick={()=>{find('');go(step+1);}}>
         {!choice.targets.length&&groups.length>1?'Atla':group.limit===1?'Devam':'Seçimim bitti'}<ChevronRight size={16}/></button>:
-      <button className="battle-primary" disabled={!ready||!valid||busy} onClick={()=>send(spectator?'request':'apply')}>
+      <button className="battle-primary" disabled={!ready||!valid||!complete||busy} onClick={()=>send(spectator?'request':'apply')}>
         <ShieldCheck size={16}/>{spectator?"DM onayına gönder":"Uygula"}</button>}
     </footer>
   </>;
