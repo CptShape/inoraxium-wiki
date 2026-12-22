@@ -1,6 +1,6 @@
 import type {CharacterStatus as Status,CharacterData,CharacterSpell,CharacterBar} from '../types/character';
-export const races=['Undead','Humanoid','Kanıbozuk','Kadim','Vampir','Kurtadam','Cadı','Ölümcül hasta','Zehir taşıyıcı','Hastalık taşıyıcı','Legendary Armor','Su altında','İmparatorluk toprakları','Büyülü alan','Şekil değiştiren','Yaşlanmaz','Metal','Cüce metali','Işığa hassas','PNEUMA Core','Poxmaster yemini bozuk'];
-export const traits=['Taunt','Blind','Premature Ejaculation','Sexual Disease','Succubus','Buff','Debuff','Mental','Physical','Magic','Silence','Poison','Disease','Curse','Acid','Scared','Mad','Bleed','Stun','Invisible','Sleep','Unconscious','Advantage','Disadvantage','Passive','Transformation','Spell Shield','Anti Projectile','Risk Analysis','Project Analysis','Kinetic','Rebalance','Tools of Banishment','Disguise','Stat Exchange','Protection','Anti Magic','Body Elasticity','Concentration','Reroll','Immune','Resource','Equipment','Vision','Skill','Knowledge','Social','Control','Inspiration','Stamina','Pain','Blurred Vision','Decay','Infection','Trapped Projectile','Darkvision','Breath','Polymorph','Shield Owner','Disruptor','Flash','Obscura','Smoke','Cage','Disarmed','Retry','Next Attack','Pox-Seer','Cleansed','Reduced Movement','Infection Vision','Infection Vision Link','Infection Preparation','No Darkvision','Strength Weakness','Armor Corrosion'];
+export const races=['Airborne','Undead','Humanoid','Kanıbozuk','Kadim','Vampir','Kurtadam','Cadı','Ölümcül hasta','Zehir taşıyıcı','Hastalık taşıyıcı','Legendary Armor','Su altında','İmparatorluk toprakları','Büyülü alan','Şekil değiştiren','Yaşlanmaz','Metal','Cüce metali','Işığa hassas','PNEUMA Core','Poxmaster yemini bozuk'];
+export const traits=['Restraint','Airborne','Wayfinder','Wayfinder Recharge','Ilgen','Grappled','Mist','Sibbir','Skip Turn','Understand All Languages','Taunt','Blind','Premature Ejaculation','Sexual Disease','Succubus','Buff','Debuff','Mental','Physical','Magic','Silence','Poison','Disease','Curse','Acid','Scared','Mad','Bleed','Stun','Invisible','Sleep','Unconscious','Advantage','Disadvantage','Passive','Transformation','Spell Shield','Anti Projectile','Risk Analysis','Project Analysis','Kinetic','Rebalance','Tools of Banishment','Disguise','Stat Exchange','Protection','Anti Magic','Body Elasticity','Concentration','Reroll','Immune','Resource','Equipment','Vision','Skill','Knowledge','Social','Control','Inspiration','Stamina','Pain','Blurred Vision','Decay','Infection','Trapped Projectile','Darkvision','Breath','Polymorph','Shield Owner','Disruptor','Flash','Obscura','Smoke','Cage','Disarmed','Retry','Next Attack','Pox-Seer','Cleansed','Reduced Movement','Infection Vision','Infection Vision Link','Infection Preparation','No Darkvision','Strength Weakness','Armor Corrosion'];
 const defaults:[RegExp,string][]=[
  [/silence|sustur|sessizlik/i,'Silence Debuff'],[/poison|zehir/i,'Poison Debuff'],[/disease|hastalık/i,'Disease Debuff'],[/curse|lanet/i,'Curse Debuff'],[/acid|asit/i,'Acid'],[/stun|sersem/i,'Stun Debuff'],[/scared|korku/i,'Scared Mental Debuff'],[/^taunt$/i,'Taunt'],[/^mad$|delilik/i,'Mad Mental Debuff'],[/kanama|bleed/i,'Bleed Physical Debuff'],[/^sleep$|uyku/i,'Sleep Mental Control'],[/unconscious|baygın/i,'Unconscious Debuff'],[/melody|^taunt$|^friend$|^hopeless$/i,'Mental Magic'],[/exhaustion|blood level|hipoksi|zayıflık/i,'Debuff Physical'],[/immunity/i,'Immune'],[/disguise/i,'Invisible Buff Disguise'],[/^react|inspiration/i,'Inspiration Buff'],[/reroll/i,'Reroll'],[/invisible|görünmez/i,'Invisible'],[/therianthropy/i,'Transformation Control Magic'],[/^spell shield$/i,'Magic Buff']
 ];
@@ -30,19 +30,27 @@ export function scorchSuggestedMultiplier(character:CharacterData):1|3 {
  if(has(statuses,'Poison')||has(statuses,'Disease'))return 3;
  return !has(statuses,'Cleansed')&&character.tags?.some(tag=>tag==='Zehir taşıyıcı'||tag==='Hastalık taşıyıcı')?3:1;
 }
+export function gearDisabled(i:{id:string;magical?:boolean},ss:Status[]=[]){
+ return !!i.magical&&has(ss,'Anti Magic')||ss.some(s=>s.active!==false&&s.disabledItemId===i.id);
+}
 export function suppressed(s:Status,ss:Status[],tags:string[]=[],inventory:CharacterData['inventory']=[]){
  return s.active===false||tagged(s,'Darkvision')&&has(ss,'No Darkvision')||s.disabledBy?.some(t=>tags.includes(t)||has(ss,t))||
-   (s.linkedStatusSourceId&&has(ss,'Anti Magic')&&inventory.some(i=>i.id===s.linkedStatusSourceId&&i.magical));
+   (s.linkedStatusSourceId&&inventory.some(i=>i.id===s.linkedStatusSourceId&&gearDisabled(i,ss)));
 }
 export const stats=['str','dex','con','int','wis','cha'];
 export function oxygen(bars:CharacterBar[]=[]){return Number(bars.find(b=>b.id==='bar_oxygen')?.currentValue??Infinity)}
-export function movementPenalty(statuses:Status[]=[]){return statuses.filter(s=>tagged(s,'Reduced Movement')).length*2;}
+export const immobilized=(ss:Status[])=>has(ss,'Ilgen')||has(ss,'Restraint')&&has(ss,'Poison');
+export function movementPenalty(statuses:Status[]=[]){return immobilized(statuses)?Infinity:statuses.filter(s=>tagged(s,'Reduced Movement')).length*2;}
 export function movementContext(values:Record<string,number>,bars:CharacterBar[],statuses:Status[]=[]){
  const penalty=movementPenalty(statuses);
  if(!penalty)return;
  if('ap_movement' in values)values.ap_movement=Math.max(0,values.ap_movement-penalty);
  const bar=bars.find(b=>b.id==='bar_map'||b.name.trim().toLowerCase()==='movement ap');
  if(!bar)return;
+ if(immobilized(statuses)){
+   values[bar.id+'_current']=0;
+   for(const suffix of ['_reset','_max'])if(bar.id+suffix in values)values[bar.id+suffix+'_free']=values[bar.id+suffix];
+ }
  for(const suffix of ['_max','_reset']){const key=bar.id+suffix;if(key in values)values[key]=Math.max(0,values[key]-penalty);}
 }
 export function oxygenContext(v:Record<string,number>,bars:CharacterBar[]){

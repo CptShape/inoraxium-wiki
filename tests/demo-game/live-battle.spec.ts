@@ -756,3 +756,64 @@ test('only an editor can enroll a sheet and the current DM edits the original un
     await Promise.all([dm.close(),player.close(),deleteApp(app)]);
   }
 });
+
+test('enrolled player resolves, rerolls and undoes against a private DM sheet through chat alone',async({browser})=>{
+  const dm=await browser.newPage(),player=await browser.newPage();
+  const id='relay-'+Date.now(),master=id+'-dm',owner=id+'-player';
+  const app=initializeApp({projectId:'demo-tracked-battles'},id);
+  const db=getFirestore(app);
+  connectFirestoreEmulator(db,'127.0.0.1',8087,{mockUserToken:{sub:master}});
+  const other=initializeApp({projectId:'demo-tracked-battles'},owner),client=getFirestore(other);
+  connectFirestoreEmulator(client,'127.0.0.1',8087,{mockUserToken:{sub:owner}});
+  try{
+    await useEmulator(dm,master,'Master');
+    await useEmulator(player,owner,'Player');
+    const battle=doc(db,'trackedBattles',id);
+    await setDoc(battle,{name:id,openedAt:serverTimestamp(),dmId:master,dmName:'Master',dmPresenceId:'',turnId:null,round:0,createdAt:Date.now()});
+    const target=doc(db,'characters',master+'-goblin');
+    await updateDoc(target,{bars:[{id:'bar_hp',name:'HP',currentValue:'100',maxValue:'100'}]});
+    const caster=doc(client,'characters',owner+'-elara');
+    await updateDoc(caster,{rerolls:2});
+    const add=async(user:string,key:string,name:string)=>{
+      const ref=doc(user===master?db:client,battle.path,'combatants','character-'+user+'-'+key);
+      await setDoc(ref,{schemaVersion:3,publicRow:false,apVisibility:'default',visibility:{armor:'default',hp:'default',armorType:'default',ac:'default'},
+        name,characterId:user+'-'+key,addedBy:user,addedOwner:user,authorizedAt:serverTimestamp(),instance:null,status:'unknown',initiative:null,createdAt:1,wis:0,initiativeBonus:0});
+      await updateDoc(doc(db,ref.path),{status:'fighting',publicRow:true});
+      return ref;
+    };
+    const hero=await add(owner,'elara','Elara Vane');
+    await add(master,'goblin','Mire Goblin');
+    for(const page of [dm,player])await page.locator('.battle-tile').filter({hasText:id}).click();
+    const entry=doc(client,battle.path,'results','spell');
+    const group={label:'Hedef',limit:1,effects:[{kind:'damage',amount:5},{kind:'status',status:{name:'Frozen'}}]};
+    await setDoc(entry,{name:'Elara Vane',author:owner,row:hero.id,sourceStamp:1,time:serverTimestamp(),revision:0,title:'Chill',text:'Hasar 5',groups:[group],
+      replay:{rolls:[{name:'Damage',value:5,expression:'1d6+10'}],cast:{entry:{name:'Chill'},action:{name:'Cast',battleEvent:[{...group,effects:[{kind:'damage',amountRoll:0},group.effects[1]]}]},count:1,resonant:false}}});
+    const privateSheet=doc(client,target.path);
+    const denied={code:'permission-denied'};
+    await expect(getDocFromServer(privateSheet)).rejects.toMatchObject(denied);
+    await expect(updateDoc(privateSheet,{statuses:[]})).rejects.toMatchObject(denied);
+    const chat=player.locator('.bt-chat li').filter({hasText:'Chill'});
+    const button=chat.locator('button').first();
+    await button.click();
+    const dialog=player.getByRole('dialog');
+    await dialog.getByRole('button',{name:'Mire Goblin'}).click();
+    await dialog.getByText('Devam').click();
+    await dialog.getByText('Uygula',{exact:true}).click();
+    const hp=async()=>Number((await getDocFromServer(target)).data()?.bars[0].currentValue);
+    await expect.poll(hp).toEqual(95);
+    await expect(button).toContainText('Uygulandı');
+    await chat.getByText(/Reroll/).click();
+    await dialog.getByRole('button',{name:/Karakter · 2/}).click();
+    await expect.poll(hp).toBeLessThan(90);
+    expect(await hp()).toBeGreaterThanOrEqual(84);
+    expect((await getDocFromServer(target)).data()?.statuses).toHaveLength(1);
+    expect((await getDocFromServer(caster)).data()?.rerolls).toBe(1);
+    await expect(button).toContainText('↻');
+    await button.click();
+    await dialog.getByRole('button',{name:'Geri al'}).click();
+    await expect.poll(hp).toEqual(100);
+    expect((await getDocFromServer(target)).data()?.statuses).toHaveLength(0);
+    await expect(getDocFromServer(privateSheet)).rejects.toMatchObject(denied);
+    expect((await getDocFromServer(caster)).data()?.rerolls).toBe(1);
+  }finally{await dm.close();await player.close();await deleteApp(app);await deleteApp(other)}
+});

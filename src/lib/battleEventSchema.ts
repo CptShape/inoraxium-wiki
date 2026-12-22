@@ -13,17 +13,17 @@ export type Operation = {
   save?:{stat:Stat;dc:number;half?:boolean};
 };
 export type AttackResult={name:string;before:number;total:number;detail:string};
-export type EventGroup = {attackResults?:AttackResult[];label:string;alternative?:string;alternativeTargetTag?:string;limit?:number;effects:Operation[];combo?:Operation[]};
+export type EventGroup = {fixed?:{row:string;stamp:number;sourceStamp:number;link?:string};suggestTag?:string;attackResults?:AttackResult[];label:string;alternative?:string;alternativeTargetTag?:string;limit?:number;effects:Operation[];combo?:Operation[]};
 export type EventTemplate = Omit<EventGroup,'effects'|'combo'> & {effects:TemplateOp[];combo?:TemplateOp[]};
 export type TemplateOp = Operation & {amountRoll?:number;attackRoll?:number;dcRoll?:number};
-export type BattleMessage = {title:string;text:string;groups?:EventGroup[]};
+export type BattleMessage = {replay?:import("./battleReplay").Replay;title:string;text:string;groups?:EventGroup[]};
 export type ShieldChoice={row:string;shieldId:string;decision:'spend'|'keep'};
 export type ScorchChoice = {row:string;multiplier:1|3;automatic?:boolean};
 export type CleanseChoice = {row:string;statusIds:string[];knownIds?:string[]};
 export type AlternativeChoice = {row:string;automatic:boolean};
-export type Selection = {alternativeChoice?:AlternativeChoice;commandFatal?:string[];cleanse?:CleanseChoice[];scorch?:ScorchChoice[];shields?:ShieldChoice[];age?:number;extreme?:boolean;willing?:boolean;stored?:number;targets:string[];combo:boolean};
+export type Selection = {itemId?:string;skip?:boolean;alternativeChoice?:AlternativeChoice;commandFatal?:string[];cleanse?:CleanseChoice[];scorch?:ScorchChoice[];shields?:ShieldChoice[];age?:number;extreme?:boolean;willing?:boolean;stored?:number;targets:string[];combo:boolean};
 export type Proposal = {author:string; choices:Selection[]};
-export type CastRoll = Pick<Operation,'attackMode'|'attackDice'> & {dc?:number;name:string;value:number;natural?:number;type?:string;healPercent?:boolean;bonus?:boolean};
+export type CastRoll = Pick<Operation,'attackMode'|'attackDice'> & {expression?:string;extra?:number;dc?:number;name:string;value:number;natural?:number;type?:string;healPercent?:boolean;bonus?:boolean};
 const number = (v:unknown)=>typeof v==='number' && Number.isSafeInteger(v) && Math.abs(v)<=1e9;
 const short = (v:unknown,n=120)=>typeof v==='string' && v.length>0 && v.length<=n;
 export function alternativeTargetTag(group:Pick<EventGroup,'alternativeTargetTag'|'alternative'|'limit'|'combo'>){
@@ -58,7 +58,9 @@ function validOp(op:Operation) {
 // Only declarative, bounded effects can cross the player → DM boundary.
 export function validGroups(list:unknown):list is EventGroup[] {
   const ops=(v:unknown)=>Array.isArray(v)&&v.length>0&&v.length<=40&&v.every(validOp);
-  return Array.isArray(list)&&list.length>0&&list.length<=12&&list.every(g=>g&&(!g.attackResults||Array.isArray(g.attackResults)&&g.attackResults.every((r:AttackResult)=>r&&short(r.name,160)&&number(r.before)&&number(r.total)&&short(r.detail,20000)))&&short(g.label)&&(!g.alternative||short(g.alternative))&&validAlternativeTag(g)&&
+  return Array.isArray(list)&&list.length>0&&list.length<=12&&list.every(g=>g&&
+    (!g.fixed||short(g.fixed.row,500)&&Number.isSafeInteger(g.fixed.stamp)&&Number.isSafeInteger(g.fixed.sourceStamp)&&(!g.fixed.link||short(g.fixed.link,500)))&&
+    (!g.suggestTag||short(g.suggestTag))&&(!g.attackResults||Array.isArray(g.attackResults)&&g.attackResults.every((r:AttackResult)=>r&&short(r.name,160)&&number(r.before)&&number(r.total)&&short(r.detail,20000)))&&short(g.label)&&(!g.alternative||short(g.alternative))&&validAlternativeTag(g)&&
     (g.limit===undefined||number(g.limit)&&g.limit>=1)&&ops(g.effects)&&(!g.combo||ops(g.combo)));
 }
 export function validSelection(groups:EventGroup[],choices:Selection[]) {
@@ -66,6 +68,8 @@ export function validSelection(groups:EventGroup[],choices:Selection[]) {
   const seen=new Set<string>();
   return groups.every((g,i)=>{
     const c=choices[i];
+    if(c?.skip!==undefined&&(typeof c.skip!=='boolean'||!g.fixed)||c?.itemId!==undefined&&(!short(c.itemId,500)||!g.fixed))return false;
+    if(g.fixed&&(c?.targets?.length!==1||c.targets[0]!==g.fixed.row))return false;
     if(c?.shields!==undefined&&(!Array.isArray(c.shields)||!Array.isArray(c.targets)||c.shields.length>c.targets.length||
       new Set(c.shields.map(s=>s?.row)).size!==c.shields.length||
       !c.shields.every(s=>s&&c.targets.includes(s.row)&&short(s.shieldId,500)&&['spend','keep'].includes(s.decision))))return false;

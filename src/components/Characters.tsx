@@ -14,7 +14,11 @@ import { ResistanceList } from './ResistanceList';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Roster, defaultFilter, PlayDesk, Portrait, ActionButtons, actionTitle, actionKey, type CastReport, type ActionRef } from './CharacterDesk';
 import { BattleStartDialog, RollCounters } from './BattleStartDialog';
-import { battlePrompts, battleRerolls, endBattleBars, type BattleResources } from '../lib/battleStart';
+import {rerollSources,spendUse} from '../lib/battleGear';
+import {castReplay,rememberRefresh} from '../lib/battleReplay';
+import {d20Check,consumeArmed} from '../lib/combatRules';
+import {gearDisabled} from '../lib/combatRules';
+import { battlePrompts, endBattleBars, type BattleResources } from '../lib/battleStart';
 import { ActionStudio } from './ActionStudio';
 import { CharacterImport } from './CharacterImport';
 import { ALL_FOLDERS, type FolderScope } from './RosterFolders';
@@ -154,6 +158,7 @@ interface RollStep {
 }
 
 interface RollResult {
+  expression?:string;extra?:number;
   macroName: string;
   formula: string;
   steps: RollStep[];
@@ -715,7 +720,9 @@ function evaluateCharacterMacro(
       ? { total }
       : { ...evaluated, total, rollTotal: total, outcome: total >= evaluated.dc ? 'success' : 'failure' };
   }
-  return { macroName: macro.name, formula: macro.formula, steps, ...evaluated, total:Math.floor(evaluated.total), natural20, timestamp: Date.now() };
+  let ref=0;
+  const expression=steps.some(s=>s.faces)?formula.replace(/@@?[a-zA-Z0-9_-]+/g,()=>String(steps.filter(s=>s.label.includes('@'))[ref++]?.value??0)):undefined;
+  return {expression,extra:diceModifier, macroName: macro.name, formula: macro.formula, steps, ...evaluated, total:Math.floor(evaluated.total), natural20, timestamp: Date.now() };
 }
 
 async function sendToDiscord(webhookUrl: string, characterName: string, result: RollResult): Promise<string | null> {
@@ -795,6 +802,7 @@ async function announceGalleryImages(
 
 interface CharactersProps {
   embeddedCharacterId?: string | null;
+  onBattleReroll?:()=>void;
   onBattleResult?:(message:BattleMessage)=>void;
   embeddedMode?: boolean;
   embeddedSheet?: CharacterData;
@@ -803,7 +811,7 @@ interface CharactersProps {
   saveEmbeddedTemporary?: (edit: SheetEdit) => Promise<CharacterData>;
 }
 
-export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embeddedCharacterId = null, embeddedMode = false, embeddedSheet, embeddedBattleDm = false, saveBattleEdit, saveEmbeddedTemporary }) => {
+export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleResult, embeddedCharacterId = null, embeddedMode = false, embeddedSheet, embeddedBattleDm = false, saveBattleEdit, saveEmbeddedTemporary }) => {
   const temporary = !!saveEmbeddedTemporary;
   const providedSheet = !!embeddedSheet;
   const [userId, setUserId] = useState<string | null>(null);
@@ -839,7 +847,8 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
   const [bank, setBank] = useState(0);
   const [startingBattle, setStartingBattle] = useState(false);
   const [lastRoll, setLastRoll] = useState<LastRoll>();
-  const rerolls = bank + battleRerolls(battle);
+  const [chooseRoll,setChooseRoll]=useState(false);
+  const natOne=useRef(false);
   const pendingCast = useRef(false);
   const [lastImport, setLastImport] = useState('');
   const sheetRoot = useRef<HTMLDivElement>(null);
@@ -1057,7 +1066,10 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
       setCharStatuses(statuses);
       setCharInventory(inventory);
       setLastRoll(rollable ? { snapshot:JSON.stringify([inventory,statuses]), repeat:()=>finish(true) } : undefined);
-      onBattleResult?.(macroMessage(group,again));
+      natOne.current=group.some(r=>r.steps.some(s=>s.faces&&/d20/i.test(s.label)&&s.value===1));
+      const message=macroMessage(group,again);
+      if(message.replay)message.replay.state={restored:rememberRefresh([...items,...charStatuses],[...inventory,...statuses])};
+      onBattleResult?.(message);
       setRollResults(prev => [...group, ...prev.slice(again ? group.length : 0)]);
       if (initiative) setBattle(current => current && ({...current,initiative:group[0].total}));
       showRollPopup(group[0]);
@@ -1565,6 +1577,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
         if (suppressed(status,charStatuses,charTags,charInventory)) return;
         const statusLocalContext = getLocalVariableContext(status.localVariables, sourceContext);
         (status.effects || []).forEach(effect => {
+          if(effect.requiredTag&&!charTags.includes(effect.requiredTag))return;
           if (effect.effectType && effect.effectType !== 'attribute') return;
           if ((effect.active ?? true) && effect.targetId && targetIds.includes(effect.targetId)) {
             if (resistanceIds.has(effect.targetId) && immune(effect.value)) { immunities.add(effect.targetId); return; }
@@ -1603,10 +1616,11 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
       const effectBuckets: Record<string, number[]> = {};
 
       (charInventory || []).forEach(item => {
-        if (!item.equipped||item.magical&&has(charStatuses,'Anti Magic')) return;
+        if (!item.equipped||gearDisabled(item,charStatuses)) return;
         const itemLocalContext = getLocalVariableContext(item.localVariables, sourceContext);
 
         (item.effects || []).forEach(effect => {
+          if(effect.requiredTag&&!charTags.includes(effect.requiredTag))return;
           if (effect.effectType && effect.effectType !== 'attribute') return;
           if ((effect.active ?? true) && effect.targetId && targetIds.includes(effect.targetId)) {
             if (resistanceIds.has(effect.targetId) && immune(effect.value)) { immunities.add(effect.targetId); return; }
@@ -1937,8 +1951,12 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
   const canManageViewAccess = !!selectedCharacter && (isAdmin || isSelectedCharacterOwnedByUser || isSelectedCharacterControlledByUser);
   const isCharacterOwner = !!selectedCharacter && (temporary || embeddedBattleDm || isAdmin || isSelectedCharacterOwnedByUser || isSelectedCharacterControlledByUser);
   const canEditInventory = isCharacterOwner;
+  const sources=rerollSources({inventory:charInventory,statuses:charStatuses,rerolls:bank,battleResources:battle} as CharacterData);
+  const rerolls=sources.reduce((n,s)=>n+s.count,0);
   const rerollButton = lastRoll && isCharacterOwner && isViewingSheet ? (
-    <button className="reroll-btn" disabled={rerolls < 1 || castBusy}
+    <div><button className="reroll-btn" disabled={rerolls < 1 || castBusy}
+      onClick={()=>onBattleReroll?onBattleReroll():setChooseRoll(!chooseRoll)}><Dices size={15}/> Reroll ({rerolls})</button>
+      {chooseRoll&&sources.map(s=><button key={s.key} className="reroll-btn" disabled={!s.count||castBusy}
       title="Son zar grubunu yeniden at. AP veya kullanım hakkı tekrar harcanmaz."
       onClick={async () => {
         if (rerolls < 1 || pendingCast.current) return;
@@ -1949,11 +1967,16 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
         }
         try {
           if(await lastRoll.repeat()===false)return;
-          if (battle && battleRerolls(battle) > 0) setBattle(current => current && ({...current,spent:current.spent+1}));
+          setChooseRoll(false);
+          if(s.key.startsWith('item:')){
+            setCharInventory(old=>spendUse({inventory:old,statuses:charStatuses} as CharacterData,s.key.slice(5)).inventory!);
+            setLastRoll(undefined);
+            if(natOne.current){setActionNotice('Ferferie · Doğal 1 · DM Downed ve 1 başarısız death save uygular.');return}
+          }else if(s.key==='battle')setBattle(current=>current&&({...current,spent:current.spent+1}));
           else setBank(n=>n-1);
           setActionNotice('Zar yenilendi. 1 reroll harcandı.');
         } catch (e) { setActionNotice(e instanceof Error ? e.message : 'Zar yenilenemedi.'); }
-      }}><Dices size={15}/> Reroll ({rerolls})</button>
+      }}>{s.label} · {s.count}</button>)}</div>
   ) : null;
   const selectedAccessRole = temporary ? 'Battle only' : isAdmin
     ? 'Admin'
@@ -2449,8 +2472,29 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
   };
 
   const applyStatusTimePassage = (changes: Partial<Record<CharacterStatusDurationType, number | 'deactivate'>>) => {
+    const minutes=Number(changes.minute);
+    const chains=charStatuses.filter(s=>s.active!==false&&tagsOf(s).includes('Restraint'));
+    const updates=new Map<string,number>();
+    if(chains.length&&!inCombat&&minutes>0){
+      for(const chain of chains){
+        let duration=(chain.restraintMinutes||0)+minutes;
+        const outcomes:number[]=[];
+        while(duration>=60&&outcomes.length<100){
+          duration-=60;
+          const total=d20Check({...selectedCharacter,statuses:charStatuses,bars} as CharacterData,'wis',getCharacterContext().wis_mod||0,()=>1+Math.floor(Math.random()*20));
+          outcomes.push(total);
+          if(total>15){duration=-1;break}
+        }
+        updates.set(chain.id,duration);
+        if(outcomes.length){
+          const text='WIS '+outcomes.join(', ')+(duration<0?' · Zincir çözüldü':' · Zincir sürüyor');
+          setActionNotice(text);onBattleResult?.({title:chain.name,text});
+        }
+      }
+    }
     setCharStatuses(prev => prev
       .map((status) => {
+        if(updates.has(status.id))return updates.get(status.id)!<0?null:{...status,restraintMinutes:updates.get(status.id)};
         const durationType = getStatusDurationType(status);
         const change = changes[durationType];
         if (!change || durationType === 'custom') return status;
@@ -2549,7 +2593,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
     const context = getCharacterContext();
     setBars(prev => prev.map((bar) => {
       if (getBarMode(bar) !== 'resource' || bar.resetTrigger !== trigger) return bar;
-      const resetValue = bar.id==='bar_map'&&movementPenalty(charStatuses)?context[bar.id+'_reset']??evalCharFormula(bar.resetValue||'0',context):evalCharFormula(bar.resetValue || '0', context);
+      const resetValue = bar.id==='bar_map'&&movementPenalty(charStatuses)?context[bar.id+'_reset_free']??context[bar.id+'_reset']??evalCharFormula(bar.resetValue||'0',context):evalCharFormula(bar.resetValue || '0', context);
       return {
         ...bar,
         currentValue: `${Math.round(resetValue * 100) / 100}`,
@@ -3661,6 +3705,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
   });
 
   const cloneEffectForImport = (effect: Partial<StatusEffect> = {}): StatusEffect => ({
+    requiredTag:effect.requiredTag,
     id: `eff_${uid()}`,
     effectType: effect.effectType === 'status' || effect.effectType === 'bar-update' || effect.effectType === 'item-update' ? effect.effectType : 'attribute',
     targetId: typeof effect.targetId === 'string' ? effect.targetId : '',
@@ -3943,6 +3988,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
   });
 
   const buildImportedInventoryItem = (entry: Partial<CharacterGeneralItem | CharacterInventoryItem>, folderId: string): CharacterInventoryItem => ({
+    magical:entry.magical,magicLevel:'magicLevel' in entry?entry.magicLevel:undefined,deathSave:entry.deathSave,
     ...buildImportedGeneralItem(entry),
     ...('battleStart' in entry && entry.battleStart ? {battleStart: structuredClone(entry.battleStart)} : {}),
     id: `inv_${uid()}`,
@@ -7531,7 +7577,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
         spells: charSpells, inventory: charInventory, generalItems: charGeneralItems, statuses: charStatuses,
       };
       const choices = targets(sheet);
-      const instrument = instrumentEffects(sheet.inventory.filter(i=>!i.magical||!has(charStatuses,'Anti Magic')));
+      const instrument = instrumentEffects(sheet.inventory.filter(i=>!gearDisabled(i,charStatuses)));
       const prompts = battlePrompts(sheet.inventory);
       const editingAction = studio && studio !== 'import'
         ? sheet[studio.source].find(entry => entry.id === studio.entryId)?.actions?.find(a => a.id === studio.actionId)
@@ -7586,6 +7632,21 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
             entry.localVariables, finalContext, rolledFormulas.map(macro => macro.formula).join(' '), actionTitle(entry, used),
           );
           if (!calculationContext) return;
+          if(!testing&&source==='spells'&&used.isSpellCast!==false&&has(sheet.statuses,'Sibbir')){
+            const total=d20Check({...selectedCharacter,statuses:sheet.statuses,bars:sheet.bars},'wis',finalContext.wis_mod||0,()=>1+Math.floor(Math.random()*20));
+            const reasons=total<18?matchingImmunities({...sheet,resistances},immunities,['Scared']):[];
+            const warning={target:selectedCharacter.name,status:'Terror of Sibbir · Korku',reasons};
+            const block=reasons.length?await askImmunity(warning):false;
+            const fail=total<18&&!block;
+            const text='WIS '+total+' / 18 · '+(block?immunityReason(warning):fail?'Büyü iptal · Sonraki tur atlanacak':'Büyü yapılabilir');
+            setActionNotice(text);
+            onBattleResult?.({title:'Terror of Sibbir',text});
+            if(fail){
+              setCharStatuses([...(consumeArmed({...selectedCharacter,statuses:sheet.statuses}).statuses||[]),{id:crypto.randomUUID(),name:'Sibbir · Korku',description:text,active:true,effects:[],durationType:'battle',durationEndBehavior:'delete',duration:'1',tags:['Scared','Skip Turn','Debuff']}]);
+              return;
+            }
+            paid.statuses=consumeArmed({...selectedCharacter,statuses:paid.statuses}).statuses||[];
+          }
           for (const effect of used.effects || []) {
               if (targetsOthers(used,effect.id)) continue;
             if (effect.effectType !== 'status' || effect.active === false || !effect.statusEntry) continue;
@@ -7619,6 +7680,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
           }
           // Reuse the paid state and original inputs. Only the new roll's consequences survive.
           const finishCast = async (again:boolean) => {
+            let appliedCurse:{key:string;amount:number}|undefined;
             const blockedStatuses=[...prevented];
             const next = structuredClone(paid);
             const eventRolls:CastRoll[]=[];
@@ -7656,7 +7718,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
               instructions = rest.join('\n');
               details.push(outcome.label);
               rolled.description = description;
-              eventRolls.push({name:rolled.macroName,value:rolled.total});
+              eventRolls.push(castRoll(entry,{name:rolled.macroName,id:used.id,formula:rolled.formula},rolled,false));
               rolls.push(rolled);
               if (outcome.curse) {
                 const { key, name, amount } = outcome.curse;
@@ -7666,6 +7728,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
                 if(block===undefined)return false as const;
                 if(block)blockedStatuses.push(immunityReason(warning));
                 else {
+                  appliedCurse={key,amount};
                   const active = next.statuses.find(status => status.rollModifierKey === key);
                   details.push(name + ' · ' + ((active?.rollModifier || 0) + amount) + ' to dice rolls');
                   if (active) {
@@ -7772,6 +7835,9 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleResult, embedded
                 groups:[{label:'Büyü yapan',limit:1,effects:[{kind:'damage',mechanic:'fieldHit',type:'Magic',amount:0}]}]});
             }
             const message=castMessage(entry,used,eventRolls,count,summary+"\n"+instructions,again,!!next.resonating);
+            natOne.current=eventRolls.some(r=>r.natural===1);
+            message.replay=castReplay(entry,used,eventRolls,count,!!next.resonating,resolution?finalContext[resolution.modifierId]:undefined);
+            if(message.replay)message.replay.state={restored:rememberRefresh([...next.inventory,...remaining],[...inventoryAfterRoll,...statusesAfterRoll]),curse:appliedCurse};
             for(const reason of blockedStatuses)if(!message.text.includes(reason))message.text+=' · '+reason;
             onBattleResult?.(message);
             const followUps = next.inventory.flatMap(item => (item.actions || [])

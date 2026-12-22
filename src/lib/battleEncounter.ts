@@ -62,6 +62,8 @@ export function initiativeEffects(character:CharacterData) {
 }
 
 export const statusIcon=(name:string)=>{
+  if(/beyaz sis/i.test(name))return '🌫️';
+  if(/ilgen/i.test(name))return '⛓️';
   const key=name.toLowerCase().normalize('NFKD').replace(/\p{M}/gu,'');
   return ([
     [/fire|burn|yan[ıi]yor|alev/,'🔥'],[/frozen|\bice\b|donmu|buz/,'❄️'],[/poison|zehir|pox/,'☠️'],

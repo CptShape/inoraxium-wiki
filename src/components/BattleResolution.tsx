@@ -43,6 +43,7 @@ export function DeathPanel({sheet,current,save,cancel}:{
   </form>;
 }
 
+import {sibbirItems} from '../lib/battleGear';
 type ShieldWatchProps={store:EncounterStore;battleId:string;uid:string;dm:boolean};
 function AttackPreview({actor,ops,row,store,battleId,uid,dm}:ShieldWatchProps&{
   actor:CharacterData;ops:Operation[];row:BattleCombatant;
@@ -55,7 +56,7 @@ function AttackPreview({actor,ops,row,store,battleId,uid,dm}:ShieldWatchProps&{
   if(!previews.length)return null;
   return <div className="bt-shield"><b>{row.name}</b>
     {character?previews.map(text=><small key={text}>{text}</small>):
-      <small>Hedef bilgileri gizli. Etiket koşulları DM onayında kontrol edilir.</small>}
+      <small>Hedef bilgileri gizli. Etiket koşulları uygulamada kontrol edilir.</small>}
   </div>;
 }
 function ScorchTarget({row,index,damage,choice,choose,store,battleId,uid,dm}:ShieldWatchProps&{
@@ -105,7 +106,7 @@ function CommandTarget({row,override,choose,store,battleId,uid,dm}:ShieldWatchPr
 }){
   const {character,unavailable}=useBattleSheet(store,battleId,row,uid,dm);
   if(!character)return <div className="bt-shield"><b>{row.name} · Command Bad-blood</b>
-    <small>{unavailable||row.schemaVersion!==3?'Etiketler DM onayında kontrol edilir.':'Hedef bilgileri yükleniyor…'}</small></div>;
+    <small>{unavailable||row.schemaVersion!==3?'Etiketler uygulamada kontrol edilir.':'Hedef bilgileri yükleniyor…'}</small></div>;
   const mode=commandTargetMode(character.tags);
   const description=mode==='automatic'?'Kanıbozuk · Doğrudan diz çöker':
     mode==='contest'?'Kadim Kanıbozuk · WIS kapıştırması':
@@ -162,15 +163,33 @@ function ShieldWatch({store,battleId,uid,dm,row,report}:ShieldWatchProps&{
   return null;
 }
 
-export function ResolvePanel({rows,entry,dm,submit,cancel,reaction,store,battleId,uid}:ShieldWatchProps&{reaction?:number;
+function SuggestedTarget({store,battleId,uid,dm,row,tag,add}:ShieldWatchProps&{row:BattleCombatant;tag:string;add:(row:string)=>void}){
+  const {character}=useBattleSheet(store,battleId,row,uid,dm);
+  useEffect(()=>{if(character?.tags?.includes(tag)||character?.statuses?.some(s=>tagged(s,tag)))add(row.id)},[character,tag,add,row.id]);
+  return null;
+}
+
+export function ResolvePanel({rows,entry,dm,spectator,submit,cancel,reaction,store,battleId,uid}:ShieldWatchProps&{spectator?:boolean;reaction?:number;
   rows:BattleCombatant[];entry:BattleResult;
   submit:(action:Parameters<EncounterStore['resolve']>[3],choices:Selection[])=>Promise<void>;cancel:()=>void;
 }) {
   const groups=entry.groups!;
   const attacking=groups.some(g=>[...g.effects,...g.combo||[]].some(op=>op.attack!==undefined));
   const {character:actor}=useBattleSheet(store,battleId,attacking&&!entry.applied?rows.find(r=>r.id===entry.row):undefined,uid,dm);
-  const fixedTarget=groups.length===1&&groups[0].effects[0].mechanic==='fieldHit';
-  const [choices,set]=useState<Selection[]>(()=>entry.proposal?.choices.map(c=>({...c}))??groups.map(()=>({targets:fixedTarget?[entry.row]:[],combo:false})));
+  const fixed=groups[0].fixed;
+  const special=groups[0].effects[0].mechanic;
+  const fixedTarget=!!fixed||groups.length===1&&special==='fieldHit';
+  const victim=useBattleSheet(store,battleId,special==='sibbir'?rows.find(r=>r.id===fixed?.row):undefined,uid,dm);
+  const items=victim.character?sibbirItems(victim.character):[];
+  const [choices,set]=useState<Selection[]>(()=>entry.proposal?.choices.map(c=>({...c}))??groups.map(()=>({targets:fixedTarget?[fixed?.row||entry.row]:[],combo:false})));
+  const [suggest]=useState(()=>{
+    const seen=new Set<string>();
+    return (row:string)=>{
+      if(row===entry.row||seen.has(row))return;
+      seen.add(row);
+      set(old=>old.map((c,i)=>i||c.targets.includes(row)?c:{...c,targets:[...c.targets,row]}));
+    };
+  });
   const [step,go]=useState(entry.proposal||fixedTarget?groups.length:0);
   const [search,find]=useState('');
   const [busy,setBusy]=useState(false);
@@ -220,7 +239,7 @@ export function ResolvePanel({rows,entry,dm,submit,cancel,reaction,store,battleI
   };
   const cleanseReady=!dm||choices.every((c,i)=>!(c.combo?groups[i].combo!:groups[i].effects).some(op=>op.mechanic==='cleanse')||c.targets.every(row=>c.cleanse?.some(s=>s.row===row)));
   const alternativeReady=!dm||choices.every((c,i)=>!alternativeTargetTag(groups[i])||c.targets.every(row=>c.alternativeChoice?.row===row));
-  const valid=alternativeReady&&cleanseReady&&choices.every((c,i)=>(!groups[i].effects.some(o=>o.mechanic==='age'||o.mechanic==='ageOutside')||Number.isSafeInteger(c.age)&&c.age!>=0)&&
+  const valid=(!dm||special!=="sibbir"||choices[0].skip||items.some(i=>i.id===choices[0].itemId))&&alternativeReady&&cleanseReady&&choices.every((c,i)=>(!groups[i].effects.some(o=>o.mechanic==='age'||o.mechanic==='ageOutside')||Number.isSafeInteger(c.age)&&c.age!>=0)&&
     (!groups[i].effects[0].redirect||!blocked||c.targets[0]===entry.row))&&validSelection(groups,choices)&&choices.every(c=>c.targets.every(id=>rows.some(row=>row.id===id)));
   return <>
     <div className="battle-dialog-body bt-adjust">
@@ -230,6 +249,7 @@ export function ResolvePanel({rows,entry,dm,submit,cancel,reaction,store,battleI
       group?<>
         <h3>{groups.length>1?(step+1)+' / '+groups.length+' · ':''}{group.label} seç {group.limit?'('+choice.targets.length+'/'+group.limit+')':'('+choice.targets.length+')'}</h3>
         <p>{group.effects.map(op=>describeOp(op,true)).join(' · ')}</p>
+        {group.suggestTag&&!entry.proposal&&<><small>{group.suggestTag} etiketli görünür hedefler önerilir. Mesafeyi haritada kontrol et.</small>{rows.map(row=><SuggestedTarget key={row.id} {...{row,store,battleId,uid,dm}} tag={group.suggestTag!} add={suggest}/>)}</>}
         {rows.length>5&&<input placeholder="Karakter ara" value={search} onChange={e=>find(e.target.value)}/>}
         {redirect&&<>
           <h4>Protector · Ücretsiz</h4>
@@ -253,7 +273,13 @@ export function ResolvePanel({rows,entry,dm,submit,cancel,reaction,store,battleI
         {groups.map((g,i)=>{
           const c=choices[i];
           return <section key={i}>
-            <button onClick={()=>go(i)}>{g.label} · {names(c)||'Atlandı'}</button>
+            {fixed?<strong>{names(c)}</strong>:<button onClick={()=>go(i)}>{g.label} · {names(c)||'Atlandı'}</button>}
+            {special==='sibbir'&&<fieldset className="bt-options"><legend>Zemine temas ediyor mu?</legend>
+              <button aria-pressed={!!c.skip} onClick={()=>update(i,{...c,skip:true})}>Temas yok / Atla</button>
+              {items.map(item=><button key={item.id} aria-pressed={!c.skip&&c.itemId===item.id} onClick={()=>update(i,{...c,skip:false,itemId:item.id})}>Evet · {item.name} · {item.magicLevel==null?'Seviye ≤5 onayla':'Lv '+item.magicLevel}</button>)}
+              {!items.length&&<small>{dm?'Seviyesi uygun büyülü eşya bulunamadı.':'Gizli ekipman seçimini DM tamamlar.'}</small>}
+            </fieldset>}
+            {special==='pull'&&<fieldset className="bt-options"><legend>Kanca</legend><button aria-pressed={!c.skip} onClick={()=>update(i,{...c,skip:false})}>Çek ve hasar ver</button><button aria-pressed={!!c.skip} onClick={()=>update(i,{...c,skip:true})}>Kancayı bırak</button></fieldset>}
             {dm&&g.effects.some(op=>op.status?.capture==='store')&&<label>Depolanacak hasar (DM)
               <input type="number" min={0} max={1000000} value={c.stored??''}
                 onChange={e=>update(i,{...c,stored:e.target.value===''?undefined:e.target.valueAsNumber})}/></label>}
@@ -264,7 +290,7 @@ export function ResolvePanel({rows,entry,dm,submit,cancel,reaction,store,battleI
               :<p>{g.effects.map(op=>describeOp(op,true)).join(' · ')}</p>)}
           </section>;
         })}
-        <p>{dm?'Hedeflerin güncel değerleri kullanılacak.':'DM onaylayana kadar değerler değişmez.'}</p>
+        <p>{spectator?'İzleyici · Hedeflerini DM onaylar.':dm?'Hedeflerin güncel değerleri kullanılacak.':'DM ekranı açıkken işlem otomatik uygulanır.'}</p>
       </>}
       {!entry.applied&&choices.map((c,i)=>{
         if(group&&step!==i||!alternativeTargetTag(groups[i]))return null;
@@ -320,8 +346,8 @@ export function ResolvePanel({rows,entry,dm,submit,cancel,reaction,store,battleI
       {entry.applied?<button className="battle-primary" disabled={busy} onClick={()=>send('undo')}><Undo2 size={16}/>Geri al</button>:
       group?<button className="battle-primary" disabled={step===groups.length-1&&!valid} onClick={()=>{find('');go(step+1);}}>
         {!choice.targets.length&&groups.length>1?'Atla':group.limit===1?'Devam':'Seçimim bitti'}<ChevronRight size={16}/></button>:
-      <button className="battle-primary" disabled={!ready||!valid||busy} onClick={()=>send(dm?'apply':'request')}>
-        <ShieldCheck size={16}/>{dm?'Uygula':'DM onayına gönder'}</button>}
+      <button className="battle-primary" disabled={!ready||!valid||busy} onClick={()=>send(spectator?'request':'apply')}>
+        <ShieldCheck size={16}/>{spectator?"DM onayına gönder":"Uygula"}</button>}
     </footer>
   </>;
 }

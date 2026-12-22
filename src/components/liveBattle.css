@@ -298,6 +298,7 @@
 .bt-chat-body { text-wrap:balance; }
 .bt-chat-body { display:flex; flex-wrap:wrap; column-gap:4px; }
 .bt-chat-body span { max-width:100%; }
+.live-battles .bt-chat li .bt-reroll { width:auto; margin:4px 8px 2px auto; color:var(--accent,#efc37c); border:1px solid #93704488; border-radius:6px; padding:4px 9px; font-weight:600; }
 .bt-chat li:has(button) { padding:6px 0; }
 .bt-save-grid,.bt-targets,.bt-options { display:grid; gap:8px; grid-template-columns:repeat(2,minmax(0,1fr)); }
 .bt-targets { max-height:38vh; overflow:auto; }

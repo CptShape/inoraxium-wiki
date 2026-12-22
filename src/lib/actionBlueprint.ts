@@ -52,7 +52,7 @@ export interface Sheet extends Book {
   values: Record<string, number>;
 }
 export type Target = {
-  poxVision?:boolean; disarmed?:boolean; decay?:boolean; corrosion?:boolean; sanctumBlock?:string; gear?:CharacterInventoryItem; disabled?:boolean; chain?:string[]; breath?:boolean;
+  noAttack?:boolean; mist?:boolean; recharge?:boolean; poxVision?:boolean; disarmed?:boolean; decay?:boolean; corrosion?:boolean; sanctumBlock?:string; gear?:CharacterInventoryItem; disabled?:boolean; chain?:string[]; breath?:boolean;
   speech?:boolean; storedBonus?:number;
   kind: Kind;
   id: string;
@@ -89,7 +89,7 @@ export function targets(sheet: Sheet): Target[] {
     ...sheet.bars.map(bar => ({
       ...(bar.id==='bar_oxygen'?{breath:has(sheet.statuses,'Breath')}:{}),
       ...(bar.id==='bar_cap'?{chain:sheet.spells.flatMap(s=>s.actions||[]).find(a=>a.grantNotes)?.sequence}:{}),
-      ...((bar.id==='bar_hp'||bar.name.trim().toLowerCase()==='hp')?{speech,storedBonus,decay:has(sheet.statuses,'Decay'),corrosion:has(sheet.statuses,'Armor Corrosion')&&!sheet.tags?.includes('Cüce metali'),disarmed:has(sheet.statuses,'Disarmed'),poxVision:has(sheet.statuses,'Pox-Seer'),sanctumBlock:!sheet.tags?.includes('İmparatorluk toprakları')?'Tags · İmparatorluk toprakları gerekli.':
+      ...((bar.id==='bar_hp'||bar.name.trim().toLowerCase()==='hp')?{speech,storedBonus,decay:has(sheet.statuses,'Decay'),corrosion:has(sheet.statuses,'Armor Corrosion')&&!sheet.tags?.includes('Cüce metali'),disarmed:has(sheet.statuses,'Disarmed'),noAttack:sheet.tags?.includes('Kanıbozuk')&&has(sheet.statuses,'Restraint'),mist:has(sheet.statuses,"Mist"),recharge:has(sheet.statuses,"Wayfinder Recharge"),poxVision:has(sheet.statuses,'Pox-Seer'),sanctumBlock:!sheet.tags?.includes('İmparatorluk toprakları')?'Tags · İmparatorluk toprakları gerekli.':
         has(sheet.statuses,'Silence')||has(sheet.statuses,'Unconscious')||sheet.statuses.some(s=>s.active!==false&&s.spellLevel===4)?'Susturulma, baygınlık veya 4. seviye büyü ışınlanmayı engelliyor.':''}:{}),
       kind: 'bar' as const, id: bar.id, name: bar.name, base: numberValue(bar.currentValue),
       value: sheet.values[bar.id + '_current'] ?? numberValue(bar.currentValue),
@@ -100,7 +100,7 @@ export function targets(sheet: Sheet): Target[] {
       value: sheet.values[attr.id] ?? numberValue(attr.value),
     })),
     ...[...sheet.inventory, ...sheet.generalItems].map(item => ({
-      ...(sheet.inventory.some(i=>i.id===item.id)?{gear:item as CharacterInventoryItem,disabled:item.magical&&has(sheet.statuses,'Anti Magic')}:{}),
+      ...(sheet.inventory.some(i=>i.id===item.id)?{gear:item as CharacterInventoryItem,disabled:gearDisabled(item,sheet.statuses)}:{}),
       kind: 'item' as const, id: item.id, name: item.name, base: item.quantity, value: item.quantity,
     })),
   ].filter(target => target.id);
@@ -393,6 +393,7 @@ export function prepareAction(base:CharacterAction,choices:Target[],index=0,unit
   return picked;
 }
 
+import {gearDisabled} from './combatRules';
 export function previewAction(entry: Entry, action: CharacterAction, choices: Target[], inCombat = true, count = 1):{reason:string;changes:Map<string,number>} {
   const changes = new Map<string, number>();
   const blocked = (reason: string) => ({ reason, changes: new Map<string, number>() });
@@ -419,7 +420,11 @@ export function previewAction(entry: Entry, action: CharacterAction, choices: Ta
     if(action.magazine==='load'&&(dose.quantity<1||Object.values(pool.loaded).reduce((n,x)=>n+x,0)+dose.quantity>pool.capacity))
       return blocked('Boş yuva sayısını kontrol et.');
   }
+  if(['inspiration','mist','sibbir'].includes(action.mechanic||''))return blocked('Otomatik ekipman etkisi.');
+  if(action.mechanic==='wayfinder'&&choices.some(t=>t.recharge))return blocked('Yüzük şarj oluyor · Statülerden kalan süreyi kontrol et.');
+  if(choices.some(t=>t.mist)&&(action.battleEvent?.some(g=>g.effects.some(o=>['damage','currentHpDamage','bleed'].includes(o.kind)))||action.macros?.some(m=>/damage|hasar/i.test(m.name))))return blocked('Beyaz sis · Hasar veremezsin.');
   if(action.mechanic==='poxExtend'&&!choices.some(t=>t.poxVision))return blocked('Önce Pox-Seer kullan.');
+  if(choices.some(t=>t.noAttack)&&(action.category==='Attack'||action.macros?.some(m=>/^attack|saldırı/i.test(m.name))||action.battleEvent?.some(g=>g.effects.some(o=>o.attackRoll!==undefined))))return blocked('Chains of Restrainment · Kanıbozuk saldırı yapamaz.');
   if(choices.some(t=>t.disarmed)&&'equipped' in entry&&(action.category==='Attack'||action.macros?.some(m=>/^attack/i.test(m.name))))return blocked('Koşullu etkilerden silahı geri al.');
   const sanctum=choices.find(t=>t.sanctumBlock)?.sanctumBlock;
   if(action.mechanic==='sanctum'&&sanctum)return blocked(sanctum);
@@ -427,7 +432,7 @@ export function previewAction(entry: Entry, action: CharacterAction, choices: Ta
   if(air&&air.base<=100)return blocked('Baygın · O₂ desteği gerekli.');
   if(air&&air.base<=200&&!action.name.endsWith('Nefes al'))return blocked('O₂ düşük · Yalnız nefes alabilirsin.');
   if(action.name.endsWith('Nefes al')&&air?.breath&&inCombat)return blocked('Bu tur nefes aldın.');
-  if(choices.some(t=>t.id===entry.id&&t.disabled))return blocked('Vos Can Magicae · Büyülü eşya devre dışı.');
+  if(choices.some(t=>t.id===entry.id&&t.disabled))return blocked('Büyülü eşya devre dışı.');
   if(action.mechanic==='stab'&&!action.macros?.some(m=>m.name.startsWith('Damage'))&&!weaponChoices(action,choices).options?.length)return blocked('Silah saldırısı bulunamadı.');
   if(action.mechanic==='ageOutside'&&inCombat)return blocked('Savaşta diğer modu kullan.');
   if(action.combatOnly&&!inCombat)return blocked('Yalnızca savaşta kullanılır.');
@@ -506,7 +511,7 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
   if (reason) throw Error(reason);
   const school = source === 'spells' && 'magicSchool' in entry && action.isSpellCast !== false
     ? entry.magicSchool : '';
-  const instrument = instrumentEffects(sheet.inventory.filter(i=>!i.magical||!has(sheet.statuses,'Anti Magic')));
+  const instrument = instrumentEffects(sheet.inventory.filter(i=>!gearDisabled(i,sheet.statuses)));
   const resonating = instrument.resonance && canResonate(entry, action);
   const spendUse = (value: string) => value ? String(Number(value) - 1) : value;
   function update<T extends Entry>(item: T, collection: Source): T {

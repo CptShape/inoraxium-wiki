@@ -421,12 +421,13 @@ service cloud.firestore {
         let entry = request.resource.data;
         let row = get(/databases/$(database)/documents/trackedBattles/$(battleId)/combatants/$(entry.row)).data;
         return signedIn() && battleIsOpen()
-          && entry.keys().hasOnly(['row','name','text','time','author','title','groups','revision'])
+          && entry.keys().hasOnly(['row','name','text','time','author','title','groups','revision','sourceStamp','replay'])
+          && entry.get('sourceStamp',row.createdAt) == row.createdAt && entry.get('replay',{}) is map
           && entry.get('revision',0) == 0 && entry.get('title','') is string && entry.get('title','').size() <= 160
           && entry.get('groups',[]) is list && entry.get('groups',[]).size() <= 12
           && entry.author == request.auth.uid && entry.time == request.time
           && entry.text is string && entry.text.size() > 0 && entry.text.size() <= 240
-          && entry.name == row.name && row.publicRow != privateEntry
+          && entry.name == row.name && (row.publicRow != privateEntry || (privateEntry && battleDm(battleId)))
           && (battleDm(battleId) || (!privateEntry && row.instance == null && row.characterId != ''
             && canLogCharacter(row.characterId)));
       }
@@ -436,8 +437,25 @@ service cloud.firestore {
       }
       function resolvesResult() {
         return battleDm(battleId) && battleIsOpen()
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['applied','revision','proposal','groups'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['applied','revision','proposal','groups','text','replay','intent','queued','problem'])
           && request.resource.data.revision == resource.data.revision + 1;
+      }
+      // A visible, enrolled player may enqueue an operation. Only the DM
+      // resolver can read private state and commit effects or change results.
+      function queuesResult() {
+        let next = request.resource.data;
+        let op = next.intent;
+        let player = get(/databases/$(database)/documents/trackedBattles/$(battleId)/combatants/$(op.player)).data;
+        return signedIn() && battleIsOpen() && !resource.data.get('queued',false)
+          && !resource.data.keys().hasAny(['proposal'])
+          && next.diff(resource.data).affectedKeys().hasOnly(['queued','intent','revision'])
+          && next.queued == true && next.revision == resource.data.revision + 1
+          && op.keys().hasOnly(['action','source','author','player','choices'])
+          && op.author == request.auth.uid && player.addedBy == request.auth.uid && player.publicRow
+          && op.source is string && op.choices is list && op.choices.size() <= 12
+          && ((op.action == 'apply' && resource.data.groups is list && !resource.data.keys().hasAny(['applied']))
+            || (op.action == 'undo' && resource.data.applied is string)
+            || (op.action == 'reroll' && resource.data.replay is map));
       }
       function proposesResult() {
         let next = request.resource.data;
@@ -458,7 +476,7 @@ service cloud.firestore {
       match /results/{resultId} {
         allow read: if exists(/databases/$(database)/documents/trackedBattles/$(battleId));
         allow create: if validBattleResult(false);
-        allow update: if resolvesResult() || proposesResult();
+        allow update: if resolvesResult() || queuesResult() || (proposesResult() && !resource.data.get('queued',false));
         allow delete: if battleDm(battleId);
       }
       match /dmResults/{resultId} {

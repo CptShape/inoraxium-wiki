@@ -178,13 +178,17 @@ function d20Fields(steps:DieStep[]){
   const attackMode:Operation['attackMode']=step?.cancelled?'cancelled':step?.label.includes('kh')?'adv':step?.label.includes('kl')?'disadv':undefined;
   return {natural:step?.value,attackMode,attackDice:step?.faces};
 }
-export function castRoll(entry:Entry,macro:NonNullable<CharacterAction['macros']>[number],result:{total:number;dc?:number;steps:DieStep[]},bonus:boolean):CastRoll {
-  return {name:macro.name,dc:result.dc,value:Math.floor(result.total),...d20Fields(result.steps),
+export function castRoll(entry:Entry,macro:NonNullable<CharacterAction['macros']>[number],result:{expression?:string;extra?:number;total:number;dc?:number;steps:DieStep[]},bonus:boolean):CastRoll {
+  return {expression:result.expression,extra:result.extra,name:macro.name,dc:result.dc,value:Math.floor(result.total),...d20Fields(result.steps),
     bonus:bonus&&isBardDamage(entry,macro),healPercent:macro.resultFormat==='percent'};
 }
 
 
+import {elemental,mistGuard,mistText} from './battleGear';
 export interface Receipt {
+  uses?:{id:string;before:string;after:string}[];
+  initiative?:{before:import('./battleEncounter').BattleCombatant['initiative'];after:import('./battleEncounter').BattleCombatant['initiative']};
+  down?:{before:import('./battleEncounter').BattleStatus;death?:import('./deathSave').DeathState;after:import('./deathSave').DeathState};
   row:string; createdAt:number;
   bars:{id:string;before:string|null;after:string;delta:number}[];
   removed?:CharacterStatus[];
@@ -197,13 +201,19 @@ function damageResistance(sheet:CharacterData,type?:string) {
   if(aliases.includes('psychic')) aliases.push('psisik','psisik hasar','psychic damage');
   if(aliases.includes('ses')) aliases.push('ses hasari','sound damage','sound');
   const attr=sheet.resistances?.find(a=>aliases.includes(fold(a.name))||aliases.includes(fold(a.id.replace(/^resistance_/,''))));
-  if(attr)return buildCharacterFormulaContext(sheet)[attr.id]??0;
+  const immune=new Set<string>();
+  const values=buildCharacterFormulaContext(sheet,immune);
+  const general=aliases.some(elemental)?values.resistance_elemental||0:0;
+  if(attr)return immune.has(attr.id)||general&&immune.has('resistance_elemental')?100:(values[attr.id]||0)+general;
+  if(general)return general;
   return matchingImmunities(sheet,new Set(),[type]).length?100:0;
 }
 
 export type EventOrigin={checkImmunity?:(sheet:CharacterData,status:string,tags:string[])=>string|undefined;commandFatal?:boolean;cleanseIds?:string[];scorchMultiplier?:1|3;shieldDecision?:'keep'|'spend';row?:string;stamp?:number;battle?:string;age?:number;willing?:boolean;extreme?:boolean;actorMod?:number;actorLevel?:number;projectileName?:string;ally?:boolean;actorTags?:string[];actorStatuses?:CharacterStatus[];target?:string};
 export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math.floor(Math.random()*20)+1,origin:EventOrigin={}) {
   let sheet=original;
+  let qualifyingHit=false;
+  const notices:string[]=[];
   const check=(key:string,modifier:number,roll:()=>number,mode='normal')=>{
     const result=d20Check(sheet,key,modifier,roll,mode);
     sheet=consumeArmed(sheet);
@@ -315,6 +325,10 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
       op.amount=op.kind==='healPercent'?Math.floor(hp.max*(op.amount??0)/100):op.amount;
       op.kind='damage';messages.push('Decay · İyileşme hasara dönüştü');
     }
+    if(op.attack!==undefined&&origin.actorTags?.includes('Kanıbozuk')&&has(origin.actorStatuses,'Restraint'))throw Error('Chains of Restrainment · Kanıbozuk saldırı yapamaz.');
+    if(['damage','currentHpDamage','bleed'].includes(op.kind)&&(has(sheet.statuses,'Mist')||has(origin.actorStatuses,'Mist'))){
+      notices.push('Beyaz sis · Hasar engellendi');messages.push(notices.at(-1)!);continue;
+    }
     if (op.onHit && !landed) continue;
     let factor=1;
     if (op.attack!==undefined) {
@@ -325,6 +339,8 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
         if(avoid>op.attack){landed=false;continue}
       }
       landed=op.natural!==1 && (op.natural===20 || op.attack>ac);
+      if(landed&&op.attack>=18&&op.attack>ac)qualifyingHit=true;
+      if(op.mechanic==='grapple'&&op.attack<=ac)landed=false;
       factor=op.natural===20?2:landed?1:op.natural!==1 && (armorType===2||armorType===3)?0.5:0;
       if(marked&&landed)factor=2;
       messages.push(factor===2?'Kritik':factor===0?'Iska':factor===0.5?'Blok':'İsabet');
@@ -373,6 +389,11 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
       }
       const corrosion=has(sheet.statuses,'Armor Corrosion')&&!sheet.tags?.includes('Cüce metali');
       const block=Math.min(Math.max(0,armor.current),value*(corrosion?2:1));
+      const guard=mistGuard(sheet,hp.current,value-Math.ceil(block/(corrosion?2:1)));
+      if(guard){
+        sheet=guard;
+        notices.push(mistText);messages.push(mistText);continue;
+      }
       set('armor',armor.current-block);
       set('hp',hp.current-(value-Math.ceil(block/(corrosion?2:1))));
       if(value>0&&has(sheet.statuses,'Disruptor')&&!has(sheet.statuses,'Disarmed')){
@@ -461,10 +482,15 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
     const base=before===null?0:Number(before);
     return [{id:b.id,before,after:b.currentValue,delta:Number(b.currentValue)-base}];
   });
-  return {sheet,bars,statuses,prevented,removed,healing,stolen,redirects,protector,riskWon,vision,usedMixture,summary:messages.join(' · ')};
+  return {sheet,qualifyingHit,notices,bars,statuses,prevented,removed,healing,stolen,redirects,protector,riskWon,vision,usedMixture,summary:messages.join(' · ')};
 }
 
 export function reverseEffects(sheet:CharacterData, receipt:Receipt):CharacterData {
+  for(const use of receipt.uses||[]){
+    const action=sheet.inventory?.flatMap(i=>i.actions||[]).find(a=>a.id===use.id);
+    if(!action||action.usageRemaining!==use.after)throw Error('Eşya hakkı sonradan değişti.');
+    sheet={...sheet,inventory:sheet.inventory!.map(i=>i.actions?.includes(action)?{...i,actions:i.actions.map(a=>a===action?{...a,usageRemaining:use.before}:a)}:i)};
+  }
   const bars=[...(sheet.bars||[])];
   for (const change of receipt.bars) {
     const i=bars.findIndex(b=>b.id===change.id);
@@ -482,15 +508,18 @@ export function reverseEffects(sheet:CharacterData, receipt:Receipt):CharacterDa
   return {...sheet,bars,statuses:[...(sheet.statuses||[]).filter(s=>!receipt.statuses.includes(s.id)),...receipt.removed||[]]};
 }
 
-export function macroMessage(group:{macroName:string;total:number;steps:DieStep[]}[],again:boolean):BattleMessage {
+export function macroMessage(group:{expression?:string;extra?:number;macroName:string;total:number;steps:DieStep[]}[],again:boolean):BattleMessage {
   const title=(again?'Reroll · ':'')+group[0].macroName.replace(/: /g,' · ');
-  const rolls=group.map(r=>({name:r.macroName.split(': ').at(-1)||'',value:Math.floor(r.total),
+  const rolls=group.map(r=>({expression:r.expression,extra:r.extra,name:r.macroName.split(': ').at(-1)||'',value:Math.floor(r.total),
     ...d20Fields(r.steps)}));
   if (rolls.some(r=>/^(damage|hasar|healing)\b/i.test(r.name))) {
     const entry:CharacterStatus={id:'macro',name:title,description:'',effects:[],duration:'-'};
-    return castMessage(entry,{id:'macro',name:'Cast',description:'',cost:'',usageRemaining:''},rolls,1,'');
+    const action={id:'macro',name:'Cast',description:'',cost:'',usageRemaining:''};
+    const result=castMessage(entry,action,rolls,1,'');
+    if(rolls.some(r=>r.expression))result.replay={rolls,cast:{entry,action,count:1,resonant:false}};
+    return result;
   }
-  return {title,text:rolls.map(r=>(group.length>1?r.name+' ':'')+r.value).join(' · ')};
+  return {title,...(rolls.some(r=>r.expression)?{replay:{rolls}}:{}),text:rolls.map(r=>(group.length>1?r.name+' ':'')+r.value).join(' · ')};
 }
 
 export function targetsOthers(action:CharacterAction,id?:string) {
@@ -503,6 +532,10 @@ export function makeReceipt(row:string,createdAt:number,before:CharacterData,aft
   const old=before.bars?.find(x=>x.id===b.id)?.currentValue??null;
   return old===b.currentValue?[]:[{id:b.id,before:old,after:b.currentValue,delta:Number(b.currentValue)-Number(old)}];
  });
- return {row,createdAt,bars,statuses:(after.statuses||[]).filter(s=>!before.statuses?.some(x=>x.id===s.id)).map(s=>s.id),
+ const uses=(before.inventory||[]).flatMap(i=>(i.actions||[]).flatMap(a=>{
+   const updated=after.inventory?.find(x=>x.id===i.id)?.actions?.find(x=>x.id===a.id);
+   return !updated||updated.usageRemaining===a.usageRemaining?[]:[{id:a.id,before:a.usageRemaining||'',after:updated.usageRemaining||''}];
+ }));
+ return {row,createdAt,bars,...(uses.length?{uses}:{}),statuses:(after.statuses||[]).filter(s=>!before.statuses?.some(x=>x.id===s.id)).map(s=>s.id),
   removed:before.statuses?.filter(s=>!after.statuses?.some(x=>x.id===s.id))};
 }

@@ -1,3 +1,4 @@
+import {rerollSources} from '../lib/battleGear';
 import {askImmunity} from './ImmunityDialog';
 import {useBattleSheet} from './useBattleSheet';
 import {prepareCheck,tagged,d20Check} from '../lib/combatRules';
@@ -179,7 +180,7 @@ function EncounterView({ store,id,uid,name,back,start }: {
   };
   const shields=sheet.character?.statuses?.filter(s=>tagged(s,'Spell Shield')||tagged(s,'Shield Owner'))||[];
   const infectionNotices=sheet.character?.statuses?.filter(s=>tagged(s,'Infection Vision')||tagged(s,'No Darkvision'))||[];
-  const pendingEffects=sheet.character?.statuses?.filter(s=>s.active!==false&&(s.pending||tagged(s,'Cage')||tagged(s,'Disruptor')||tagged(s,'Disarmed')||tagged(s,'Anti Magic')||tagged(s,'Disguise')||tagged(s,'Rebalance')||tagged(s,'Tools of Banishment')))||[];
+  const pendingEffects=sheet.character?.statuses?.filter(s=>s.active!==false&&(s.pending||tagged(s,'Wayfinder')||tagged(s,'Cage')||tagged(s,'Disruptor')||tagged(s,'Disarmed')||tagged(s,'Anti Magic')||tagged(s,'Disguise')||tagged(s,'Rebalance')||tagged(s,'Tools of Banishment')))||[];
   const [panel,setPanel]=useState<{id:string;key:EditableVital|'settings'|'death'}>();
   const target=isDm && panel ? rows.find(row=>row.id===panel.id) : undefined;
   const editing=useBattleSheet(store,id,panel?.key==='settings'?undefined:target,uid,isDm);
@@ -191,6 +192,29 @@ function EncounterView({ store,id,uid,name,back,start }: {
   const [busy,setBusy] = useState(false);
   const [operationError,setOperationError] = useState('');
   const [notice,setNotice] = useState('');
+  const player=rows.find(r=>r.status!=='unknown'&&r.addedBy===uid)?.id;
+  const lastCast=useRef<{row:string;id:Promise<string>;private:boolean}|undefined>(undefined);
+  const [reroll,setReroll]=useState<BattleResult>();
+  const roller=useBattleSheet(store,id,reroll?rows.find(r=>r.id===reroll.row):undefined,uid,isDm);
+  useEffect(()=>{
+    if(!uid||!isDm||!rowsReady)return;
+    const processing=new Set<string>();
+    let serial=Promise.resolve(),active=true;
+    const stop=store.queued(id,entries=>{
+      for(const entry of entries){
+        const key=entry.id+'/'+entry.revision;
+        if(processing.has(key))continue;
+        processing.add(key);
+        serial=serial.then(async()=>{
+          if(!active)return;
+          const cmd=entry.intent!;
+          try{await store.resolve(id,uid,entry,cmd.action,cmd.choices,askImmunity,cmd.source,true)}
+          catch(e){await store.failIntent(id,entry);setOperationError(errorText(e))}
+        }).catch(e=>setOperationError(errorText(e))).finally(()=>processing.delete(key));
+      }
+    });
+    return ()=>{active=false;stop()};
+  },[store,id,isDm,uid,rowsReady]);
   const started = useRef(false);
   const run = async (op:() => Promise<unknown>, completed?:string) => {
     if (busy) return;
@@ -203,6 +227,7 @@ function EncounterView({ store,id,uid,name,back,start }: {
     if (uid && start && !started.current) { started.current = true; setDialog('add'); }
     setEvent(undefined);
     setSpellDetails(undefined);
+    setReroll(undefined);
     if (!isDm) {setPanel(undefined);setSetup(undefined);}
     if (!isDm) setDialog(current => current === 'attribute' || current === 'add' ? current : undefined);
   },[isDm,start,uid]);
@@ -214,7 +239,9 @@ function EncounterView({ store,id,uid,name,back,start }: {
   });
   const post=(text:BattleMessage)=>{
     if (!uid || !selected) return;
-    void store.post(id,uid,selected,text).catch(e=>setOperationError('Battle chat · '+errorText(e)));
+    const saved=store.post(id,uid,selected,text);
+    if(text.replay)lastCast.current={row:selected.id,id:saved,private:selected.status==='unknown'};
+    void saved.catch(e=>setOperationError('Battle chat · '+errorText(e)));
   };
   const deleteBattle = () => void run(async () => {
     setDialog(undefined);
@@ -315,7 +342,11 @@ function EncounterView({ store,id,uid,name,back,start }: {
             <button type="button" aria-label="Close character sheet" onClick={() => { setDialog(undefined); setSelectedId(''); }}><X size={16}/></button></header>
           {sheet.character ? <div className="battle-embedded-sheet">
             <Characters embeddedBattleDm={isDm && !!selected.addedBy && selected.addedOwner===sheet.character.userId &&
-              (selected.addedBy===sheet.character.userId || !!sheet.character.controlUserIds?.includes(selected.addedBy))} onBattleResult={post} key={selected.id} embeddedMode embeddedCharacterId={sheet.character.id} embeddedSheet={sheet.character}
+              (selected.addedBy===sheet.character.userId || !!sheet.character.controlUserIds?.includes(selected.addedBy))} onBattleResult={post} onBattleReroll={()=>void run(async()=>{
+                const previous=lastCast.current;
+                if(!previous||previous.row!==selected.id)throw Error('Zarı sohbetten seç.');
+                setReroll(await store.readResult(id,await previous.id,previous.private));
+              })} key={selected.id} embeddedMode embeddedCharacterId={sheet.character.id} embeddedSheet={sheet.character}
               saveBattleEdit={isDm && !sheet.temporary ? edit=>store.saveLinked(id,uid!,selected.id,edit) : undefined}
               saveEmbeddedTemporary={sheet.temporary ? edit => store.saveTemporary(id,uid!,selected.id,edit) : undefined}/>
           </div> : <p role="status">{sheet.unavailable ? 'This character sheet is unavailable to you.' : 'Loading character sheet…'}</p>}
@@ -330,7 +361,7 @@ function EncounterView({ store,id,uid,name,back,start }: {
           {!selected && <p>Select a character.</p>}
           {selected && <p>{selected.name}</p>}
         </div>
-        <BattleChat open={setEvent} inspect={setSpellDetails} uid={uid} key={[id,isDm,uid].join('/')} store={store} id={id} isDm={isDm}/>
+        <BattleChat player={player} reroll={setReroll} open={setEvent} inspect={setSpellDetails} uid={uid} key={[id,isDm,uid].join('/')} store={store} id={id} isDm={isDm}/>
         {selected&&sheet.character&&<section className="battle-toolbox-inner pending-effects">
           <h3>Koşullu etkiler · {selected.name}</h3>
           {shields.map(s=><div className="bt-shield" key={s.id}><b>{s.name}</b>
@@ -339,6 +370,12 @@ function EncounterView({ store,id,uid,name,back,start }: {
           {infectionNotices.map(s=><div className="bt-shield" key={s.id}><b>{s.name}</b><small>{s.description} · {s.durationType==='round'?s.duration+' tur':'Savaş boyunca'}</small></div>)}
           {!shields.length&&!infectionNotices.length&&!pendingEffects.length&&<small>Bekleyen etki yok.</small>}
           {pendingEffects.map(s=><button key={s.id} disabled={!canManage||busy||!!s.armedBonus||!!s.armedMode} onClick={()=>void run(async()=>{
+            if(tagged(s,'Wayfinder')){
+              const msg:BattleMessage={title:'Wayfinder · Işık',text:'Yaklaşan Kanıbozuklar · CON 14 veya altı bir tur sersemler.',groups:[{label:'Yaklaşanlar',suggestTag:'Kanıbozuk',effects:[{kind:'status',mechanic:'wayfinderPulse',save:{stat:'con',dc:14},status:{name:'Wayfinder · Sersemleme',tags:['Stun','Skip Turn','Debuff']}}]}]};
+              const key=await store.post(id,uid!,selected,msg);
+              setEvent({...msg,id:key,row:selected.id,name:selected.name,revision:0,time:Date.now(),private:selected.status==='unknown'});
+              return;
+            }
             if(tagged(s,'Disguise')){
               const msg:BattleMessage={title:'Disguise',text:'Saldırı veya temas · DEX karşılaştır',groups:[{label:'Temas edilen kişi',limit:1,effects:[{kind:'status',mechanic:'disguise',status:{name:'DEX karşılaştır'}}]}]};
               const key=await store.post(id,uid!,selected,msg);
@@ -381,7 +418,7 @@ function EncounterView({ store,id,uid,name,back,start }: {
               post({title:s.name,text:'STR '+total+' / 17 · '+(total>=17?'Çıkarıldı':'Başarısız')});return;
             }
             await updateSelected({statuses:original.statuses?.map(v=>v.id===s.id?replacement:v)});
-          })}><b>{s.name}</b>{s.mixtureParts&&<small>{s.description}</small>}<small>{s.mixtureReady?'Hazır · Hazırlığı iptal et':s.armedBonus||s.armedMode?'Sıradaki zara hazır':s.pending||(tagged(s,'Cage')?'Kaçmayı dene · STR 16+':tagged(s,'Disruptor')?'Yürümeyi dene · DEX 17+':tagged(s,'Disarmed')?'Silahı geri al · 1 AP':tagged(s,'Anti Magic')?'Alandan çıktım · Etkiyi kaldır':tagged(s,'Disguise')?'Saldırı veya temas sonrası · Hedef seç':tagged(s,'Rebalance')?'Çıkarmayı dene · 1 AP · STR 17+':'Kanıbozuk öldürdüm · 3 tura yenile')}</small></button>)}
+          })}><b>{s.name}</b>{s.mixtureParts&&<small>{s.description}</small>}<small>{s.mixtureReady?'Hazır · Hazırlığı iptal et':s.armedBonus||s.armedMode?'Sıradaki zara hazır':s.pending||(tagged(s,'Wayfinder')?'Kanıbozuk yaklaştığında · CON kontrolü':tagged(s,'Cage')?'Kaçmayı dene · STR 16+':tagged(s,'Disruptor')?'Yürümeyi dene · DEX 17+':tagged(s,'Disarmed')?'Silahı geri al · 1 AP':tagged(s,'Anti Magic')?'Alandan çıktım · Etkiyi kaldır':tagged(s,'Disguise')?'Saldırı veya temas sonrası · Hedef seç':tagged(s,'Rebalance')?'Çıkarmayı dene · 1 AP · STR 17+':'Kanıbozuk öldürdüm · 3 tura yenile')}</small></button>)}
         </section>}
       </aside>
     </div>
@@ -393,12 +430,22 @@ function EncounterView({ store,id,uid,name,back,start }: {
     {spellDetails && <BattleDialog title="Büyü detayları" close={()=>setSpellDetails(undefined)}>
       <ChatSpellDetails entry={spellDetails} row={spellSource} store={store} id={id} uid={uid} dm={isDm}/>
     </BattleDialog>}
+    {reroll&&uid&&<BattleDialog title={'Reroll · '+reroll.name} close={()=>setReroll(undefined)}>
+      <div className="battle-dialog-body bt-adjust"><strong>{reroll.title}</strong><p>{reroll.text}</p>
+        <p>{reroll.applied?'Eski sonuç geri alınır ve aynı hedeflere yeni sonuç uygulanır. ':''}AP ve mühimmat tekrar harcanmaz. Bir kaynak seç.</p>
+        {(roller.character?rerollSources(roller.character):[{key:'bank',label:'Karakter'},{key:'battle',label:'Savaş'},{key:'item',label:'Eşya · Doğal 1 riski'}]).map(s=>
+          <button key={s.key} disabled={busy||'count' in s&&Number(s.count)<1} onClick={()=>void run(async()=>{
+            const note=isDm?await store.resolve(id,uid,reroll,'reroll',[],askImmunity,s.key):await store.queue(id,uid,player||'',reroll,'reroll',[],s.key);
+            setReroll(undefined);return note;
+          })}>{s.label}{'count' in s?' · '+s.count:''}</button>)}
+        {operationError&&<p role="alert">{operationError}</p>}
+      </div></BattleDialog>}
     {event && uid && <BattleDialog title={event.applied?'Geri al':'Etkiyi uygula'} close={()=>setEvent(undefined)}>
       {!event.groups&&isDm?<DefineEvent entry={event} save={async groups=>{
         await store.define(id,uid,event,groups);
         setEvent({...event,groups,revision:event.revision+1});
-      }}/> : <ResolvePanel store={store} battleId={id} uid={uid} reaction={protector.character?combatSnapshot(protector.character).ap.reaction.current:undefined} entry={event} rows={ordered} dm={isDm} cancel={()=>setEvent(undefined)}
-        submit={async(action,choices)=>{const result=await store.resolve(id,uid,event,action,choices,askImmunity);setNotice(result);}}/>}
+      }}/> : <ResolvePanel spectator={!isDm&&!player} store={store} battleId={id} uid={uid} reaction={protector.character?combatSnapshot(protector.character).ap.reaction.current:undefined} entry={event} rows={ordered} dm={isDm} cancel={()=>setEvent(undefined)}
+        submit={async(action,choices)=>{const result=isDm||action==='request'?await store.resolve(id,uid,event,action,choices,askImmunity):await store.queue(id,uid,player||'',event,action==='undo'?'undo':'apply',choices);setNotice(result);}}/>}
     </BattleDialog>}
     {setup && isDm && <BattleStartDialog {...setup.plan} cancel={()=>setSetup(undefined)}
       begin={plan=>{setSetup(undefined);roll(setup.row,setup.mode,plan.answers);}}/>}

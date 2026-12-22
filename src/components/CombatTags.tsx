@@ -38,7 +38,7 @@ export function CombatTags(p:{tags:string[];change:(v:string[])=>void;statuses:C
  <details><summary>Şu etiketlerden biri varken etkisini durdur</summary>{buttons([...traits,...races],s.disabledBy||[],disabledBy=>patch({disabledBy}))}</details>
  </details>})}
  <h4 className="mt-4">Büyülü ekipman</h4><p>Vos Can Magicae alanında bu eşyaların bonus ve eylemleri durur. Kuşanma durumu korunur.</p>
- {p.inventory.filter(i=>matches(i.name)||matches('Magic')).map(i=><button key={i.id} className="rule-tag m-1" disabled={!p.editable} aria-pressed={!!i.magical} onClick={()=>p.gear(p.inventory.map(v=>v===i?{...v,magical:!v.magical}:v))}>{i.name}</button>)}
+ {p.inventory.filter(i=>matches(i.name)||matches('Magic')).map(i=><span key={i.id}><button className="rule-tag m-1" disabled={!p.editable} aria-pressed={!!i.magical} onClick={()=>p.gear(p.inventory.map(v=>v===i?{...v,magical:!v.magical}:v))}>{i.name}</button>{i.magical&&<input className="w-16" type="number" placeholder="Lv ?" aria-label={i.name+' büyü seviyesi'} min={0} disabled={!p.editable} value={i.magicLevel??''} onChange={e=>p.gear(p.inventory.map(v=>v===i?{...v,magicLevel:e.target.value===''?undefined:Math.max(0,Math.floor(e.target.valueAsNumber))}:v))}/>}</span>)}
  </section>
 }
 export function ResourceTrack({bar}:{bar:Target}){

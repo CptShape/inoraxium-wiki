@@ -70,7 +70,7 @@ export function VitalPanel({sheet,field,apply,close}:{
   </form>;
 }
 
-export function BattleChat({store,id,isDm,open,inspect,uid}:{uid:string|null;open:(entry:BattleResult)=>void;inspect:(entry:BattleResult)=>void;store:EncounterStore;id:string;isDm:boolean}) {
+export function BattleChat({store,id,isDm,open,inspect,uid,reroll,player}:{reroll:(entry:BattleResult)=>void;player?:string;uid:string|null;open:(entry:BattleResult)=>void;inspect:(entry:BattleResult)=>void;store:EncounterStore;id:string;isDm:boolean}) {
   const [shared,setShared]=useState<BattleResult[]>([]);
   const [secret,setSecret]=useState<BattleResult[]>([]);
   const [error,setError]=useState('');
@@ -90,7 +90,9 @@ export function BattleChat({store,id,isDm,open,inspect,uid}:{uid:string|null;ope
       {entries.map(entry=>{
         const informational=isInformationalResult(entry.title);
         const manual=!informational&&!entry.groups&&isDm&&!!entry.title&&!['Initiative','Death Save'].includes(entry.title);
-        const actionable=(!informational||!!entry.applied)&&(manual||entry.groups&&uid&&(isDm||(!entry.applied&&!entry.proposal)));
+        const canAct=!!uid&&!entry.intent&&(isDm||!!player&&!entry.proposal&&entry.groups?.[0]?.effects[0]?.mechanic!=='ferferie');
+        const suggest=uid&&!entry.intent&&!entry.applied&&!entry.proposal&&!entry.groups?.[0]?.fixed;
+        const actionable=(!informational||!!entry.applied)&&(canAct||suggest)&&(manual||entry.groups);
         const attacks=entry.applied?entry.groups?.[0].attackResults:undefined;
         const single=attacks?.length===1&&entry.applied===attacks[0].name;
         const summary=single?entry.text.replace(/Attack -?\d+ · /,''):entry.text;
@@ -103,10 +105,11 @@ export function BattleChat({store,id,isDm,open,inspect,uid}:{uid:string|null;ope
           </span>)}
           <span className="bt-chat-body">{summary.split(' / Kombo ise ').map((part,i)=>
             i?<span key={i}> / Kombo ise {part}</span>:<span key={i}>{part}</span>)}</span>
-          {entry.applied?<small>{entry.applied}{entry.applied.includes('büyü engellendi')?'':' · Uygulandı'}{isDm?' · Geri al':''}</small>:
-            entry.proposal?<small>DM onayı bekliyor{isDm?' · İncele':''}</small>:manual?<small>Etki ekle +</small>:actionable?<small>Hedef seç →</small>:null}
+          {entry.problem&&<small>{entry.problem}</small>}
+          {entry.intent?<small>İşlem sırada · DM ekranı bekleniyor</small>:entry.applied?<small>{entry.applied}{entry.applied.includes('büyü engellendi')?'':' · Uygulandı'}{canAct?' · Geri al':''}</small>:
+            entry.proposal?<small>DM onayı bekliyor{isDm?' · İncele':''}</small>:manual?<small>Etki ekle +</small>:actionable?<small>{entry.groups?.[0]?.fixed?"Karar ver":"Hedef seç"} →</small>:null}
         </>;
-        return <li key={entry.id} onContextMenu={e=>{if(!entry.title)return;e.preventDefault();inspect(entry);}}>{actionable?<button onClick={()=>open(entry)}>{content}</button>:content}</li>;
+        return <li key={entry.id} onContextMenu={e=>{if(!entry.title)return;e.preventDefault();inspect(entry);}}>{actionable?<button onClick={()=>open(entry)}>{content}</button>:content}{canAct&&entry.replay&&<button className="bt-reroll" onClick={()=>reroll(entry)}>↻ Reroll</button>}</li>;
       })}
     </ol>
   </section>;

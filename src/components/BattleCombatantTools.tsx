@@ -157,7 +157,9 @@ export function AttributeRollForm({character,close,log,consume}: {consume?:(ids:
     }
     const extraDie=Math.sign(rule.sides)*(1+Math.floor(Math.random()*4));
     const rolled = rollInitiative({wis:bonus,initiativeBonus:offset+extraDie},rule.mode);
-    log({title:attribute.name,text:String(Math.floor(rolled.total))});
+    log({title:attribute.name,text:String(Math.floor(rolled.total)),replay:{rolls:[{name:attribute.name,value:rolled.total,
+      expression:(rule.mode==='adv'?'2d20kh1':rule.mode==='disadv'?'2d20kl1':'1d20')+(rule.sides>0?'+1d4':rule.sides<0?'-1d4':''),
+      extra:bonus+offset}]}});
     setResult({label:attribute.name,text:'d20 ['+rolled.dice.join(', ')+'] · kept '+rolled.kept +
       signed(bonus)+signed(modifier)+signed(rule.bonus+extraDie)+(statusModifier ? signed(statusModifier)+' (status)' : ''),total:rolled.total});
   }}>

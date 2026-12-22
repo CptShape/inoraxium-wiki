@@ -350,7 +350,7 @@ export function PlayDesk({ inventoryFolders,testing,pins,pin,combos, changeCombo
   const manualRolls = ({entry,action,source}:ActionRow) => !testing && !action.automation && (action.macros || []).map((macro,i) =>
     <button key={macro.id} onClick={()=>roll(entry,action,source,i)}><Dices size={15}/>{macro.name || macro.formula}</button>);
   const entries:ActionRow[] = sources.flatMap(source => sheet[source].filter(e => visible(e, source)).flatMap(entry =>
-    (entry.actions || []).map(action => ({ source, entry, action, displaySource:source==='inventory'&&'folderId' in entry&&isPotionFolder(inventoryFolders,entry.folderId)?'generalItems':source }))));
+    (entry.actions || []).filter(a=>!['inspiration','mist','sibbir'].includes(a.mechanic||'')).map(action => ({ source, entry, action, displaySource:source==='inventory'&&'folderId' in entry&&isPotionFolder(inventoryFolders,entry.folderId)?'generalItems':source }))));
   if (latest) entries.sort((a,b) => Number(b.entry.id === latest) - Number(a.entry.id === latest));
   const pinned = ({source,entry,action}:ActionRow)=>pins.includes(actionKey({source,entryId:entry.id,actionId:action.id}));
   if (filter==='All') entries.sort((a,b)=>Number(pinned(b))-Number(pinned(a)));

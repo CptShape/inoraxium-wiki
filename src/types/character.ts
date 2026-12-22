@@ -213,6 +213,7 @@ export interface CharacterSpell {
 }
 
 export interface CharacterGeneralItem {
+  magicLevel?:number;
   magical?:boolean;
   magazine?:{capacity:number;loaded:Record<string,number>};
   deathSave?: import('../lib/deathSave').DeathRule;
@@ -234,6 +235,7 @@ export interface CharacterGeneralItem {
 }
 
 export interface CharacterInventoryItem {
+  magicLevel?:number;
   magical?:boolean;
   magazine?:{capacity:number;loaded:Record<string,number>};
   deathSave?: import('../lib/deathSave').DeathRule;
@@ -257,6 +259,7 @@ export interface CharacterInventoryItem {
 }
 
 export interface StatusEffect {
+  requiredTag?:string;
   id?: string;
   effectType?: 'attribute' | 'status' | 'bar-update' | 'item-update';
   targetId: string;
@@ -383,6 +386,8 @@ export interface CharacterStatus {
   scriptSourceConditionId?: string;
   scriptSourceTemplateStatusId?: string;
   linkedStatusSourceType?: 'general-item' | 'inventory-item' | 'spell' | 'status';
+  restraintMinutes?:number;
+  disabledItemId?:string;
   linkedStatusSourceId?: string;
   linkedStatusSourceEffectId?: string;
 }

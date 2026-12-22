@@ -1,5 +1,6 @@
-import {suppressed,has,oxygenContext,movementContext} from './combatRules';
+import {suppressed,oxygenContext,movementContext} from './combatRules';
 import {applyArmorSuppression} from './battleStart';
+import {gearDisabled} from './combatRules';
 import { immune } from './resistance';
 import {
   CharacterBar,
@@ -263,6 +264,7 @@ export const buildCharacterFormulaContext = (character: CharacterData | null | u
       if (suppressed(status,charStatuses,character.tags,charInventory)) return;
       const statusLocalContext = buildLocalVariableContext(status.localVariables, sourceContext);
       (status.effects || []).forEach(effect => {
+        if(effect.requiredTag&&!character.tags?.includes(effect.requiredTag))return;
         if (effect.effectType && effect.effectType !== 'attribute') return;
         if ((effect.active ?? true) && effect.targetId && targetIds.includes(effect.targetId)) {
           if (resistanceIds.has(effect.targetId) && immune(effect.value)) { immunities.add(effect.targetId); return; }
@@ -301,10 +303,11 @@ export const buildCharacterFormulaContext = (character: CharacterData | null | u
     const effectBuckets: Record<string, number[]> = {};
 
     charInventory.forEach(item => {
-      if (!item.equipped||item.magical&&has(charStatuses,'Anti Magic')) return;
+      if (!item.equipped||gearDisabled(item,charStatuses)) return;
       const itemLocalContext = buildLocalVariableContext(item.localVariables, sourceContext);
 
       (item.effects || []).forEach(effect => {
+        if(effect.requiredTag&&!character.tags?.includes(effect.requiredTag))return;
         if (effect.effectType && effect.effectType !== 'attribute') return;
         if ((effect.active ?? true) && effect.targetId && targetIds.includes(effect.targetId)) {
           if (resistanceIds.has(effect.targetId) && immune(effect.value)) { immunities.add(effect.targetId); return; }

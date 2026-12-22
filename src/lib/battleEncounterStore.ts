@@ -1,3 +1,7 @@
+import {replayMessage,replayConsequences} from './battleReplay';
+import {payReroll,rerollSources,gearPower,ilgenInitiative,mistGuard,mistText,sibbirItems} from './battleGear';
+import {gearDisabled} from './combatRules';
+import {initialDeath} from './deathSave';
 import {attackPlan,resolveAttack,targetRules} from './targetRolls';
 import {immunityCheck,ImmunityDecisionNeeded,type AskImmunity} from './statusImmunity';
 import {alternativeTargetTag,type AttackResult} from './battleEventSchema';
@@ -21,13 +25,14 @@ import { expireFollowUps, replenishNatural20 } from './actionBlueprint';
 import {applyEffects,reverseEffects,validGroups,validSelection,type BattleMessage,type Proposal,type Receipt,type Selection,type EventGroup} from './battleEvents';
 import {deathBars,rollDeath,fullDeath,type DeathState} from './deathSave';
 
-export interface BattleResult extends BattleMessage {row:string;proposal?:Proposal;applied?:string;revision:number;id:string; name:string; text:string; time:number; private:boolean}
+export type ChatIntent={author:string;player:string;action:'apply'|'undo'|'reroll';choices:Selection[];source:string};
+export interface BattleResult extends BattleMessage {intent?:ChatIntent;problem?:string;row:string;proposal?:Proposal;applied?:string;revision:number;id:string; name:string; text:string; time:number; private:boolean}
 export interface BattleAccount { uid: string; name: string }
 type OnError = (error: Error) => void;
 export const VIEWER_LIFETIME = 55_000;
 export const VIEWER_HEARTBEAT = 18_000;
 
-export async function openEncounterStore(dbOverride?: Firestore) {
+export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Math.random) {
   const sdk = await import('firebase/firestore');
   const db: Firestore = dbOverride ?? (await getFirestore())?.db;
   if (!db) throw Error('Firestore is unavailable.');
@@ -44,8 +49,8 @@ export async function openEncounterStore(dbOverride?: Firestore) {
   const receipts = (id:string)=>collection(battleRef(id),'receipts');
   const log = (id:string,uid:string,row:BattleCombatant,message:BattleMessage,tx?:Transaction) => {
     const ref = doc(results(id,row.status==='unknown'));
-    const data = {author:uid,row:row.id,name:row.name,title:message.title.slice(0,160),revision:0,
-      ...(validGroups(message.groups)?{groups:stripUndefinedDeep(message.groups)}:{}),text:message.text.replace(/\s+/g,' ').trim().slice(0,240),time:serverTimestamp()};
+    const data = {author:uid,row:row.id,sourceStamp:row.createdAt,name:row.name,title:message.title.slice(0,160),revision:0,
+      ...(message.replay?{replay:stripUndefinedDeep(message.replay)}:{}),...(validGroups(message.groups)?{groups:stripUndefinedDeep(message.groups)}:{}),text:message.text.replace(/\s+/g,' ').trim().slice(0,240),time:serverTimestamp()};
     if (tx) tx.set(ref,data);
     else return setDoc(ref,data).then(()=>ref.id);
   };
@@ -168,24 +173,54 @@ export async function openEncounterStore(dbOverride?: Firestore) {
       if(!validGroups(groups)) throw Error('Geçersiz etki.');
       tx.update(ref,{revision:entry.revision+1,groups:stripUndefinedDeep(groups)});
     }),
-    async resolve(id:string,uid:string,entry:Pick<BattleResult,'id'|'private'|'revision'|'name'|'title'>,action:'apply'|'undo'|'request'|'reject',choices:Selection[]=[],ask?:AskImmunity) {
+    async queue(id:string,uid:string,player:string,entry:BattleResult,action:ChatIntent['action'],choices:Selection[],source=''){
+      if(!player)throw Error('Savaşta görünür bir karakterin olmalı.');
+      if(entry.private)throw Error('Özel kayıt.');
+      await sdk.updateDoc(doc(results(id,false),entry.id),{intent:stripUndefinedDeep({author:uid,action,player,choices,source}),queued:true,revision:entry.revision+1});
+      return 'Sıraya alındı · DM ekranı açıkken otomatik işlenir.';
+    },
+    queued:(id:string,receive:(entries:BattleResult[])=>void)=>onSnapshot(query(results(id,false),where('queued','==',true)),snap=>{
+      if(!snap.metadata.fromCache)receive(snap.docs.map(d=>({...d.data(),id:d.id,private:false} as BattleResult)));
+    }),
+    failIntent:(id:string,entry:BattleResult)=>runTransaction(db,async tx=>{
+      const ref=doc(results(id,false),entry.id);
+      const old=(await tx.get(ref)).data();
+      if(!old?.queued||old.revision!==entry.revision)return;
+      const proposal=old.intent.action==='apply'&&validGroups(old.groups)&&validSelection(old.groups,old.intent.choices)?{author:old.intent.author,choices:old.intent.choices}:undefined;
+      tx.update(ref,{revision:entry.revision+1,queued:deleteField(),intent:deleteField(),problem:proposal?'DM seçimi gerekiyor':'İşlenemedi · Kaynağı ve bağlı sonuçları kontrol et.',...(proposal?{proposal}:{})});
+    }),
+    async resolve(id:string,uid:string,entry:Pick<BattleResult,'id'|'private'|'revision'|'name'|'title'>,action:'apply'|'undo'|'request'|'reject'|'reroll',choices:Selection[]=[],ask?:AskImmunity,source='',remote=false) {
       const ref=doc(results(id,entry.private),entry.id);
       const receiptRef=doc(receipts(id),entry.id);
       const rolls:number[]=[],newDice:Record<string,number>={};
       const decisions=new Map<string,boolean>();
+      const replayDice:number[]=[];
       const attempt=()=>runTransaction(db,async tx=>{
         if (action!=='request') await dm(tx,id,uid);
         const record=(await tx.get(ref)).data();
         if (!record || record.revision!==entry.revision) throw Error('Mesaj güncellendi. Yeniden aç.');
         const revision=entry.revision+1;
+        const cleared={queued:deleteField(),intent:deleteField(),problem:deleteField()};
+        if(remote){
+          const intent=record.intent as ChatIntent;
+          if(entry.private||!record.queued||!intent||intent.action!==action||!['apply','undo','reroll'].includes(action))throw Error('Geçersiz işlem.');
+          const participant=(await tx.get(rowRef(id,intent.player))).data();
+          if(!participant?.publicRow||participant.addedBy!==intent.author)throw Error('Oyuncu artık savaşta değil.');
+          choices=intent.choices;source=intent.source;
+          if(record.groups?.[0]?.effects?.[0]?.mechanic==='ferferie'||choices.some(c=>c.commandFatal?.length))throw Error('DM seçimi gerekiyor.');
+        }
         if (action==='reject') {
-          tx.update(ref,{proposal:deleteField(),revision});
+          tx.update(ref,{...cleared,proposal:deleteField(),revision});
           return '';
         }
         const undo=action==='undo';
-        if (!!record.applied!==undo) throw Error('Bu işlem zaten tamamlandı.');
-        const groups=record.groups;
-        if (!validGroups(groups) || (!undo&&!validSelection(groups,choices))) throw Error('Hedef seçimini kontrol et.');
+        const reroll=action==='reroll';
+        if (!reroll&&!!record.applied!==undo) throw Error('Bu işlem zaten tamamlandı.');
+        const reversing=undo||reroll&&!!record.applied;
+        let cursor=0;
+        const replay=reroll?replayMessage(record.replay,()=>{const i=cursor++;return replayDice[i]??(replayDice[i]=replayRandom())}):undefined;
+        const groups:EventGroup[]=replay?(replay.groups||(!record.replay.cast&&record.groups)||[]):record.groups;
+        if (reroll?groups.length>0&&!validGroups(groups):!validGroups(groups)||!undo&&!validSelection(groups,choices)) throw Error('Hedef seçimini kontrol et.');
         if (action==='request') {
           if(choices.some(c=>c.commandFatal?.length))throw Error('Ölümcül hasta olarak uygulama seçimi DM’e ait.');
           if (record.proposal) throw Error('DM onayı zaten bekleniyor.');
@@ -193,12 +228,18 @@ export async function openEncounterStore(dbOverride?: Firestore) {
           return '';
         }
         const receipt=(await tx.get(receiptRef)).data();
-        const dice:Record<string,number>={...receipt?.attackDice};
+        const dice:Record<string,number>=reroll?{}:{...receipt?.attackDice};
+        if(reroll){
+          choices=record.applied&&groups.length?receipt?.choices:[];
+          if(record.applied&&groups.length&&!validSelection(groups,choices))throw Error('Önce eski etkiyi geri al. Hedef seçenekleri değişti.');
+        }
         const reports:AttackResult[]=[];
         const reported=new Set<string>();
-        const previous:Receipt[]=undo?receipt?.changes:[];
+        const previous:Receipt[]=reversing?receipt?.changes:[];
         if(!previous)throw Error('İşlem geçmişi bulunamadı.');
-        const ids:string[]=undo?previous.map(p=>p.row):choices.flatMap(c=>c.targets);
+        const ids:string[]=undo?[]:choices.flatMap(c=>c.targets);
+        const removeChildren:ReturnType<typeof doc>[]=[];
+        const bases=new Map<string,CharacterData>();
         const cache=new Map<string,{row:string;data:BattleCombatant;character:CharacterData;next:CharacterData;linked:boolean}>();
         const load=async(row:string,optional=false)=>{
           if(!row||row.includes('/'))throw Error('Geçersiz savaş bağlantısı.');
@@ -210,35 +251,70 @@ export async function openEncounterStore(dbOverride?: Firestore) {
           const state={row,data,character:source.character,next:source.character,linked:source.linked};
           cache.set(row,state);return state;
         };
-        const actor=undo?undefined:await load(record.row,true);
-        const changes:Receipt[]=[], children:{id:string;private:boolean}[]=[];
+        const actor=undo&&!remote?undefined:await load(record.row,true);
+        if(actor&&record.sourceStamp&&actor.data.createdAt!==record.sourceStamp)throw Error('Kaynak değişti.');
+        if(remote&&(!actor||actor.data.status==='unknown'))throw Error('Sohbet kaynağı artık görünür değil.');
+        const changes:Receipt[]=[], children:{id:string;private:boolean;penalty?:boolean}[]=[];
         const pending:{row:BattleCombatant;message:BattleMessage;secret:boolean}[]=[];
+        const initiatives=new Map<string,NonNullable<Receipt['initiative']>>();
+        const downs=new Map<string,NonNullable<Receipt['down']>>();
+        const rowPatches=new Map<string,import('firebase/firestore').DocumentData>();
         const applied:string[]=[],details:string[]=[];
         const checkFor=(state:NonNullable<Awaited<ReturnType<typeof load>>>)=>
           immunityCheck(decisions,state.row+'-'+state.data.createdAt,state.data.name);
         let index=0;
         const die=()=>{const i=index++;return rolls[i]??(rolls[i]=Math.floor(Math.random()*20)+1)};
-        if(undo){
+        if(reversing){
           for(const before of previous){
             const state=(await load(before.row))!;
             if(state.data.createdAt!==before.createdAt)throw Error('Hedef değişti.');
             state.next=reverseEffects(state.character,before);
+            const patch:Record<string,unknown>={};
+            if(before.initiative){
+              if(JSON.stringify(state.data.initiative)!==JSON.stringify(before.initiative.after))throw Error('Initiative sonradan değişti.');
+              patch.initiative=before.initiative.before;
+            }
+            if(before.down){
+              if(state.data.status!=='downed'||JSON.stringify(state.data.death)!==JSON.stringify(before.down.after))throw Error('Death save sonradan değişti.');
+              patch.status=before.down.before;patch.death=before.down.death||deleteField();
+            }
+            if(Object.keys(patch).length)rowPatches.set(state.row,patch);
           }
           const deps=await Promise.all((receipt?.children||[]).map((child:{id:string;private:boolean})=>tx.get(doc(results(id,child.private),child.id))));
           for(const child of deps){
-            if(child.data()?.applied||child.data()?.proposal)throw Error('Önce bağlı Divert sonucunu geri al veya öneriyi reddet.');
-            if(child.exists())tx.delete(child.ref);
+            if(child.data()?.applied||child.data()?.proposal||child.data()?.queued)throw Error('Önce bağlı sohbet sonucunu geri al veya öneriyi reddet.');
+            if(child.exists())removeChildren.push(child.ref);
           }
-        }else for(const row of ids){
+        }
+        if(reroll){
+          if(!actor)throw Error('Zar sahibi artık savaşta değil.');
+          const key=source==='item'?rerollSources(actor.next).find(s=>s.key.startsWith('item:')&&s.count>0)?.key||'':source;
+          const paid=payReroll(actor.next,key);
+          const consequence=replayConsequences(paid,record.replay,replay!,checkFor(actor));
+          actor.next=consequence.next;
+          record.replay={...record.replay,state:consequence.state};
+          if(consequence.reason)replay!.text+=' · '+consequence.reason;
+          if(key.startsWith('item:')&&replay?.nat1){
+            const stamp=actor.data.createdAt;
+            pending.push({row:{...actor.data,id:actor.row},secret:actor.data.status==='unknown',message:{title:'Ferferie · Doğal 1',text:'DM · Downed ve 1 başarısız death save uygula',groups:[{label:'Düşme',limit:1,fixed:{row:actor.row,stamp,sourceStamp:stamp},effects:[{kind:'status',mechanic:'ferferie',status:{name:'Downed'}}]}]}});
+          }
+          for(const state of cache.values())bases.set(state.row,state.next);
+        }
+        for(const row of ids){
           const target=(await load(row))!;
           const {data}=target;
+          if(remote&&data.status==='unknown')throw Error('Gizli hedef.');
+          if(reroll&&receipt?.targets?.[row]!==data.createdAt)throw Error('Hedef değişti.');
           const i=choices.findIndex(c=>c.targets.includes(row)),choice=choices[i];
           const ops=structuredClone(choice.combo?groups[i].combo!:groups[i].effects);
+          const fixed=groups[i].fixed;
+          if(fixed&&(!actor||actor.data.createdAt!==fixed.sourceStamp||row!==fixed.row||target.data.createdAt!==fixed.stamp))throw Error('Bağlı hedef veya kaynak değişmiş.');
           const commandFatal=choice.commandFatal?.includes(row);
           const cleanseChoice=choice.cleanse?.find(s=>s.row===row);
           const scorchMultiplier=choice.scorch?.find(s=>s.row===row)?.multiplier;
           const decision=choice.shields?.find(s=>s.row===row);
           const shield=ops.some(op=>op.spell)&&target.next.statuses?.find(s=>tagged(s,'Spell Shield'));
+          if(remote&&shield&&decision?.shieldId==='visible')decision.shieldId=shield.id;
           if((shield?shield.id:undefined)!==decision?.shieldId)throw Error(data.name+' · Spell Shield değişti. Hedefi ve kalkan kararını kontrol et.');
           const blocked=decision?.decision==='spend';
           const mechanic=blocked?undefined:ops[0].mechanic;
@@ -249,13 +325,50 @@ export async function openEncounterStore(dbOverride?: Firestore) {
           const who=actor?.row;
           const actorStats=actor?buildCharacterFormulaContext(actor.next):{};
           const actorStatus=actor?.next.statuses||[];
+          if(mechanic==='ferferie'){
+            if(!fixed||!actor||row!==who||data.status==='unknown'||data.status==='defeated')throw Error('Geçersiz düşme kaydı.');
+            const death=data.death||initialDeath(target.next);
+            const after={...death,failures:Math.min(3,death.failures+1)};
+            downs.set(row,{before:data.status,death:data.death,after});
+            target.next=deathBars(target.next,after);
+            applied.push(data.name+' · Downed · +1 başarısızlık');continue;
+          }
+          if(mechanic==='pull'){
+            const link=target.next.statuses?.find(s=>s.id===fixed?.link&&s.sourceRow===who&&s.battleId===id&&tagged(s,'Grappled'));
+            if(!link)throw Error('Kanca artık bağlı değil.');
+            target.next={...target.next,statuses:target.next.statuses?.filter(s=>s!==link)};
+            if(choice.skip){applied.push(data.name+' · Kanca bırakıldı');continue}
+          }
+          if(mechanic==='sibbir'){
+            if(!fixed||!actor||!gearPower(actor.next,'sibbir'))throw Error('Eldiven aktif değil.');
+            if(choice.skip){applied.push('Terror of Sibbir atlandı');continue;}
+            const item=sibbirItems(target.next).find(i=>i.id===choice.itemId);
+            if(!item)throw Error('Uygun bir büyülü eşya seç.');
+            ops[0].status={...ops[0].status!,name:'Terror of Sibbir · '+item.name,description:'Eşya savaş sonuna kadar devre dışı. Büyü için WIS 18+ gerekir.'};
+          }
+          if(mechanic==='wayfinderPulse'&&(!actor||!has(actorStatus,'Wayfinder')||!gearPower(actor.next,'wayfinder')||who===row))throw Error('Yüzüğün ışığı aktif olmalı ve başka bir hedef seçilmeli.');
+          if(mechanic==='ilgen'){
+            if(!actor||actor.row===row)throw Error('Ilgen için başka hedefler seç.');
+            const roll=(state:typeof actor,caster:boolean)=>{
+              if(!initiatives.has(state.row)){
+                const after=ilgenInitiative(state.next,caster,die);
+                state.next=consumeArmed(state.next);
+                initiatives.set(state.row,{before:state.data.initiative,after});
+              }
+              return initiatives.get(state.row)!.after!.total;
+            };
+            const dc=roll(actor,true),score=roll(target,false);
+            const title=data.name+' '+score+' / '+actor.data.name+' '+dc+(score<dc?' · Zincirlendi':' · Kurtuldu');
+            details.push(title);applied.push(data.status==='unknown'&&!entry.private?'Gizli hedef':title);
+            if(score>=dc)continue;
+          }
           if(mechanic==='fieldHit'){
             if(!actor||row!==who)throw Error('Alan hasarı büyüyü deneyen kişiye uygulanır.');
             const field=actorStatus.find(s=>tagged(s,'Anti Magic')&&s.battleId===id);
             const caster=field?.sourceRow?await load(field.sourceRow,true):undefined;
             if(!caster||caster.data.createdAt!==field?.sourceStamp)throw Error('Alan bağlantısı sona erdi. Alan hasarını kaynak karakterden uygula.');
             const base=Math.max(0,100*((buildCharacterFormulaContext(caster.next).int_mod||0)+1));
-            const sound=instrumentEffects((caster.next.inventory||[]).filter(i=>!i.magical||!has(caster.next.statuses,'Anti Magic'))).bonus?Math.floor(base/2):0;
+            const sound=instrumentEffects((caster.next.inventory||[]).filter(i=>!gearDisabled(i,caster.next.statuses))).bonus?Math.floor(base/2):0;
             Object.assign(ops[0],{amount:base+sound,soundBonus:sound,type:'Magic'});
           }
           if(!blocked&&ops.some(op=>op.redirect)){
@@ -318,6 +431,20 @@ export async function openEncounterStore(dbOverride?: Firestore) {
             actorMod:actorStats.int_mod,actorLevel:actorStats.level,projectileName:entry.title,actorTags:actor?.next.tags,actorStatuses:effective,target:row,
             ally:target.next.statuses?.some(s=>tagged(s,'Project Analysis')&&s.sourceRow&&actor?.data.relations?.[s.sourceRow]==='ally')});
           target.next=result.sheet;
+          if(mechanic==='sibbir'&&result.statuses.length){
+            target.next={...target.next,statuses:target.next.statuses?.map(s=>result.statuses.includes(s.id)?{...s,disabledItemId:choice.itemId}:s)};
+          }
+          if(actor&&who!==row){
+            const follow=(title:string,text:string,op:Operation,link?:string)=>{
+              const secret=entry.private||actor.data.status==='unknown'||data.status==='unknown';
+              pending.push({row:{...actor.data,id:actor.row},secret,message:{title,text:data.name+' · '+text,groups:[{label:data.name,limit:1,fixed:{row,stamp:data.createdAt,sourceStamp:actor.data.createdAt,link},effects:[op]}]}});
+            };
+            if(result.qualifyingHit&&gearPower(actor.next,'sibbir'))follow('Terror of Sibbir','Zemine temas varsa seviye 5 veya altı büyülü bir eşyayı sustur.',{kind:'status',mechanic:'sibbir',status:{name:'Terror of Sibbir',tags:['Equipment','Sibbir','Debuff']}});
+            if(mechanic==='grapple'&&result.statuses.length){
+              const amount=Math.max(0,Math.floor(100*((actorStats.dex_mod||0)+1)));
+              follow('Grappling Launcher · Çek','Çek · '+amount+' kesme hasarı veya kancayı bırak',{kind:'damage',type:'Slash',amount,mechanic:'pull'},result.statuses[0]);
+            }
+          }
           for(const old of result.removed)if(tagged(old,'Spell Shield')&&old.sourceRow&&old.battleId===id){
             const owner=await load(old.sourceRow,true);
             if(owner&&owner.data.createdAt===old.sourceStamp)owner.next={...owner.next,statuses:owner.next.statuses?.filter(s=>!(tagged(s,'Shield Owner')&&s.battleId===id&&s.linkedRows?.includes(row)))};
@@ -356,34 +483,40 @@ export async function openEncounterStore(dbOverride?: Firestore) {
             }
           }
           details.push(data.name+' · '+result.summary);
+          if(mechanic==='ilgen'&&!result.prevented.length)continue;
           const commandResult=mechanic==='command'&&!result.prevented.length?(' · '+(result.statuses.length?'Diz çöktü':result.summary.includes('Uygun hedef değil')?'Uygun hedef değil':'Direndi')):'';
           const alternativeResult=alternativeTargetTag(groups[i])?' · '+(choice.combo?groups[i].alternative||'Alternatif':'Normal'):'';
-          applied.push(data.status==='unknown'&&!entry.private?'Gizli hedef':data.name+commandResult+result.prevented.map(reason=>' · '+reason).join('')+(blocked?' · Spell Shield harcandı, büyü engellendi':alternativeResult+(cleanseChoice?' · '+result.removed.length+' statü kaldırıldı':'')+(scorchMultiplier?' · ×'+scorchMultiplier:'')+(shield?' · Kalkan korundu':'')));
+          applied.push(data.status==='unknown'&&!entry.private?'Gizli hedef':data.name+commandResult+(["wayfinderPulse","grapple","pull","sibbir","tiggir"].includes(mechanic||"")?" · "+result.summary:"")+result.notices.map(n=>" · "+n).join("")+result.prevented.map(reason=>' · '+reason).join('')+(blocked?' · Spell Shield harcandı, büyü engellendi':alternativeResult+(cleanseChoice?' · '+result.removed.length+' statü kaldırıldı':'')+(scorchMultiplier?' · ×'+scorchMultiplier:'')+(shield?' · Kalkan korundu':'')));
         }
+        for(const child of removeChildren)tx.delete(child);
+        for(const [row,patch] of rowPatches)tx.update(rowRef(id,row),patch);
+        for(const [row,roll] of initiatives)tx.update(rowRef(id,row),{initiative:roll.after});
+        for(const [row,down] of downs)tx.update(rowRef(id,row),{status:'downed',death:down.after});
         for(const {row,message,secret} of pending){
           const ref=doc(results(id,secret));
           tx.set(ref,{...(stripUndefinedDeep(message) as BattleMessage),row:row.id,name:row.name,author:uid,revision:0,time:serverTimestamp()});
-          children.push({id:ref.id,private:secret});
+          children.push({id:ref.id,private:secret,penalty:message.groups?.[0]?.effects[0]?.mechanic==="ferferie"});
         }
         for(const {row,data,character,next:updated,linked} of cache.values()){
+          if(!undo&&(character!==updated||initiatives.has(row)||downs.has(row)))changes.push({...makeReceipt(row,data.createdAt,bases.get(row)??character,updated),initiative:initiatives.get(row),down:downs.get(row)});
           if(character===updated)continue;
-          if(!undo)changes.push(makeReceipt(row,data.createdAt,character,updated));
           if (linked) {
-            saveVersion(tx,doc(collection(linkedRef(character.id),'versions')),character,['bars','statuses']);
-            tx.update(linkedRef(character.id),stripUndefinedDeep({bars:updated.bars,statuses:updated.statuses,updatedAt:Date.now()}) as Record<string,unknown>);
+            saveVersion(tx,doc(collection(linkedRef(character.id),'versions')),character,['bars','statuses',...(character.inventory!==updated.inventory?['inventory']:[]),...(reroll&&actor?.row===row?['rerolls','battleResources']:[])]);
+            tx.update(linkedRef(character.id),stripUndefinedDeep({bars:updated.bars,statuses:updated.statuses,...(reroll&&actor?.row===row?{rerolls:updated.rerolls,battleResources:updated.battleResources}:{}),...(character.inventory!==updated.inventory?{inventory:updated.inventory}:{}),updatedAt:Date.now()}) as Record<string,unknown>);
             writeStats(tx,id,row,combatSnapshot(updated));
           } else writeTemporary(tx,id,row,updated);
         }
         const historyRef=doc(journal.log(id),'chat-'+entry.id);
-        if(undo) tx.set(historyRef,{undone:true},{merge:true});
+        if(undo||!ids.length){if(record.applied)tx.set(historyRef,{undone:true},{merge:true});}
         else tx.set(historyRef,{time:serverTimestamp(),label:entry.name+' · '+entry.title,detail:details.join(' / '),payload:'',chat:{id:entry.id,private:entry.private,revision}});
         if(undo&&!Object.keys(dice).length)tx.delete(receiptRef);
-        else tx.set(receiptRef,stripUndefinedDeep(undo?{attackDice:dice}:{changes,children,attackDice:dice}));
+        else tx.set(receiptRef,stripUndefinedDeep(undo?{attackDice:dice}:{changes,children:children.filter(c=>!c.penalty),choices,targets:Object.fromEntries(ids.map(row=>[row,cache.get(row)!.data.createdAt])),attackDice:dice}));
         const updatedGroups=groups.map((g:EventGroup,i:number)=>{
           const {attackResults:previousReports,...base}=g;
           return i===0&&reports.length?{...base,attackResults:reports}:base;
         });
-        tx.update(ref,{groups:updatedGroups,revision,proposal:deleteField(),applied:undo?deleteField():applied.join(', ')});
+        tx.update(ref,{...cleared,...(replay?{replay:stripUndefinedDeep(record.replay),text:('↻ '+replay.text).slice(0,240)}:{}),groups:updatedGroups.length?stripUndefinedDeep(updatedGroups):deleteField(),revision,proposal:deleteField(),applied:undo||!ids.length?deleteField():applied.join(', ')});
+        if(replay)return 'Reroll · '+replay.text;
         return undo?'Etki geri alındı.':details.join(' / ');
       });
       while(true){
@@ -396,6 +529,11 @@ export async function openEncounterStore(dbOverride?: Firestore) {
         }
       }
     },
+    readResult:async(id:string,key:string,secret:boolean)=>{
+      const data=(await getDocFromServer(doc(results(id,secret),key))).data();
+      if(!data?.replay||data.queued)throw Error('Sonuç artık kullanılabilir değil.');
+      return {...data,id:key,private:secret} as BattleResult;
+    },
     post: (id:string,uid:string,row:BattleCombatant,message:BattleMessage) => log(id,uid,row,message)!,
     results: (id:string,secret:boolean,receive:(entries:BattleResult[])=>void,fail:OnError) =>
       onSnapshot(query(results(id,secret),orderBy('time','desc'),limit(60)),{includeMetadataChanges:true},snap=>{
@@ -403,7 +541,7 @@ export async function openEncounterStore(dbOverride?: Firestore) {
           const data=d.data({serverTimestamps:'estimate'});
           const groups=validGroups(data.groups)?data.groups:undefined;
           const proposal=groups&&data.proposal&&validSelection(groups,data.proposal.choices)?data.proposal:undefined;
-          return {id:d.id,row:data.row,name:data.name,title:typeof data.title==='string'?data.title:'',text:data.text,
+          return {id:d.id,row:data.row,name:data.name,intent:data.intent,problem:data.problem,replay:data.replay,title:typeof data.title==='string'?data.title:'',text:data.text,
             time:data.time.toMillis(),private:secret,revision:data.revision??0,groups,proposal,applied:data.applied};
         }));
       },fail),
@@ -579,10 +717,14 @@ export async function openEncounterStore(dbOverride?: Firestore) {
           groups:[{label:'Divert',limit:1,effects:[{kind:'damage',amount:split.amount,redirect:true,protectorStamp:owner.createdAt}]}]},tx);
         adjusted={...edit,input:String(Number(edit.input)+split.amount)};
       }
-      const updated=editVital(character,adjusted,crypto.randomUUID());
+      const delta='field' in adjusted&&!adjusted.direct&&adjusted.field!=='ac'&&/^-\d+$/.test(adjusted.input.trim())?-Number(adjusted.input):0;
+      const guard=delta>0&&'field' in adjusted&&adjusted.field==='hp'?mistGuard(character,combatSnapshot(character).vitals.hp.current,delta):undefined;
+      if(delta>0&&has(character.statuses,'Mist'))throw Error('Beyaz sis · Hasar engellendi.');
+      const updated=guard||editVital(character,adjusted,crypto.randomUUID());
+      if(guard)log(id,uid,{...record,id:row},{title:'Beyaz sis',text:mistText},tx);
       if (linked) {
         tx.update(linkedRef(character.id),stripUndefinedDeep({bars:updated.bars,statuses:updated.statuses,
-          otherAttributes:updated.otherAttributes,updatedAt:Date.now()}) as Record<string,unknown>);
+          inventory:updated.inventory,otherAttributes:updated.otherAttributes,updatedAt:Date.now()}) as Record<string,unknown>);
         writeStats(tx,id,row,combatSnapshot(updated));
       } else writeTemporary(tx,id,row,updated);
     }),
@@ -732,7 +874,24 @@ export async function openEncounterStore(dbOverride?: Firestore) {
           let skip=false;
           for(const s of state.sheet.statuses||[]){
             if(s.armorSuppressedUntilTurn)purge(state,s);
-            if(s.active===false||s.battleId!==id)continue;
+            if(s.active===false)continue;
+            if(tagged(s,'Skip Turn')&&(!s.battleId||s.battleId===id)){
+              skip=true;purge(state,s);announce(s.name,'Tur atlandı.');continue;
+            }
+            if(s.battleId!==id)continue;
+            if(tagged(s,'Restraint')){
+              const score=roll('wis');
+              if(score>15)purge(state,s);
+              announce(s.name,'WIS '+score+(score>15?' · Zincir çözüldü.':' · Zincir sürüyor.'));
+            }
+            if(tagged(s,'Ilgen')){
+              const owner=await read(rows.find(r=>r.id===s.sourceRow&&r.createdAt===s.sourceStamp));
+              if(!owner){purge(state,s);announce(s.name,'Kaynak ayrıldı · Zincir çözüldü.');continue;}
+              const total=roll('wis'),dc=d20Check(owner.sheet,'wis',buildCharacterFormulaContext(owner.sheet).wis_mod||0,die,'adv');
+              owner.sheet=consumeArmed(owner.sheet);
+              if(total>dc)purge(state,s);
+              announce(s.name,'WIS '+total+' / '+owner.row.name+' '+dc+(total>dc?' · Zincir çözüldü.':' · Zincir sürüyor.'));
+            }
             if(tagged(s,'Concentration')){
               const links:{to:NonNullable<typeof outgoing>;form:NonNullable<CharacterData['statuses']>[number]}[]=[];
               for(const key of s.linkedRows||[]){

@@ -15,10 +15,11 @@ export function validateDeath(state:DeathState) {
     || !Number.isSafeInteger(state.dc)||Math.abs(state.bonus)>10000||Math.abs(state.dc)>10000
     || !['auto','normal','adv','disadv','success','fail'].includes(state.mode)) throw Error('Geçersiz death save ayarı.');
 }
+import {gearDisabled,suppressed} from './combatRules';
 export function deathRules(sheet:CharacterData) {
   const sources=[
-    ...(sheet.statuses||[]).filter(s=>s.active!==false),
-    ...[...(sheet.inventory||[]),...(sheet.generalItems||[])].filter(i=>i.equipped&&i.quantity>0)
+    ...(sheet.statuses||[]).filter(s=>!suppressed(s,sheet.statuses!,sheet.tags,sheet.inventory)),
+    ...[...(sheet.inventory||[]),...(sheet.generalItems||[])].filter(i=>i.equipped&&i.quantity>0&&!gearDisabled(i,sheet.statuses))
   ];
   const rules=sources.flatMap(source=>{
     if (source.deathSave) return [{...source.deathSave,name:source.name}];
