@@ -10,7 +10,7 @@ export function checkSheet(sheet:Sheet,choices:Target[],values:Record<string,num
   const issues:string[]=[];
   const rows:ActionRow[]=[];
   const ids=new Set<string>();
-  for(const source of sources) for(const entry of sheet[source]) for(const a of entry.actions||[]) {
+  for(const source of sources) for(const entry of sheet[source]||[]) for(const a of entry.actions||[]) {
     rows.push({source,entry,action:a});
     const title=actionTitle(entry,a);
     const issue=(text:string)=>issues.push(title+' · '+text);
@@ -29,7 +29,7 @@ export function checkSheet(sheet:Sheet,choices:Target[],values:Record<string,num
       if(error) issue(error);
     } else if(a.cost?.trim()) issue('Manuel maliyet · '+a.cost);
     if(a.battleEvent && !validTemplate(a.battleEvent,a.macros?.length||0)) issue('Hedef veya zar bağlantısını kontrol et');
-    if(a.spend&&!a.magazine&&!sheet.bars.some(b=>b.id===a.spend?.bar))issue('Harcama kaynağı eksik');
+    if(a.spend&&a.mechanic!=='craftAmmo'&&!a.magazine&&!sheet.bars.some(b=>b.id===a.spend?.bar))issue('Harcama kaynağı eksik');
     if(a.rechargeActionId&&!entry.actions?.some(s=>s.id===a.rechargeActionId&&s.id!==a.id&&Number(s.maxUsage)>0))issue('Yenilenecek hak eksik');
     if(a.magazine&&(!('magazine' in entry)||!entry.magazine))issue('Hazne eksik');
     if(a.maxUsage && (!Number.isFinite(Number(a.usageRemaining))||Number(a.usageRemaining)>Number(a.maxUsage))) issue('Kullanım sayısını kontrol et');

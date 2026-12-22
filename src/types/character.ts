@@ -51,6 +51,7 @@ export interface CharacterEntryFolder {
 }
 
 export interface ActionOption {
+  liquidId?:string;
   mechanic?:string;
   creates?:string;
   doseId?:string;
@@ -65,6 +66,10 @@ export interface ActionOption {
   description?:string;
 }
 export interface CharacterAction {
+  triedObjects?:string[];
+  activations?:number;
+  scopeApplied?:boolean;
+  liquidId?:string;
   chargeSpend?:number;
   triggerToken?:string;
   forcedCritical?:boolean;
@@ -241,6 +246,10 @@ export interface CharacterGeneralItem {
 }
 
 export interface CharacterInventoryItem {
+  injection?:{kind:'heal'|'healPercent'|'status';amount:number};
+  liquidId?:string;
+  groupActions?:boolean;
+  scope?:boolean;
   loveHurts?:{bound:boolean;whip:boolean;charges:number};
   grantedTraits?: string[];
   magicLevel?:number;
@@ -349,6 +358,13 @@ export interface CharacterScript {
 export type CharacterStatusDurationType = 'custom' | 'round' | 'battle' | 'short-rest' | 'long-rest' | 'minute';
 export type CharacterStatusDurationEndBehavior = 'delete' | 'deactivate';
 
+/** Permanent rules live outside expiring, dispellable combat statuses. */
+export interface CharacterFeature extends Pick<CharacterStatus,'id'|'name'|'description'|'effects'|'actions'|'localVariables'|'hidden'|'active'> {
+  group:string;
+  rule?:string;
+  experimentRetry?:boolean;
+  rewards?:{start?:string;end?:string};
+}
 export interface CharacterStatus {
   tags?:string[];
   disabledBy?:string[];
@@ -368,6 +384,7 @@ export interface CharacterStatus {
   mental?:'adv'|'disadv'|'plus'|'minus';
   nextAttackSpeech?:boolean;
   storedDamage?:number;
+  movementDamage?:number;
   turnDamage?:number;
   forceHeavy?:boolean;
   armorSuppressedUntilTurn?:boolean;
@@ -460,6 +477,7 @@ export interface CharacterData {
   scripts?: CharacterScript[];
   scriptFolders?: CharacterEntryFolder[];
   collapsedScriptFolderIds?: string[];
+  features?: CharacterFeature[];
   statuses?: CharacterStatus[];
   statusFolders?: CharacterEntryFolder[];
   collapsedStatusFolderIds?: string[];

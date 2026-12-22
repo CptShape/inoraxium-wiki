@@ -67,7 +67,7 @@ Hedefi oyuncu önerebilir. DM sohbet olayını onayladığında sonuçlar hedefl
 | Kinetic Calculation | Bağlı konuşmacı susturulmadığında projectile +3 | 5 m alan üyeliği ve konuşmanın sahnedeki diğer engelleri |
 | Repair | Maksimum zırhın %50’sini üst sınırla yeniler | Hedef seçimi |
 | Co-processing | İki d20, ilk zarın MOD değeri ve INT toplamı | Mekanizmanın zorluğu |
-| Mending | Basit zarsız, orta 11+, zor 19+ | Nesnenin zorluğu, aynı gün ikinci kullanım yasağı |
+| Mending | Basit zarsız, orta 11+, zor 19+. Aynı nesne adı Long Rest’e kadar kilitlenir | Nesne adını tutarlı yaz ve zorluğu seç |
 | Tinker’s Magic | Araç bedeli ve seçilen eşyanın envantere eklenmesi | Üretilecek eşyayı seç. |
 | Anti-projectile Field Generator | Projectile durdurma, seviye 3 için yarım hasar, 4+ geçiş ve yakalanan nesneyi alma veya bırakma | Kaydın adıyla eklenen mühimmatın özel nitelikleri |
 | Rebalance Calculations | Araç ve INT kontrolü, en çok 10 hedef, silah saldırısı −3 ve yarım hasar, 1 AP ve STR 17+ ile sökme | Atış hattındaki silahlı hedefleri seç. |

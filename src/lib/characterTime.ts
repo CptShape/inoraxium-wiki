@@ -1,3 +1,4 @@
+import {hasCore,resetDay,rewardStock,endEngineerBattle} from './engineer';
 import {expireNotes,movementPenalty} from './combatRules';
 import { endBattleBars } from './battleStart';
 import { expireFollowUps } from './actionBlueprint';
@@ -474,6 +475,7 @@ export const applyCharacterTimeProgression = (
   if (action === 'long-rest') {
     nextCharacter = {
       ...nextCharacter,
+      inventory:resetDay(nextCharacter.inventory||[]),spells:resetDay(nextCharacter.spells||[]),
       statuses: applyStatusTimePassage(nextCharacter.statuses, {
         'short-rest': 2,
         'long-rest': 1,
@@ -503,9 +505,10 @@ export const applyCharacterTimeProgression = (
     nextCharacter = {
       ...nextCharacter,
       inCombat: false,
+      inventory:nextCharacter.inCombat?rewardStock(nextCharacter.inventory||[],nextCharacter.features,'end'):nextCharacter.inventory,
       bars: endBattleBars(nextCharacter.bars || [], nextCharacter.battleResources),
       battleResources: undefined,
-      statuses: applyStatusTimePassage(nextCharacter.statuses, {
+      statuses: applyStatusTimePassage(endEngineerBattle(nextCharacter.statuses||[]), {
         battle: 1,
       }).filter(s=>!s.tags?.some(tag=>['Overlook','Tempting Ray','Ray Pull'].includes(tag))),
     };
@@ -534,6 +537,13 @@ export const applyCharacterTimeProgression = (
     nextCharacter = applyScriptTrigger(nextCharacter, scriptTrigger);
   }
 
+  if(action==='long-rest'&&hasCore(character)){
+    const sprint=character.statuses?.some(s=>s.active!==false&&s.tags?.includes('Sandevistan'));
+    nextCharacter.bars=nextCharacter.bars?.map(b=>b.id==='bar_pressure'?{...b,currentValue:'20'}:
+      b.id==='bar_map'&&sprint?{...b,currentValue:String(Math.max(0,Number(b.currentValue)-5))}:b);
+  }
+  if(action==='short-rest'&&nextCharacter.statuses?.some(s=>s.active!==false&&s.tags?.includes('Sandevistan')))
+    nextCharacter.bars=nextCharacter.bars?.map(b=>b.id==='bar_pressure'&&Number(b.currentValue)<10?{...b,currentValue:'10'}:b);
   if((action==='end-turn'||action==='end-battle')&&nextCharacter.spells)nextCharacter.spells=expireNotes(nextCharacter.spells,action==='end-battle');
   return nextCharacter;
 };

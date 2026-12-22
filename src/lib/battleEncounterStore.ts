@@ -1,3 +1,4 @@
+import {startRewards,hasCore,gainPressure,movementSpend,hookDamage,revealMist} from './engineer';
 import {whipTarget,interceptShot,hasPlague,mentalThreat,plagueMessage,sigilAdvantage} from './gearActions';
 import {ability,absorb,cbsLinks,dispellable,dmDecision,expireVision,incoming,lowestRoll,renewVision,rewardReaction,spendCombat,useSpear,without} from './battleLinks';
 import {replayMessage,replayConsequences} from './battleReplay';
@@ -391,6 +392,8 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
           if(reroll&&receipt?.targets?.[row]!==data.createdAt)throw Error('Hedef değişti.');
           const i=choices.findIndex(c=>c.targets.includes(row)),choice=choices[i];
           let ops=structuredClone(choice.combo?groups[i].combo!:groups[i].effects);
+          if(ops.some(o=>o.mechanic==='equipmentFailure')&&target!==actor)throw Error('Kontrol yalnızca kullanıcıya uygulanır.');
+          if(ops.some(o=>o.reaction)&&target!==actor&&has(target.next.statuses,'Sandevistan')&&actor?.data.relations?.[row]!=='ally')throw Error('Sandevistan · Bu hedefe karşı Reaction kullanılamaz.');
           const fixed=groups[i].fixed;
           if(fixed&&(!actor||actor.data.createdAt!==fixed.sourceStamp||row!==fixed.row||target.data.createdAt!==fixed.stamp))throw Error('Bağlı hedef veya kaynak değişmiş.');
           const commandFatal=choice.commandFatal?.includes(row);
@@ -662,10 +665,11 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
           const speaker=kinetic?.sourceRow?await load(kinetic.sourceRow,true):undefined;
           const effective=kinetic&&(!speaker||speaker.data.createdAt!==kinetic.sourceStamp||has(speaker.next.statuses,'Silence')||has(speaker.next.statuses,'Unconscious'))?actorStatus.filter(s=>!tagged(s,'Kinetic')):actorStatus;
           const whipHeal=mechanic==='loveWhip'&&actor&&actor!==target&&whipTarget(actor.next,target.next)?ops[0].whipHeal:undefined;
-          const result=applyEffects(target.next,ops,die,{whipHeal,checkImmunity:checkFor(target),commandFatal,cleanseIds:mechanic==='dispel'?[choice.statusId!]:cleanseChoice?.statusIds,scorchMultiplier,shieldDecision:decision?.decision,battle:id,row:who,stamp:actor?.data.createdAt,age:choice.age,willing:choice.willing,extreme:choice.extreme,
+          const result=applyEffects(target.next,ops,die,{rear:decisionsForRow?.rear,cloak:decisionsForRow?.cloak,whipHeal,checkImmunity:checkFor(target),commandFatal,cleanseIds:mechanic==='dispel'?[choice.statusId!]:cleanseChoice?.statusIds,scorchMultiplier,shieldDecision:decision?.decision,battle:id,row:who,stamp:actor?.data.createdAt,age:choice.age,willing:choice.willing,extreme:choice.extreme,
             actorMod:actorStats.int_mod,actorLevel:actorStats.level,projectileName:entry.title,actorTags:actor?.next.tags,actorStatuses:effective,target:row,
             ally:target.next.statuses?.some(s=>tagged(s,'Project Analysis')&&s.sourceRow&&actor?.data.relations?.[s.sourceRow]==='ally')});
           target.next=absorb(result.sheet,result.spellDamageLevel,result.notices);
+          if(actor&&result.damageDealt>0)actor.next=revealMist(actor.next);
           if(mechanic==='catcher'&&lock&&result.statuses.length&&actor){
             const original=(await tx.get(messageRef(lock))).data()!;
             const captured=structuredClone(original.groups) as EventGroup[];
@@ -1070,6 +1074,7 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
         const source = await readSheet(tx,id,combatant,uid);
         let sheet = source.character ?? source.readable;
         if (!sheet) throw Error('Character sheet unavailable.');
+        const initial=sheet;
         const prompts = battlePrompts(sheet.inventory || []);
         const start = !sheet.inCombat && prompts.length > 0;
         if (start) {
@@ -1078,8 +1083,10 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
           if (!answers) return {prompts,bars:sheet.bars || [],wis:stats.wis,modifier:stats.initiativeBonus};
           const plan = startPlan(prompts,answers,sheet.bars || [],stats.wis);
           if (!plan || plan.error) throw Error(plan?.error || 'Equipment changed. Roll again.');
+          sheet=startRewards(sheet);
           sheet = {...sheet,bars:plan.bars,inCombat:true,battleResources:plan.battle,inventory:expireFollowUps(sheet.inventory || [])};
         }
+        if(source.character)sheet=startRewards(sheet);
         let index = 0;
         const resolved = mode==='auto' ? (initiativeEffects(sheet).advantage?'adv':'normal') : mode;
         const snapshot=combatSnapshot(sheet);
@@ -1091,7 +1098,7 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
         const {rule}=check;
         const extra=Math.sign(rule.sides)*(1+Math.floor(4*randomness[2]));
         const initiative=rollInitiative({wis:check.attribute,initiativeBonus:snapshot.initiativeBonus+extra+rule.bonus},rule.mode,()=>randomness[index++]);
-        if (source.character && (sheet.inCombat && sheet.battleResources||check.sheet!==sheet)) {
+        if (source.character && (sheet.inCombat && sheet.battleResources||check.sheet!==initial)) {
           sheet=check.sheet;
           if(sheet.battleResources)sheet = {...sheet,battleResources:{...sheet.battleResources,initiative:initiative.total}};
           if (initiative.kept===20) sheet = {...sheet,inventory:replenishNatural20(sheet.inventory || []),statuses:replenishNatural20(sheet.statuses || [])};
@@ -1124,6 +1131,11 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
           states.set(row.id,state);return state;
         };
         const outgoing=await read(target);
+        if(!battle.turnId)for(const row of rows){
+          if(row.status!=='fighting'&&row.status!=='downed')continue;
+          const state=await read(row);
+          if(state)state.sheet=startRewards(state.sheet);
+        }
         let next=nextEncounterTurn(rows,battle.turnId,battle.round);
         let n=0;
         const die=()=>{const i=n++;return dice[i]??(dice[i]=1+Math.floor(Math.random()*20))};
@@ -1159,7 +1171,7 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
             if(s.armorSuppressedUntilTurn)purge(state,s);
             if(s.active===false)continue;
             if(tagged(s,'Skip Turn')&&(!s.battleId||s.battleId===id)){
-              skip=true;purge(state,s);announce(s.name,'Tur atlandı.');continue;
+              skip=true;if(s.durationType!=='round'||Number(s.duration)<=1)purge(state,s);announce(s.name,'Tur atlandı.');continue;
             }
             if(s.battleId!==id)continue;
             if(tagged(s,'Restraint')){
@@ -1220,6 +1232,10 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
               groups:[{label:'Divert',limit:1,effects:hit.redirects}]}});
           }
           if(row.status==='downed'&&row.death&&!fullDeath(row.death)){
+            const device=state.sheet.inventory?.find(i=>i.equipped&&i.quantity>0&&i.liquidId&&!gearDisabled(i,state.sheet.statuses));
+            const potion=device&&state.sheet.inventory?.find(i=>i.id===device.liquidId&&i.quantity>0&&i.injection?.kind.startsWith('heal'));
+            if(potion)announce('S.I.M.',has(state.sheet.statuses,'Decay')?'Decay · Otomatik başarı yok.':potion.name+' hazır · Death save başarısını elle işaretleyin.');
+            if(potion&&!has(state.sheet.statuses,'Decay')&&row.death.mode==='auto')break;
             const result=rollDeath(state.sheet,row.death,[die(),die()]);
             state.sheet=deathBars(state.sheet,result.next);
             deathPatch={id:row.id,death:result.next};
@@ -1261,10 +1277,20 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
       const {character,linked}=await readSheet(tx,id,{...record,id:row},uid);
       if (!character) throw Error('Character sheet unavailable.');
       if (!Number.isFinite(value) || value < 0 || value > 100000) throw Error('Enter an AP value from 0 to 100,000.');
-      const updated=setBattleAp(character,type,value);
+      let updated=setBattleAp(character,type,value);
+      if(type==='movement'){
+        const spent=movementSpend(character.bars||[],updated.bars||[]);
+        if(spent&&hasCore(character))updated={...updated,bars:gainPressure(updated.bars!,spent)};
+        const damage=hookDamage(character.statuses,spent);
+        if(damage){
+          const hit=applyEffects(updated,[{kind:'damage',amount:damage,type:'Bleed',mechanic:'hookBleed'}]);
+          updated=hit.sheet;
+          log(id,uid,{...record,id:row},{title:'Hook Needle',text:spent+' MAP · '+hit.summary},tx);
+        }
+      }
       if(type==='reaction')await observeReaction(tx,id,uid,row,updated,character);
       if (linked) {
-        tx.update(linkedRef(character.id),{bars:stripUndefinedDeep(updated.bars),updatedAt:Date.now()});
+        tx.update(linkedRef(character.id),stripUndefinedDeep({bars:updated.bars,statuses:updated.statuses,inventory:updated.inventory,updatedAt:Date.now()}) as Record<string,unknown>);
         writeStats(tx,id,row,combatSnapshot(updated));
       } else writeTemporary(tx,id,row,updated);
     }),

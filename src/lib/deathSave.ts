@@ -22,6 +22,7 @@ export function deathRules(sheet:CharacterData) {
     ...[...(sheet.inventory||[]),...(sheet.generalItems||[])].filter(i=>i.equipped&&i.quantity>0&&!gearDisabled(i,sheet.statuses))
   ];
   const rules=sources.flatMap(source=>{
+    if (source.actions?.some(a=>a.mechanic==='sim'))return [];
     if (source.deathSave) return [{...source.deathSave,name:source.name}];
     const text=fold(source.name+' '+(source.description||''));
     if (!/death sav|olum kurtarma/.test(text)) return [];

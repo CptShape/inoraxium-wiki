@@ -43,6 +43,8 @@ export function DeathPanel({sheet,current,save,cancel}:{
   </form>;
 }
 
+import {gearPower} from '../lib/battleGear';
+import {hasCore} from '../lib/engineer';
 import {sigilAdvantage,sigilClasses,smallChamber} from '../lib/gearActions';
 import type {TargetDecision} from '../lib/battleEventSchema';
 import {ammunition,dispellable,incoming,isCandidate} from '../lib/battleLinks';
@@ -166,6 +168,21 @@ function ShieldWatch({store,battleId,uid,dm,row,report}:ShieldWatchProps&{
   return null;
 }
 
+function EquipmentDecision({store,battleId,uid,dm,row,obscura,attack,value,change}:ShieldWatchProps&{
+  row:BattleCombatant;obscura:boolean;attack:boolean;value:TargetDecision;change:(d:TargetDecision)=>void;
+}){
+ const {character}=useBattleSheet(store,battleId,row,uid,dm);
+ if(!character)return null;
+ const armor=attack&&gearPower(character,'rearArmor');
+ const cloak=obscura&&hasCore(character);
+ if(!armor&&!cloak)return null;
+ return <fieldset className="bt-options"><legend>{row.name}</legend>
+   {armor&&<label><input type="checkbox" checked={!!value.rear} disabled={!Number(armor.usageRemaining)}
+     onChange={e=>change({...value,rear:e.target.checked})}/> Arkadan saldırı · −%20 hasar · {armor.usageRemaining}/2 koruma</label>}
+   {cloak&&<label><input type="checkbox" checked={!!value.cloak} onChange={e=>change({...value,cloak:e.target.checked})}/> PNEUMA Core · Siste görünmez ol</label>}
+ </fieldset>;
+}
+
 function EffectDecision({store,battleId,uid,dm,row,kind,value,change}:ShieldWatchProps&{
  row:BattleCombatant;kind:string;value:TargetDecision;change:(d:TargetDecision)=>void;
 }){
@@ -203,7 +220,7 @@ export function ResolvePanel({rows,entry,dm,spectator,submit,cancel,reaction,sto
   const {character:actor}=useBattleSheet(store,battleId,(attacking||['spear','intercept'].includes(groups[0].effects[0].mechanic||''))&&!entry.applied?rows.find(r=>r.id===entry.row):undefined,uid,dm);
   const fixed=groups[0].fixed;
   const special=groups[0].effects[0].mechanic;
-  const fixedTarget=!!fixed||groups.length===1&&(special==='fieldHit'||special==='catcher'||special==='coilBlock'||special==='intercept');
+  const fixedTarget=!!fixed||groups.length===1&&(special==='equipmentFailure'||special==='fieldHit'||special==='catcher'||special==='coilBlock'||special==='intercept');
   const capture=groups[0].effects[0].status?.capture;
   const binding=capture==='throw'||special==='coilBlock'||special==='intercept';
   const chamber=actor&&special==='intercept'?smallChamber(actor):undefined;
@@ -378,6 +395,14 @@ export function ResolvePanel({rows,entry,dm,spectator,submit,cancel,reaction,sto
         })}
         <p>{spectator?'İzleyici · Hedeflerini DM onaylar.':dm?'Hedeflerin güncel değerleri kullanılacak.':'DM ekranı açıkken işlem otomatik uygulanır.'}</p>
       </>}
+      {!entry.applied&&!group&&choices.map((c,i)=>{
+        const ops=c.combo?groups[i].combo!:groups[i].effects;
+        const attack=ops.some(o=>o.attack!==undefined),obscura=ops.some(o=>o.status?.tags?.includes('Obscura'));
+        if(!attack&&!obscura)return null;
+        return rows.filter(r=>c.targets.includes(r.id)).map(row=><EquipmentDecision key={row.id}
+          {...{store,battleId,uid,dm,row,attack,obscura}} value={c.decisions?.find(d=>d.row===row.id)||{row:row.id}}
+          change={value=>update(i,{...c,decisions:[...c.decisions?.filter(d=>d.row!==row.id)||[],value]})}/>);
+      })}
       {!entry.applied&&(special==='sigil'||special==='temptingRay')&&rows.filter(r=>choices[0].targets.includes(r.id)).map(row=>{
         const c=choices[0],others=c.decisions?.filter(d=>d.row!==row.id)||[];
         return <EffectDecision key={row.id} {...{store,battleId,uid,dm,row}} kind={special}

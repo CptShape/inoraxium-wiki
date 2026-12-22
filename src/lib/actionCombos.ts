@@ -5,8 +5,8 @@ export type ActionRef = { source: Source; entryId: string; actionId: string };
 export type ComboStep = ActionRef & { id:string; label:string };
 export type ActionCombo = { id:string; name:string; steps:ComboStep[] };
 export type ActionRow = { displaySource?:Source; source:Source; entry:Entry; action:CharacterAction };
-export const sources: Source[] = ['spells', 'inventory', 'generalItems', 'statuses'];
-export const sourceLabels = { spells: 'Spell', inventory: 'Equipment', generalItems: 'Item', statuses: 'Status' };
+export const sources: Source[] = ['spells', 'inventory', 'generalItems', 'features', 'statuses'];
+export const sourceLabels = { spells: 'Spell', inventory: 'Equipment', generalItems: 'Item', features:'Yetenek', statuses: 'Status' };
 export const fold = (s:string) => s.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/ı/g, 'i').trim();
 export const actionKey = ({ source, entryId, actionId }: ActionRef) => JSON.stringify([source, entryId, actionId]);
 

@@ -1,9 +1,10 @@
+import {isPotionFolder} from '../lib/inventoryFolders';
 import {rulesFor,targetTags} from '../lib/targetRolls';
 import {useState} from 'react';
 import {races,traits,tagsOf,suppressed,thresholds,equipmentTraits} from '../lib/combatRules';
 import type {CharacterStatus,CharacterInventoryItem} from '../types/character';
 import type {Target} from '../lib/actionBlueprint';
-export function CombatTags(p:{tags:string[];change:(v:string[])=>void;statuses:CharacterStatus[];update:(v:CharacterStatus[])=>void;inventory:CharacterInventoryItem[];gear:(v:CharacterInventoryItem[])=>void;editable:boolean}){
+export function CombatTags(p:{features?:import('../types/character').CharacterFeature[];folders?:import('../types/character').CharacterEntryFolder[];tags:string[];change:(v:string[])=>void;statuses:CharacterStatus[];update:(v:CharacterStatus[])=>void;inventory:CharacterInventoryItem[];gear:(v:CharacterInventoryItem[])=>void;editable:boolean}){
  const [q,search]=useState('');
  const matches=(v:string)=>v.toLocaleLowerCase('tr').includes(q.trim().toLocaleLowerCase('tr'));
  const granted=equipmentTraits(p.inventory,p.statuses).filter(({item,tags})=>matches(item.name)||tags.some(matches));
@@ -19,6 +20,31 @@ export function CombatTags(p:{tags:string[];change:(v:string[])=>void;statuses:C
    <strong>{item.name}</strong>
    {tags.map(tag=><span key={tag} className="rule-tag" aria-label={tag+(active?' etkin':' devre dışı')} data-active={active}>{active?'✓ ':'× '}{tag}</span>)}
  </div>)}</>}
+ {p.inventory.some(i=>i.actions?.some(a=>a.mechanic==='sim'))&&<details className="my-4">
+  <summary>S.I.M. · Sıvıları ayarla</summary>
+  <p>Consumable → Potions altına sıvı ekle. Etkisini burada ayarla ve Play üzerinden bağla. Enjekte et ile stoktan bir adet tüketilir.</p>
+  {p.inventory.filter(i=>(i.injection||isPotionFolder(p.folders||[],i.folderId))&&matches(i.name)).map(i=>{
+    const patch=(injection:CharacterInventoryItem['injection'])=>p.gear(p.inventory.map(v=>v===i?{...v,injection}:v));
+    return <fieldset key={i.id} disabled={!p.editable} className="flex gap-2 my-2 flex-wrap items-center"><strong>{i.name}</strong>
+      <select aria-label={i.name+' sıvı etkisi'} value={i.injection?.kind||''} onChange={e=>patch(e.target.value?{kind:e.target.value as NonNullable<CharacterInventoryItem['injection']>['kind'],amount:1}:undefined)}>
+        <option value="">Eşyanın kendi etkisi</option><option value="heal">Can iksiri · HP</option><option value="healPercent">Can iksiri · %</option><option value="status">Açıklama · 1 tur statü</option>
+      </select>
+      {i.injection&&i.injection.kind!=='status'&&<input aria-label={i.name+' miktar'} type="number" min={1} value={i.injection.amount} onChange={e=>patch({...i.injection!,amount:Math.max(1,Math.trunc(Number(e.target.value)))})}/>}
+    </fieldset>;
+  })}
+ </details>}
+ {p.features?.some(f=>f.rule==='precision'||f.rule==='counterweight')&&<details className="my-4">
+  <summary>Atölye · Dürbün ve protezler</summary>
+  <p>Yalnızca gerçekten geliştirilmiş ekipmanı işaretle. Dürbün saldırı zarına +1, protez kuşanıldığında +2 MAP verir.</p>
+  {p.inventory.filter(i=>(i.equipped||i.scope||i.effects?.some(e=>e.id==='counterweight')||i.actions?.some(a=>a.category==='Attack'))&&matches(i.name)).map(i=>{
+    const patch=(v:Partial<CharacterInventoryItem>)=>p.gear(p.inventory.map(item=>item===i?{...item,...v}:item));
+    const effect=i.effects?.some(e=>e.id==='counterweight');
+    return <fieldset disabled={!p.editable} className="flex gap-2 my-2 items-center" key={i.id}><strong>{i.name}</strong>
+     {i.actions?.some(a=>a.category==='Attack')&&<button className="rule-tag" aria-pressed={!!i.scope} onClick={()=>patch({scope:!i.scope})}>Dürbün</button>}
+     <button className="rule-tag" aria-pressed={!!effect} onClick={()=>patch({effects:effect?i.effects?.filter(e=>e.id!=='counterweight'):[...i.effects||[],{id:'counterweight',effectType:'attribute',targetId:'ap_movement',value:'2',active:true}]})}>Protez</button>
+    </fieldset>;
+  })}
+ </details>}
  <h4>Statüler</h4>
  {p.statuses.filter(s=>matches(s.name)||tagsOf(s).some(matches)||traits.some(matches)).map(s=>{
  const rules=rulesFor(s);

@@ -253,7 +253,7 @@ export function ActionButtons({ refillSpell, reroll, instrument, values, modifie
   const pool='magazine' in entry?entry.magazine:undefined;
   const [selected,pick]=useState<number>();
   const [ingredients,choose]=useState<number[]>([]);
-  const index=selected??(base.magazine==='fire'?Math.max(0,base.options?.findIndex(o=>o.doseId&&pool?.loaded[o.doseId])??0):0);
+  const index=selected??(base.mechanic==='sim'?Math.max(0,base.options?.findIndex(o=>choices.some(t=>t.potion&&t.id===o.liquidId&&t.base>0))??0):base.magazine==='fire'?Math.max(0,base.options?.findIndex(o=>o.doseId&&pool?.loaded[o.doseId])??0):0);
   const [amount,change]=useState(String(base.spend?.min??0));
   const [customText,setText]=useState('');
   const rayCharges=base.mechanic==='temptingRay'&&'loveHurts' in entry?entry.loveHurts?.charges:undefined;
@@ -261,21 +261,29 @@ export function ActionButtons({ refillSpell, reroll, instrument, values, modifie
   const units=amount===''?NaN:Number(amount);
   const action=prepareAction(base,choices,index,units);
   const ref = { source, entryId: entry.id, actionId: action.id };
-  const effects = actionPreview(entry, action, values, modifier, instrument.bonus);
+  const sprint=choices.some(t=>t.sprint);
+  const display=sprint?{...action,macros:action.macros?.map(m=>/@int_mod\b/i.test(m.formula)&&/d20/i.test(m.formula)?
+    {...m,formula:m.formula.replace(/@int_mod\b/ig,'(@int_mod + '+(inCombat&&/^(attack|saldırı)/i.test(m.name)?3:5)+')')}:m)}:action;
+  const effects = actionPreview(entry, display, values, action.mechanic==='naturalCheck'?0:modifier, instrument.bonus);
   if (instrument.resonance && canResonate(entry,action)) effects.unshift('Resonant Casting · ×2');
   const [selecting, setSelecting] = useState(false);
   const plan = isAutomation(action.automation) ? castPlan(action.automation, choices, inCombat) : undefined;
   const { reason:blocked,changes } = previewAction(entry, action, choices, inCombat);
   const mixture=base.mixture;
-  const reason=blocked||(base.mechanic==='loveAttack'&&(!Number.isSafeInteger(units)||units<0)?'Mesafe indirimini kontrol et.':'')||(base.mechanic==='blightForge'&&!customText.trim()?'Üretilecek eşyanın etkisini yaz.':'')||(mixture&&ingredients.length!==mixture.count?mixture.count+' farklı etki seç.':'');
+  const reason=blocked||(base.mechanic==='mending'&&(!customText.trim()?'Nesneyi belirt.':base.triedObjects?.some(s=>fold(s)===fold(customText.trim()))?'Bu nesne bugün denendi.':''))||(base.mechanic==='loveAttack'&&(!Number.isSafeInteger(units)||units<0)?'Mesafe indirimini kontrol et.':'')||(base.mechanic==='blightForge'&&!customText.trim()?'Üretilecek eşyanın etkisini yaz.':'')||(mixture&&ingredients.length!==mixture.count?mixture.count+' farklı etki seç.':'');
   return <div className="action-controls">
     {choices.filter(b=>thresholds[b.id]&&([...(action.automation?.costs||[]),...(action.automation?.gains||[])].some(r=>r.targetId===b.id)||base.mechanic==='gas'&&b.id==='bar_oxygen'||base.mechanic==='blood'&&b.id==='bar_blood')).map(b=><ResourceTrack key={b.id} bar={b}/>)}
     {'loveHurts' in entry&&entry.loveHurts&&['loveAttack','loveMode','temptingRay','lustCharge','curseSave'].includes(base.mechanic||'')&&
       <div className="action-summary"><span className="gain">Şehvet {entry.loveHurts.charges} / 10</span>
         <span>{entry.loveHurts.whip?'BDSM · Kamçı':'Kılıç'}</span>
         {entry.loveHurts.bound&&entry.equipped&&(choices.some(t=>t.id===entry.id&&t.curseImmune)?<span className="gain">Curse bağışıklığı · Serbest</span>:<span className="spend">Lanetli · Bırakılamaz</span>)}</div>}
+    {['sandevistan','pressure','coilShot'].includes(base.mechanic||'')&&<small>Pressure · {values.bar_pressure_current} / 20 · Fazla {Math.max(0,values.bar_pressure_current-14)}{sprint?' · Sandevistan açık':''}</small>}
+    {base.mechanic==='mending'&&<label className="cast-choice">Nesne adı
+      <input maxLength={100} value={customText} onChange={e=>setText(e.target.value)}/>
+      {!!base.triedObjects?.length&&<small>Bugün denendi · {base.triedObjects.join(', ')}</small>}</label>}
     {base.mechanic==='blightForge'&&<label className="cast-choice">Blight Forged · Eşya ve hedef statüsünün açıklaması
       <textarea rows={3} maxLength={1000} className="desk-search w-full p-3" value={customText} placeholder="Ürettiğin mühimmat veya hançerin etkisini yaz…" onChange={e=>setText(e.target.value)}/></label>}
+    {base.mechanic==='rearRepair'&&<small>Sırt koruması · {entry.actions?.find(a=>a.id===base.rechargeActionId)?.usageRemaining}/2</small>}
     {base.note&&<span>{action.chained?'Kombo hazır · ':''}{base.noteTurns?.length?base.noteTurns.join(' / ')+' tur kaldı':'Önce Tritone kullan'}</span>}
     {pool&&base.magazine&&<small>Lumen · {Object.values(pool.loaded).reduce((n,x)=>n+x,0)} / {pool.capacity}
       {base.options?.filter(o=>o.doseId&&pool.loaded[o.doseId]).map(o=>' · '+o.label+' ×'+pool.loaded[o.doseId!])}</small>}
@@ -286,7 +294,7 @@ export function ActionButtons({ refillSpell, reroll, instrument, values, modifie
     </fieldset>}
     {!!base.options?.length&&<label className="cast-choice">Seçenek
       <select value={index} onChange={e=>pick(Number(e.target.value))}>{base.options.map((o,i)=>{
-        const item=o.costs?.find(r=>r.kind==='item');
+        const item=(base.mechanic==='craftAmmo'?o.gains:o.costs)?.find(r=>r.kind==='item');
         const preview=base.mechanic==='stab'?actionPreview(entry,prepareAction(base,choices,i),values,modifier,false).join(' · '):'';
         return <option key={i} value={i}>{o.label}{preview&&' · '+preview}{pool&&o.doseId?' · '+(pool.loaded[o.doseId]??0)+' doz':''}{item?' · Stok '+(resolve(item,choices)?.base??'—'):''}</option>;
       })}</select>
@@ -324,7 +332,7 @@ export function ActionButtons({ refillSpell, reroll, instrument, values, modifie
     </div>
     {editable && <div className="desk-tools">
       <button title="Edit automation" aria-label={'Edit automation for ' + action.name} onClick={() => edit(ref)}><Pencil size={14}/>{!plan && 'Automate'}</button>
-      {plan && <button className="hero-btn" disabled={!!reason || busy} onClick={() => plan.extraTargetAP ? setSelecting(true) : (base.mechanic!=='freeBlade'||window.confirm(action.name+' · Koşul gerçekleşti mi? Lanet kaldırılacak.'))&&cast(ref, 1,index,units,ingredients,customText)}><Sparkles size={14}/>{action.instrumentAction === 'bonus-damage' ? 'Hesapla' : source === 'spells' && action.isSpellCast !== false ? 'Cast' : 'Use'}</button>}
+      {plan && <button className="hero-btn" disabled={!!reason || busy} onClick={() => plan.extraTargetAP ? setSelecting(true) : (base.mechanic!=='sessionIncome'||window.confirm('Yeni oturum başladı mı? '+base.description))&&(base.mechanic!=='freeBlade'||window.confirm(action.name+' · Koşul gerçekleşti mi? Lanet kaldırılacak.'))&&cast(ref, 1,index,units,ingredients,customText)}><Sparkles size={14}/>{action.instrumentAction === 'bonus-damage' ? 'Hesapla' : source === 'spells' && action.isSpellCast !== false ? 'Cast' : 'Use'}</button>}
     </div>}
     {editable&&base.mechanic==='infection'&&refillSpell&&'totalUsage' in entry&&entry.totalUsage&&<button type="button" disabled={busy||Number(entry.usageRemaining)>=Number(entry.totalUsage)} onClick={refillSpell}>Üretim hakkı +1</button>}
     {selecting && editable && plan?.extraTargetAP && <TargetDialog effects={effects} entry={entry} action={action} choices={choices} inCombat={inCombat}
@@ -360,24 +368,26 @@ export function PlayDesk({ inventoryFolders,testing,pins,pin,combos, changeCombo
   const [comboSearch,setComboSearch] = useState('');
   const [comboDialog,showComboDialog] = useState<ComboDialog>();
   const isCombo = filter==='Combo';
-  const filters = ['All','Ready','Favorites',...Object.values(sourceLabels),'Combo'];
+  const filters = ['All','Ready','Favorites',...Object.values(sourceLabels).filter(label=>label!==sourceLabels.features||sheet.features?.length),'Combo'];
+  const passive=(sheet.features||[]).filter(f=>visible(f,'features')&&!f.actions?.length&&
+    (filter===sourceLabels.features||filter==='All'&&search.trim())&&kind==='All'&&fold(f.name+' '+f.group+' '+f.description).includes(fold(search)));
   const manualRolls = ({entry,action,source}:ActionRow) => !testing && !action.automation && (action.macros || []).map((macro,i) =>
     <button key={macro.id} onClick={()=>roll(entry,action,source,i)}><Dices size={15}/>{macro.name || macro.formula}</button>);
-  const entries:ActionRow[] = sources.flatMap(source => sheet[source].filter(e => visible(e, source)).flatMap(entry =>
-    (entry.actions || []).filter(a=>!['inspiration','mist','sibbir'].includes(a.mechanic||'')).map(action => ({ source, entry, action, displaySource:source==='inventory'&&'folderId' in entry&&isPotionFolder(inventoryFolders,entry.folderId)?'generalItems':source }))));
+  const entries:ActionRow[] = sources.flatMap(source => (sheet[source]||[]).filter(e => visible(e, source)).flatMap(entry =>
+    (entry.actions || []).filter(a=>!['inspiration','mist','sibbir','rearArmor'].includes(a.mechanic||'')).map(action => ({ source, entry, action, displaySource:source==='inventory'&&'folderId' in entry&&isPotionFolder(inventoryFolders,entry.folderId)?'generalItems':source }))));
   if (latest) entries.sort((a,b) => Number(b.entry.id === latest) - Number(a.entry.id === latest));
   const pinned = ({source,entry,action}:ActionRow)=>pins.includes(actionKey({source,entryId:entry.id,actionId:action.id}));
   if (filter==='All') entries.sort((a,b)=>Number(pinned(b))-Number(pinned(a)));
   const shown = entries.filter(({ source, entry, action,displaySource }) =>
     (filter === 'All' || (filter==='Favorites' && pinned({source,entry,action})) || (filter === 'Ready'
-      ? reportKey === actionKey({source,entryId:entry.id,actionId:action.id}) || !previewAction(entry,action,choices,sheet.inCombat).reason : sourceLabels[displaySource??source] === filter))
+      ? reportKey === actionKey({source,entryId:entry.id,actionId:action.id}) || !previewAction(entry,weaponChoices(action,choices),choices,sheet.inCombat).reason : sourceLabels[displaySource??source] === filter))
     && (kind === 'All' || actionKind(entry,action) === kind)
     && fold([entry.name,action.name,action.description,entry.description,...(action.options||[]).map(o=>o.label)].join(' ')).includes(fold(search)));
   // One spell or equipment card, separate resource checks and reports for each mode.
   const cards = new Map<string, typeof shown>();
   for (const row of shown) {
     const {source,entry,action} = row;
-    const group = source === 'spells' ? 'spell' : source === 'inventory' && (action.instrumentAction ? 'instrument' : actionKind(entry,action) === 'Attack' && 'attack');
+    const group = source==='features'?'feature':source === 'spells' ? 'spell' : source === 'inventory' && ('groupActions' in entry&&entry.groupActions?'equipment':action.instrumentAction ? 'instrument' : actionKind(entry,action) === 'Attack' && 'attack');
     const key = JSON.stringify([source,entry.id,group || null,group ? null : action.id]);
     const card = cards.get(key);
     if (card) card.push(row);
@@ -423,12 +433,12 @@ export function PlayDesk({ inventoryFolders,testing,pins,pin,combos, changeCombo
       </label>
       {Array.from(cards, ([key,rows]) => {
         const first = rows[0];
-        const multi = first.source === 'spells' && rows.length > 1;
+        const multi = (first.source === 'spells'||first.source==='features'||'groupActions' in first.entry&&first.entry.groupActions) && rows.length > 1;
         const line = first.action.description?.split('\n')[0];
         const shared = multi && line && rows.every(r=>r.action.description?.startsWith(line+'\n')) ? line : '';
         return <article className="play-action" key={key}>
         {multi && <div className="spell-heading">
-          <small>Spell · {rows.length} seçenek</small><h4>{first.entry.name}</h4>
+          <small>{sourceLabels[first.source]} · {rows.length} seçenek</small><h4>{first.entry.name}</h4>
           {shared && <p>{shared}</p>}
           {first.entry.description && <details className="action-background"><summary>Detaylar</summary><p>{first.entry.description}</p></details>}
         </div>}
@@ -454,7 +464,10 @@ export function PlayDesk({ inventoryFolders,testing,pins,pin,combos, changeCombo
         {renderAction(entry,action,source)}
         </div>)}
       </article>})}
-      {!shown.length && <div className="desk-empty"><BookOpen/><h3>{entries.length ? 'No matching actions' : 'No actions yet'}</h3>
+      {passive.map(f=><article key={f.id} className="play-action">
+        <small>{f.group} · Pasif {f.experimentRetry&&' · Sınırsız deney reroll'}</small><h4>{f.name}</h4><p>{f.description}</p>
+      </article>)}
+      {!shown.length && !passive.length && <div className="desk-empty"><BookOpen/><h3>{entries.length ? 'No matching actions' : 'No actions yet'}</h3>
         {entries.length ? <button onClick={() => { setFilter('All'); setKind('All'); setSearch(''); }}>Show all actions</button> :
           <button onClick={() => openTab('spells')}>Open spell editor <ArrowRight size={15}/></button>}
       </div>}

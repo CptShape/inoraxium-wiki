@@ -448,7 +448,7 @@ function EncounterView({ store,id,uid,name,back,start }: {
           <button key={s.key} disabled={busy||'count' in s&&Number(s.count)<1} onClick={()=>void run(async()=>{
             const note=isDm?await store.resolve(id,uid,reroll,'reroll',[],askImmunity,s.key):await store.queue(id,uid,player||'',reroll,'reroll',[],s.key);
             setReroll(undefined);return note;
-          })}>{s.label}{'count' in s?' · '+s.count:''}</button>)}
+          })}>{s.label}{'count' in s&&!s.key.startsWith('experiment:')?' · '+s.count:''}</button>)}
         {operationError&&<p role="alert">{operationError}</p>}
       </div></BattleDialog>}
     {event && uid && <BattleDialog title={event.applied?'Geri al':'Etkiyi uygula'} close={()=>setEvent(undefined)}>

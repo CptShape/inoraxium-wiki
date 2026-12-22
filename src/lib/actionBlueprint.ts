@@ -1,3 +1,5 @@
+import {isPotionFolder} from './inventoryFolders';
+import {hasCore} from './engineer';
 import {boundSword,makeBlightGear,spellTransitions,swordUpdate} from './gearActions';
 import {infectionEvent} from './infection';
 import {has,infer,movementPenalty,spellLevel} from './combatRules';
@@ -38,14 +40,16 @@ export interface Automation {
   statuses: AppliedStatus[];
 }
 export type Book = {
+  features?: import('../types/character').CharacterFeature[];
   spells: CharacterSpell[];
   inventory: CharacterInventoryItem[];
   generalItems: CharacterGeneralItem[];
   statuses: CharacterStatus[];
 };
 export type Source = keyof Book;
-export type Entry = Book[Source][number];
+export type Entry = NonNullable<Book[Source]>[number];
 export interface Sheet extends Book {
+  inventoryFolders?:import('../types/character').CharacterEntryFolder[];
   tags?:string[];
   curseImmune?:boolean;
   inCombat?: boolean;
@@ -54,7 +58,7 @@ export interface Sheet extends Book {
   values: Record<string, number>;
 }
 export type Target = {
-  curseImmune?:boolean;ray?:boolean;inside?:boolean;critical?:boolean;overlook?:boolean;
+  potion?:boolean; sprint?:boolean;guard?:boolean;hasCore?:boolean;silent?:boolean;curseImmune?:boolean;ray?:boolean;inside?:boolean;critical?:boolean;overlook?:boolean;
   noAttack?:boolean; mist?:boolean; recharge?:boolean; offline?:boolean; poxVision?:boolean; disarmed?:boolean; decay?:boolean; corrosion?:boolean; sanctumBlock?:string; gear?:CharacterInventoryItem; disabled?:boolean; chain?:string[]; breath?:boolean;
   speech?:boolean; storedBonus?:number;
   kind: Kind;
@@ -92,7 +96,7 @@ export function targets(sheet: Sheet): Target[] {
     ...sheet.bars.map(bar => ({
       ...(bar.id==='bar_oxygen'?{breath:has(sheet.statuses,'Breath')}:{}),
       ...(bar.id==='bar_cap'?{chain:sheet.spells.flatMap(s=>s.actions||[]).find(a=>a.grantNotes)?.sequence}:{}),
-      ...((bar.id==='bar_hp'||bar.name.trim().toLowerCase()==='hp')?{ray:has(sheet.statuses,'Tempting Ray'),inside:has(sheet.statuses,'Corpse Vessel'),critical:has(sheet.statuses,'Corpse Critical'),overlook:has(sheet.statuses,'Overlook'),speech,storedBonus,decay:has(sheet.statuses,'Decay'),corrosion:has(sheet.statuses,'Armor Corrosion')&&!sheet.tags?.includes('Cüce metali'),disarmed:has(sheet.statuses,'Disarmed'),noAttack:sheet.tags?.includes('Kanıbozuk')&&has(sheet.statuses,'Restraint'),mist:has(sheet.statuses,"Mist"),recharge:has(sheet.statuses,"Wayfinder Recharge"),offline:has(sheet.statuses,'Coils Offline'),poxVision:has(sheet.statuses,'Pox-Seer'),sanctumBlock:!sheet.tags?.includes('İmparatorluk toprakları')?'Tags · İmparatorluk toprakları gerekli.':
+      ...((bar.id==='bar_hp'||bar.name.trim().toLowerCase()==='hp')?{guard:has(sheet.statuses,'Aerofall Guard'),sprint:has(sheet.statuses,'Sandevistan'),hasCore:!!hasCore(sheet),silent:has(sheet.statuses,'Silence'),ray:has(sheet.statuses,'Tempting Ray'),inside:has(sheet.statuses,'Corpse Vessel'),critical:has(sheet.statuses,'Corpse Critical'),overlook:has(sheet.statuses,'Overlook'),speech,storedBonus,decay:has(sheet.statuses,'Decay'),corrosion:has(sheet.statuses,'Armor Corrosion')&&!sheet.tags?.includes('Cüce metali'),disarmed:has(sheet.statuses,'Disarmed'),noAttack:sheet.tags?.includes('Kanıbozuk')&&has(sheet.statuses,'Restraint'),mist:has(sheet.statuses,"Mist"),recharge:has(sheet.statuses,"Wayfinder Recharge"),offline:has(sheet.statuses,'Coils Offline'),poxVision:has(sheet.statuses,'Pox-Seer'),sanctumBlock:!sheet.tags?.includes('İmparatorluk toprakları')?'Tags · İmparatorluk toprakları gerekli.':
         has(sheet.statuses,'Silence')||has(sheet.statuses,'Unconscious')||sheet.statuses.some(s=>s.active!==false&&s.spellLevel===4)?'Susturulma, baygınlık veya 4. seviye büyü ışınlanmayı engelliyor.':''}:{}),
       kind: 'bar' as const, id: bar.id, name: bar.name, base: numberValue(bar.currentValue),
       value: sheet.values[bar.id + '_current'] ?? numberValue(bar.currentValue),
@@ -103,7 +107,7 @@ export function targets(sheet: Sheet): Target[] {
       value: sheet.values[attr.id] ?? numberValue(attr.value),
     })),
     ...[...sheet.inventory, ...sheet.generalItems].map(item => ({
-      ...(sheet.inventory.some(i=>i.id===item.id)?{gear:item as CharacterInventoryItem,curseImmune:sheet.curseImmune,disabled:gearDisabled(item,sheet.statuses)}:{}),
+      ...(sheet.inventory.some(i=>i.id===item.id)?{gear:item as CharacterInventoryItem,potion:isPotionFolder(sheet.inventoryFolders||[],(item as CharacterInventoryItem).folderId),curseImmune:sheet.curseImmune,disabled:gearDisabled(item,sheet.statuses)}:{}),
       kind: 'item' as const, id: item.id, name: item.name, base: item.quantity, value: item.quantity,
     })),
   ].filter(target => target.id);
@@ -294,7 +298,11 @@ export function castPlan(plan: Automation, choices: Target[], inCombat: boolean,
       if (bar) costs.push({kind:'bar', targetId:bar.id, name:bar.name, amount});
     }
   }
-  return { ...plan, conditions: plan.conditions.filter(required), costs };
+  const movement=costs.filter(r=>apType(r,choices)==='other').reduce((n,r)=>n+r.amount,0);
+  const gains=[...plan.gains];
+  if(movement&&choices.some(t=>t.hasCore)&&choices.some(t=>t.id==='bar_pressure'))
+    gains.push({kind:'bar',name:'Pressure',targetId:'bar_pressure',amount:movement,overflow:'clamp'});
+  return { ...plan, conditions: plan.conditions.filter(required), costs, gains };
 }
 
 export function isBardDamage(entry: Entry, macro: CharacterDiceMacro) {
@@ -363,11 +371,37 @@ export function prepareAction(base:CharacterAction,choices:Target[],index=0,unit
   const loading=base.magazine==='load';
   const paid=[...plan.costs,...costs.map(r=>loading?{...r,amount:r.amount*units}:r)].map(scale);
   const extra:Rule[]=[];
-  if(variable && !loading && (units!==0 || variable.min>0))(variable.gain?extra:paid).push({kind:'bar',name:variable.label,targetId:variable.bar,overflow:variable.gain?'clamp':undefined,
+  if(variable && !['craftAmmo','pressure'].includes(base.mechanic||'') && !loading && (units!==0 || variable.min>0))(variable.gain?extra:paid).push({kind:'bar',name:variable.label,targetId:variable.bar,overflow:variable.gain?'clamp':undefined,
     amount:Number.isSafeInteger(units)&&units>=variable.min?units:NaN});
   const picked:CharacterAction={...base,...patch,effects:statusEffects??base.effects,
     dose:doseId?{id:doseId,quantity:loading?units:-1}:undefined,name:label?base.name+' · '+label:base.name,options:undefined,spend:undefined,
     automation:{...plan,conditions:[...plan.conditions,...conditions],costs:paid,gains:[...plan.gains,...gains,...extra].map(scale)}};
+  if(variable&&(base.mechanic==='craftAmmo'||base.mechanic==='pressure')){
+    const qty=Number.isSafeInteger(units)&&units>=variable.min?units:NaN;
+    const multiply=(rule:Rule)=>({...rule,amount:rule.amount*qty});
+    picked.automation!.costs=paid.map(multiply);
+    picked.automation!.gains=picked.automation!.gains.map(multiply);
+    picked.resultText=base.mechanic==='craftAmmo'?label+' ×'+qty+' üretildi.':'Pressure · '+(paid.length?'−':'+')+qty;
+  }
+  if(base.mechanic==='sandevistan'){
+    const on=choices.some(t=>t.sprint);
+    const n=(base.activations||0)+1;
+    const pressure=choices.find(t=>t.id==='bar_pressure')?.base??10;
+    picked.previewText=on?'Kapat · '+(n-1)+' kullanım':'Aç · '+n+'. kullanım';
+    picked.resultText=on?'Sandevistan kapandı.':'Sandevistan açık · +5 MAP, +2 AC · Düşman Reaction kullanamaz.';
+    if(!on){
+      picked.automation!.statuses=[{name:'Sandevistan',tags:['Sandevistan','Buff','Equipment'],unit:'long-rest',duration:1,
+        description:'INT +5, savaşta INT saldırılarına +3. Sana karşı Reaction kullanılamaz.',modifiers:[
+          {kind:'attribute',name:'AC',targetId:'ac',amount:2},{kind:'attribute',name:'MAP',targetId:'ap_movement',amount:5}]}];
+      if(pressure<10)picked.automation!.gains.push({kind:'bar',targetId:'bar_pressure',name:'Pressure',amount:10-pressure});
+      picked.automation!.gains.push({kind:'bar',targetId:'bar_map',name:'Movement AP',amount:5,overflow:'allow'});
+      if(n>=2)picked.macros=[{id:base.id,name:n===2?'CON':'INT',formula:n===2?'DC(15, 1d20 + @con_mod)':'DC(18, 1d20 + @int_mod)'}];
+    }
+  }
+  if(choices.some(t=>t.gear?.scope&&t.gear.equipped&&t.gear.actions?.some(a=>a.id===base.id))&&!picked.scopeApplied){
+    picked.macros=picked.macros?.map(m=>/^(Attack|Saldırı)\b/i.test(m.name)?{...m,formula:'('+m.formula+') + 1'}:m);
+    picked.scopeApplied=true;
+  }
   const weapon=choices.find(t=>t.gear?.loveHurts&&t.gear.actions?.some(a=>a.id===base.id))?.gear;
   if(weapon?.loveHurts){
     const {charges,whip}=weapon.loveHurts;
@@ -448,6 +482,17 @@ export function previewAction(entry: Entry, action: CharacterAction, choices: Ta
     if(['curseSave','freeBlade'].includes(action.mechanic||'')&&!sword.bound)return blocked('Lanet yok.');
     if(action.mechanic==='whipHook'&&!sword.whip)return blocked('Önce BDSM moduna geç.');
   }
+  if(action.mechanic==='sim'){
+    const liquid=choices.find(t=>t.potion&&t.id===action.liquidId);
+    if(!liquid||liquid.disabled||liquid.base<1)return blocked('Stokta olan bir iksir seç.');
+    if('liquidId' in entry&&entry.liquidId===liquid.id)return blocked('Bu doz zaten hazır.');
+  }
+  if(action.mechanic==='inject'&&(!action.liquidId||choices.find(t=>t.id===action.liquidId)?.disabled))return blocked('Önce iksir hazırla.');
+  if(action.mechanic==='guard'&&choices.some(t=>t.guard))return blocked('Yüksek Kontrol zaten hazır.');
+  if(action.mechanic==='rearArmor')return blocked('Otomatik sırt koruması.');
+  if(['emergencyRefill','rearRepair'].includes(action.mechanic||'')&&Number(entry.actions?.find(a=>a.id===action.rechargeActionId)?.usageRemaining)>0)return blocked('Kullanım hakkın henüz bitmedi.');
+  if(action.mechanic==='kinetic'&&choices.some(t=>t.silent))return blocked('Konuşamıyorsun.');
+  if(action.mechanic==='coilShot'&&action.name.includes('W-04')&&choices.some(t=>t.silent))return blocked('Silence · Bu iğneye yön veremezsin.');
   if(action.mechanic==='temptingRay'&&choices.some(t=>t.ray))return blocked('Tempting Ray zaten açık.');
   if(action.mechanic==='vesselExit'&&!choices.some(t=>t.inside))return blocked('Önce bir cesedin içinde kal.');
   if(['vesselHide','vesselBurst'].includes(action.mechanic||'')&&choices.some(t=>t.inside))return blocked('Önce bulunduğun cesetten çık.');
@@ -526,6 +571,7 @@ export function previewAction(entry: Entry, action: CharacterAction, choices: Ta
         continue;
       }
       const next = (changes.get(id) ?? target.base) + sign * rule.amount;
+      if(sign<0&&target.id==='bar_pressure'&&next<10&&choices.some(t=>t.sprint))return blocked('Sandevistan açıkken en az 10 Pressure kalmalı.');
       if (sign < 0 && (next < 0 || target.value + next - target.base < 0))
         return blocked('Needs ' + (target.base - next) + ' ' + target.name + ' · available ' + Math.min(target.base, target.value));
       if (sign > 0 && target.max !== undefined && next > target.max && rule.overflow!=='allow') {
@@ -539,7 +585,7 @@ export function previewAction(entry: Entry, action: CharacterAction, choices: Ta
 }
 
 export function executeAction(sheet: Sheet, source: Source, entryId: string, actionId: string, count = 1, index=0, units?:number, ingredients:number[]=[],customText='') {
-  const entry = sheet[source].find(e => e.id === entryId);
+  const entry = sheet[source]?.find(e => e.id === entryId);
   const raw = entry?.actions?.find(a => a.id === actionId);
   const base = raw&&weaponChoices(raw,targets(sheet));
   if(!base || (base.options?.length && !base.options[index]))throw Error('Seçenek bulunamadı.');
@@ -558,6 +604,14 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
   const choices = targets(sheet);
   const { reason, changes } = previewAction(entry, action, choices, sheet.inCombat, count);
   if (reason) throw Error(reason);
+  const objectName=customText.trim().replace(/\s+/g,' ');
+  if(action.mechanic==='mending'){
+    if(!objectName||objectName.length>100)throw Error('Tamir edilecek nesneyi yaz.');
+    if(action.triedObjects?.some(v=>fold(v)===fold(objectName)))throw Error('Bugün bu nesne için Mending denendi.');
+    action.name+=' · '+objectName;
+  }
+  const switchingOff=action.mechanic==='sandevistan'&&has(sheet.statuses,'Sandevistan');
+  if(switchingOff)changes.set('bar:bar_map',Math.max(0,(sheet.values.bar_map_current||0)-5));
   const school = source === 'spells' && 'magicSchool' in entry && action.isSpellCast !== false
     ? entry.magicSchool : '';
   const instrument = instrumentEffects(sheet.inventory.filter(i=>!gearDisabled(i,sheet.statuses)));
@@ -573,7 +627,9 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
         const pool=next.magazine;
         next.magazine={...pool,loaded:{...pool.loaded,[id]:(pool.loaded[id]??0)+quantity}};
       }
-      next.actions = item.actions?.map(a => a.id === actionId ? { ...a, usageRemaining: spendUse(a.usageRemaining) }
+      next.actions = item.actions?.map(a => a.id === actionId ? { ...a, usageRemaining: spendUse(a.usageRemaining),
+        ...(a.mechanic==='mending'?{triedObjects:[...a.triedObjects||[],objectName]}:{}),
+        ...(a.mechanic==='sandevistan'&&!switchingOff?{activations:(a.activations||0)+1}:{}) }
         : action.rechargeActionId && a.id === action.rechargeActionId ? {...a,usageRemaining:action.mechanic==='reload'?String(Math.min(Number(a.maxUsage),Number(a.usageRemaining)+1)):a.maxUsage!} : a);
     }
     return next;
@@ -626,20 +682,49 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
     attributeChanges: changes,
     inventory: sheet.inventory.map(item => {
       let next = update(item, 'inventory');
-      if(source==='inventory'&&item.id===entryId)next=swordUpdate(next,action);
+      if(source==='inventory'&&item.id===entryId){
+        next=swordUpdate(next,action);
+        if(action.mechanic==='inject')next={...next,liquidId:''};
+        if(action.mechanic==='sim')next={...next,liquidId:action.liquidId};
+      }
       if (resonating || !next.equipped || next.quantity <= 0) next = clearResonance(next);
       if (source === 'inventory' && item.id === entryId && action.instrumentAction === 'resonance') {
         next.actions = next.actions?.map(a => a.id === actionId ? { ...a, resonanceReady: true } : a);
       }
       return action.instrumentAction === 'bonus-damage' ? next : updateFollowUps(next, school);
     }),
-    generalItems,spells,
-    statuses: [...previous.filter(s=>!(action.mechanic==='poxVision'&&(has([s],'Pox-Seer')||has([s],'Pox Renewal')))).filter(s=>!(source==='statuses'&&s.id===entryId&&action.mechanic==='infection'&&has([s],'Infection Preparation')&&Number(action.usageRemaining)===1)).filter(s=>s.active===false||!(action.speech&&s.nextAttackSpeech||action.storedBonus&&s.storedDamage)).map(s => action.mechanic==='poxExtend'&&has([s],'Pox-Seer')?{...s,duration:String(Number(s.duration)+1)}:update(s, 'statuses')), ...applied],
+    generalItems,spells,features:sheet.features?.map(f=>update(f,'features')),
+    statuses: [...previous.filter(s=>!(switchingOff&&has([s],'Sandevistan')||action.mechanic==='guard'&&has([s],'Aerofall Guard')||applied.some(a=>a.tags?.includes('Anti Projectile'))&&has([s],'Anti Projectile')||source==='statuses'&&s.id===entryId&&has([s],'Trapped Projectile'))).filter(s=>!(action.mechanic==='poxVision'&&(has([s],'Pox-Seer')||has([s],'Pox Renewal')))).filter(s=>!(source==='statuses'&&s.id===entryId&&action.mechanic==='infection'&&has([s],'Infection Preparation')&&Number(action.usageRemaining)===1)).filter(s=>s.active===false||!(action.speech&&s.nextAttackSpeech||action.storedBonus&&s.storedDamage)).map(s => action.mechanic==='poxExtend'&&has([s],'Pox-Seer')?{...s,duration:String(Number(s.duration)+1)}:update(s, 'statuses')), ...applied],
   };
 }
 
 // Build weapon options from the live equipment list so upgrades are reflected immediately.
 export function weaponChoices(base:CharacterAction,choices:Target[]):CharacterAction{
+ if(base.mechanic==='sim'||base.mechanic==='inject'||base.mechanic==='drink'){
+   const config=choices.find(t=>t.gear?.actions?.some(a=>a.id===base.id))?.gear;
+   const liquid=choices.find(t=>t.gear&&t.potion&&t.id===(base.mechanic==='drink'?config?.id:config?.liquidId));
+   if(base.mechanic==='sim'){
+     const options=choices.flatMap(t=>t.gear&&t.potion&&!t.disabled?[{
+       label:t.name+' · '+t.base+' adet',liquidId:t.id,description:t.gear.description,
+       resultText:'S.I.M. · '+t.name+' hazır. Enjeksiyon için 0 AP.'+(t.gear.injection?.kind.startsWith('heal')?' Decay yoksa death save başarısını elle işaretle.':'')
+     }]:[]);
+     return {...base,previewText:liquid?'Hazır · '+liquid.name:'Enjeksiyon için 1 doz hazırla',options};
+   }
+   if(!liquid?.gear)return base;
+   const item=liquid.gear;
+   const dose=item.injection;
+   const drink=item.actions?.find(a=>a.mechanic!=='drink'&&a.automation);
+   const plan=emptyAutomation();
+   plan.costs=[{kind:'item',name:item.name,targetId:item.id,amount:1}];
+   if(dose&&dose.kind!=='status'){
+     plan.gains=[{kind:'bar',name:'HP',amount:dose.amount,targetId:'bar_hp',overflow:'clamp',scale:dose.kind==='healPercent'?'percentMax':undefined}];
+   }else if(!dose&&drink?.automation){
+     plan.statuses=drink.automation.statuses;
+     plan.gains=drink.automation.gains;
+   }else if(dose)plan.statuses=[{name:item.name,description:item.description||'',duration:1,unit:'round',modifiers:[]}];
+   return {...base,liquidId:item.id,automation:plan,previewText:item.name,resultText:item.name+' · '+(dose?.kind.startsWith('heal')?
+     (choices.some(t=>t.decay)?'Decay · Hasar ':'İyileşme ')+dose.amount+(dose.kind==='healPercent'?'%':' HP'):item.description||'Kullanıldı')};
+ }
  if(base.mechanic!=='stab')return base;
  const options=choices.flatMap(t=>!t.gear||t.disabled||t.gear.quantity<=0?[]:(t.gear.actions||[]).flatMap(a=>{
    if(a.category!=='Attack'&&a.name!=='Attack')return [];

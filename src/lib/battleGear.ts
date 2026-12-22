@@ -24,10 +24,12 @@ export function mistGuard(c:CharacterData,hp:number,loss:number){
 }
 export function rerollSources(c:CharacterData){
  return [{key:'bank',label:'Karakter',count:c.rerolls||0},{key:'battle',label:'Savaş',count:battleRerolls(c.battleResources)},
+ ...(c.features||[]).filter(f=>f.active!==false&&f.experimentRetry).map(f=>({key:'experiment:'+f.id,label:f.name+' · Başarısız deney zarı · ∞',count:1})),
  ...activeItems(c).flatMap(i=>(i.actions||[]).filter(a=>a.mechanic==='inspiration').map(a=>({key:'item:'+a.id,label:i.name+' · Doğal 1 riski',count:Number(a.usageRemaining)||0})))];
 }
 export function payReroll(c:CharacterData,key:string):CharacterData{
  if(!rerollSources(c).some(s=>s.key===key&&s.count>=1))throw Error('Bu kaynaktan reroll hakkı kalmadı.');
+ if(key.startsWith('experiment:'))return c;
  if(key==='bank')return {...c,rerolls:c.rerolls!-1};
  if(key==='battle')return {...c,battleResources:{...c.battleResources!,spent:c.battleResources!.spent+1}};
  return spendUse(c,key.slice(5));

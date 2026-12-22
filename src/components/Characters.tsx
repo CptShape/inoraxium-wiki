@@ -14,6 +14,8 @@ import { ResistanceList } from './ResistanceList';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Roster, defaultFilter, PlayDesk, Portrait, ActionButtons, actionTitle, actionKey, type CastReport, type ActionRef } from './CharacterDesk';
 import { BattleStartDialog, RollCounters } from './BattleStartDialog';
+import {hasCore,resetDay,equipmentFailure,rewardStock,endEngineerBattle,hookDamage,movementSpend} from '../lib/engineer';
+import {applyEffects} from '../lib/battleEvents';
 import {boundSword,checkCurse,equipUpdate} from '../lib/gearActions';
 import {rerollSources,spendUse} from '../lib/battleGear';
 import {castReplay,rememberRefresh} from '../lib/battleReplay';
@@ -954,6 +956,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
   const [collapsedStatusFolders, setCollapsedStatusFolders] = useState<string[]>([]);
   const [expandedStatusDescriptions, setExpandedStatusDescriptions] = useState<string[]>([]);
   const [expandedStatusActionDescriptions, setExpandedStatusActionDescriptions] = useState<string[]>([]);
+  const [features,setFeatures]=useState<import('../types/character').CharacterFeature[]>([]);
   const [charGeneralItems, setCharGeneralItems] = useState<CharacterGeneralItem[]>([]);
   const [expandedGeneralItemDescriptions, setExpandedGeneralItemDescriptions] = useState<string[]>([]);
   const [charInventory, setCharInventory] = useState<CharacterInventoryItem[]>([]);
@@ -1220,6 +1223,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     if (!fields || fields.has('statusFolders')) setStatusFolders(selectedCharacter.statusFolders || []);
     if (!fields) setActiveStatusCategoryId(null);
     if (!fields || fields.has('collapsedStatusFolderIds')) setCollapsedStatusFolders(selectedCharacter.collapsedStatusFolderIds || []);
+    if (!fields || fields.has('features')) setFeatures(selectedCharacter.features||[]);
     if (!fields || fields.has('generalItems')) setCharGeneralItems((selectedCharacter.generalItems || []).map(normalizeGeneralItem));
     if (!fields || fields.has('inventory')) setCharInventory(selectedCharacter.inventory || []);
     if (!fields || fields.has('inventoryFolders')) setInventoryFolders(ensurePotionFolders(selectedCharacter.inventoryFolders));
@@ -1574,8 +1578,8 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
       const nextValues = { ...baseValues };
       const effectBuckets: Record<string, number[]> = {};
 
-      (charStatuses || []).forEach(status => {
-        if (suppressed(status,charStatuses,charTags,charInventory)) return;
+      [...charStatuses,...features].forEach(status => {
+        if ('group' in status?status.active===false:suppressed(status,charStatuses,charTags,charInventory)) return;
         const statusLocalContext = getLocalVariableContext(status.localVariables, sourceContext);
         (status.effects || []).forEach(effect => {
           if(effect.requiredTag&&!charTags.includes(effect.requiredTag))return;
@@ -1874,6 +1878,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
       const curse=attack&&has(active,'Next Attack');
       const perception=/perception/i.test(macro.name+' '+macro.formula);
       const rule=mentalMode(active,key||(perception?'perception':''),bars,curse?initial==='adv'?'normal':'disadv':initial);
+      if(attack&&inCombat&&key==='int'&&has(active,'Sandevistan'))rule.bonus-=2;
       if(perception&&key&&has(active,'Blurred Vision'))rule.bonus--;
       formula=formula.replace(die,()=>{
         const roll=rule.mode==='adv'?'2d20kh1':rule.mode==='disadv'?'2d20kl1':'1d20';
@@ -1952,11 +1957,11 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
   const canManageViewAccess = !!selectedCharacter && (isAdmin || isSelectedCharacterOwnedByUser || isSelectedCharacterControlledByUser);
   const isCharacterOwner = !!selectedCharacter && (temporary || embeddedBattleDm || isAdmin || isSelectedCharacterOwnedByUser || isSelectedCharacterControlledByUser);
   const canEditInventory = isCharacterOwner;
-  const sources=rerollSources({inventory:charInventory,statuses:charStatuses,rerolls:bank,battleResources:battle} as CharacterData);
+  const sources=rerollSources({features,inventory:charInventory,statuses:charStatuses,rerolls:bank,battleResources:battle} as CharacterData);
   const rerolls=sources.reduce((n,s)=>n+s.count,0);
   const rerollButton = lastRoll && isCharacterOwner && isViewingSheet ? (
     <div><button className="reroll-btn" disabled={rerolls < 1 || castBusy}
-      onClick={()=>onBattleReroll?onBattleReroll():setChooseRoll(!chooseRoll)}><Dices size={15}/> Reroll ({rerolls})</button>
+      onClick={()=>onBattleReroll?onBattleReroll():setChooseRoll(!chooseRoll)}><Dices size={15}/> Reroll ({sources.filter(s=>!s.key.startsWith('experiment:')).reduce((n,s)=>n+s.count,0)}{sources.some(s=>s.key.startsWith('experiment:'))?' + deney':''})</button>
       {chooseRoll&&sources.map(s=><button key={s.key} className="reroll-btn" disabled={!s.count||castBusy}
       title="Son zar grubunu yeniden at. AP veya kullanım hakkı tekrar harcanmaz."
       onClick={async () => {
@@ -1969,7 +1974,9 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
         try {
           if(await lastRoll.repeat()===false)return;
           setChooseRoll(false);
-          if(s.key.startsWith('item:')){
+          if(s.key.startsWith('experiment:')){
+            setActionNotice('Deney zarı yenilendi.');return;
+          }else if(s.key.startsWith('item:')){
             setCharInventory(old=>spendUse({inventory:old,statuses:charStatuses} as CharacterData,s.key.slice(5)).inventory!);
             setLastRoll(undefined);
             if(natOne.current){setActionNotice('Ferferie · Doğal 1 · DM Downed ve 1 başarısız death save uygular.');return}
@@ -1977,7 +1984,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
           else setBank(n=>n-1);
           setActionNotice('Zar yenilendi. 1 reroll harcandı.');
         } catch (e) { setActionNotice(e instanceof Error ? e.message : 'Zar yenilenemedi.'); }
-      }}>{s.label} · {s.count}</button>)}</div>
+      }}>{s.label}{!s.key.startsWith('experiment:')&&' · '+s.count}</button>)}</div>
   ) : null;
   const selectedAccessRole = temporary ? 'Battle only' : isAdmin
     ? 'Admin'
@@ -2610,6 +2617,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     });
     applyActionReplenish(['short-rest']);
     resetResourceBars('short-rest');
+    if(has(charStatuses,'Sandevistan'))setBars(ss=>ss.map(b=>b.id==='bar_pressure'&&Number(b.currentValue)<10?{...b,currentValue:'10'}:b));
     setScriptTriggerEvent(createScriptTriggerEvent('short-rest'));
   };
 
@@ -2628,8 +2636,12 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
       minute: minutes,
       round: 'deactivate',
     });
+    setCharInventory(resetDay);
+    setCharSpells(resetDay);
     applyActionReplenish(['short-rest', 'long-rest']);
     resetResourceBars('long-rest');
+    if(hasCore({inventory:charInventory,statuses:charStatuses}))setBars(ss=>ss.map(b=>b.id==='bar_pressure'?{...b,currentValue:'20'}:
+      b.id==='bar_map'&&has(charStatuses,'Sandevistan')?{...b,currentValue:String(Math.max(0,Number(b.currentValue)-5))}:b));
     setScriptTriggerEvent(createScriptTriggerEvent('long-rest'));
   };
 
@@ -2645,6 +2657,8 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
   };
 
   const exitCombat = () => {
+    if(inCombat)setCharInventory(items=>rewardStock(items,features,'end'));
+    setCharStatuses(endEngineerBattle);
     setCharSpells(prev=>expireNotes(prev,true));
     setBars(current => endBattleBars(current, battle));
     setBattle(undefined);
@@ -2826,6 +2840,13 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     getCharacterContext(active);
     return !!matchingImmunities({resistances,statuses:charStatuses,inventory:charInventory,tags:charTags},active,['Curse']).length;
   };
+  useEffect(()=>{
+    if(!isCharacterOwner||!selectedCharacter||hydratedId!==selectedCharacter.id||!has(charStatuses,'Sandevistan'))return;
+    if(charInventory.some(i=>i.equipped&&i.quantity>0&&i.actions?.some(a=>a.mechanic==='sandevistan')))return;
+    setCharStatuses(list=>list.filter(s=>!has([s],'Sandevistan')));
+    setBars(list=>list.map(b=>b.id==='bar_map'?{...b,currentValue:String(Math.max(0,Number(b.currentValue)-5))}:b));
+  },[charInventory,charStatuses,isCharacterOwner,selectedCharacter,hydratedId]);
+
   const updateInventoryItem = (itemId: string, updater: (item: CharacterInventoryItem) => CharacterInventoryItem) => {
     setCharInventory(prev => prev.map(item => {
       if (item.id !== itemId) return item;
@@ -3997,6 +4018,9 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
   });
 
   const buildImportedInventoryItem = (entry: Partial<CharacterGeneralItem | CharacterInventoryItem>, folderId: string): CharacterInventoryItem => ({
+    ...('injection' in entry&&entry.injection?{injection:{...entry.injection}}:{}),
+    ...('groupActions' in entry&&entry.groupActions?{groupActions:true}:{}),
+    ...('scope' in entry&&entry.scope?{scope:true}:{}),
     ...('loveHurts' in entry&&entry.loveHurts?{loveHurts:{...entry.loveHurts,bound:true,whip:false}}:{}),
     ...('grantedTraits' in entry&&entry.grantedTraits?{grantedTraits:[...entry.grantedTraits]}:{}),
     magical:entry.magical,magicLevel:'magicLevel' in entry?entry.magicLevel:undefined,deathSave:entry.deathSave,
@@ -6775,6 +6799,8 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
       collapsedStatusFolderIds: (template.collapsedStatusFolderIds || [])
         .map((folderId) => statusFolderClone.idMap.get(folderId))
         .filter((folderId): folderId is string => !!folderId),
+      features: template.features?.map(f=>({...f,id:'feature_'+uid(),effects:f.effects.map(cloneStatusEffect),
+        actions:copyActions(f.actions||[],cloneAction),localVariables:f.localVariables?.map(cloneLocalVariable)})),
       generalItems: (template.generalItems || []).map((item) => normalizeGeneralItem({
         ...item,
         id: `gen_${uid()}`,
@@ -6821,7 +6847,10 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     for (const group of ['inventory','generalItems'] as const) {
       template[group]?.forEach((item,index) => itemIds.set(item.id, newChar[group]![index].id));
     }
-    for (const entry of [...newChar.spells!, ...newChar.inventory!, ...newChar.generalItems!, ...newChar.statuses!]) {
+    for(const item of newChar.inventory||[])if(item.liquidId)item.liquidId=itemIds.get(item.liquidId)||'';
+    for(const f of newChar.features||[])if(f.rewards)f.rewards={
+      start:itemIds.get(f.rewards.start||''),end:itemIds.get(f.rewards.end||'')};
+    for (const entry of [...newChar.features||[],...newChar.spells!, ...newChar.inventory!, ...newChar.generalItems!, ...newChar.statuses!]) {
       for (const action of entry.actions || []) {
         if (!isAutomation(action.automation)) continue;
         action.automation = structuredClone(action.automation);
@@ -6901,6 +6930,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
       scripts: charScripts,
       scriptFolders,
       collapsedScriptFolderIds: collapsedScriptFolders,
+      ...(features.length||selectedCharacter?.features?{features}:{}),
       statuses: charStatuses,
       statusFolders,
       collapsedStatusFolderIds: collapsedStatusFolders,
@@ -7591,18 +7621,19 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
       const sheet: Sheet = {
         tags:charTags,curseImmune,
         inCombat, bars, values: finalContext, attributes: [...mainAttrs,...secondaryAttrs,...skills,...otherAttrs,...resistances.map(r=>({...r,favorite:false}))],
-        spells: charSpells, inventory: charInventory, generalItems: charGeneralItems, statuses: charStatuses,
+        features, inventoryFolders, spells: charSpells, inventory: charInventory, generalItems: charGeneralItems, statuses: charStatuses,
       };
       const choices = targets(sheet);
       const instrument = instrumentEffects(sheet.inventory.filter(i=>!gearDisabled(i,charStatuses)));
       const prompts = battlePrompts(sheet.inventory);
       const editingAction = studio && studio !== 'import'
-        ? sheet[studio.source].find(entry => entry.id === studio.entryId)?.actions?.find(a => a.id === studio.actionId)
+        ? sheet[studio.source]?.find(entry => entry.id === studio.entryId)?.actions?.find(a => a.id === studio.actionId)
         : undefined;
       const saveAutomation = (automation?: Automation,battleEvent?: CharacterAction['battleEvent']) => {
         if (!isCharacterOwner || !studio || studio === 'import') return;
         const update = { spells: updateSpellAction, generalItems: updateGeneralAction, inventory: updateInventoryAction, statuses: updateStatusAction };
-        update[studio.source](studio.entryId, studio.actionId, current => ({ ...current, automation, battleEvent }));
+        if(studio.source==='features')setFeatures(old=>old.map(f=>f.id!==studio.entryId?f:{...f,actions:f.actions?.map(a=>a.id===studio.actionId?{...a,automation,battleEvent}:a)}));
+        else update[studio.source](studio.entryId, studio.actionId, current => ({ ...current, automation, battleEvent }));
         setStudio(null);
         setActionNotice('Action updated.');
       };
@@ -7641,7 +7672,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
           const paid = executeAction(testing ? structuredClone(sheet) : sheet, source, entryId, actionId, count,option,units,ingredients,customText);
           const warnings=warning(sheet.bars,paid.bars);
           if(!testing&&warnings.length&&!window.confirm(warnings.join('\n')+'\nDevam edilsin mi?'))return;
-          const entry = sheet[source].find(e => e.id === entryId)!;
+          const entry = sheet[source]!.find(e => e.id === entryId)!;
           const used = paid.resolvedAction;
           const resolution = used.rollResolution;
           const rolledFormulas = used.macros || [];
@@ -7680,6 +7711,15 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                 paid.statuses.push(status);
               }
             }
+          }
+          const hook=used.mechanic==='sandevistan'?0:hookDamage(sheet.statuses,movementSpend(sheet.bars,paid.bars));
+          if(hook){
+            const hit=applyEffects({...selectedCharacter,...sheet,bars:paid.bars,statuses:paid.statuses,inventory:paid.inventory},
+              [{kind:'damage',amount:hook,type:'Bleed',mechanic:'hookBleed'}]);
+            paid.statuses=hit.sheet.statuses||[];
+            paid.bars=hit.sheet.bars!;
+            paid.inventory=hit.sheet.inventory!;
+            used.resultText=[used.resultText,'Hook Needle · '+hit.summary].filter(Boolean).join(' · ');
           }
           const prevented:string[]=[];
           for(const status of paid.statuses){
@@ -7767,7 +7807,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
               for (const [index,macro] of formulas.entries()) {
                 const sequence = next.resonating && /\d*d\d+/i.test(macro.formula)
                   ? (index < rolledFormulas.length ? '1. ' : '2. ') : '';
-                const result = executeCharacterMacro(macro, finalContext, ids, calculationContext);
+                const result = used.mechanic==='naturalCheck'?evaluateCharacterMacro(macro,finalContext,ids,calculationContext,0):executeCharacterMacro(macro, finalContext, ids, calculationContext);
                 eventRolls.push(castRoll(entry,macro,result,instrument.bonus));
                 const value = result.dc!==undefined ? result.total+' / DC '+result.dc+' · '+(result.total>=result.dc?'Başarılı':'Başarısız')
                   : macro.resultFormat === 'percent' ? '%' + result.total : String(result.total);
@@ -7787,6 +7827,17 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                 rolls.push(result);
               }
             }
+            const failure=equipmentFailure(used.mechanic,eventRolls[0]);
+            if(failure.length){
+              outcomes.push(failure.map(op=>op.status?.name??op.amount+' hasar').join(' · ')+(onBattleResult?' · Sohbetten uygula':''));
+              if(!onBattleResult){
+                const consequence=applyEffects({...selectedCharacter,...sheet,bars:next.bars,statuses:next.statuses,inventory:next.inventory},failure);
+                next.statuses=consequence.sheet.statuses||[];
+                next.bars=consequence.sheet.bars||[];
+                next.inventory=consequence.sheet.inventory||[];
+              }
+            }
+            if(again&&!testing&&used.mechanic==='endurance'&&!onBattleResult)setBars(next.bars);
             if (rolled) details.push('Roll: ' + rolled.total + ' (' + rolled.formula + ')');
             for (const status of next.statuses.filter(s=>!sheet.statuses.some(old=>old.id===s.id))) details.push('Applied ' + status.name);
             const apply = <T extends CustomAttribute,>(attr: T) => {
@@ -7800,6 +7851,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
               setSkills(skills.map(apply));
               setOtherAttrs(otherAttrs.map(apply));
               setResistances(resistances.map(apply));
+              if(next.features&&!again)setFeatures(next.features);
               setCharGeneralItems(next.generalItems);
               setCharSpells(next.spells);
             }
@@ -7966,7 +8018,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
         }
       });
 
-      (charStatuses || []).forEach((status) => {
+      [...charStatuses,...features].forEach((status) => {
         if ((status.active ?? true) === false) return;
         const statusLocalContext = getLocalVariableContext(status.localVariables, finalContext);
         (status.effects || []).forEach((effect) => {
@@ -9337,6 +9389,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
             setStartingBattle(false);
             setBattle({...plan.battle,initiative:initiative.total});
             setBars(plan.bars);
+            setCharInventory(items=>rewardStock(items,features,'start'));
             setInCombat(true);
             setCastReport(null);
             addRollResults(initiative,true);
@@ -9752,7 +9805,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                 setCharInventory(expireFollowUps);
                 setLastRoll(undefined);
                 if (inCombat) exitCombat();
-                else setInCombat(true);
+                else {setCharInventory(items=>rewardStock(items,features,'start'));setInCombat(true);}
                 setActionNotice((inCombat ? 'Savaş dışında AP harcanmaz.' : 'Savaşta AP harcanır.'));
               }}>
               {inCombat ? 'Savaşta · AP açık' : 'Savaş dışı · AP yok'}
@@ -10132,7 +10185,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
         )}
 
         <div className="space-y-8">
-          {activeSheetTab==='bio'&&activeBioSubTab==='tags'&&<CombatTags tags={charTags} change={setCharTags} inventory={charInventory} gear={setCharInventory} statuses={charStatuses} update={setCharStatuses} editable={isCharacterOwner}/>}
+          {activeSheetTab==='bio'&&activeBioSubTab==='tags'&&<CombatTags features={features} folders={inventoryFolders} tags={charTags} change={setCharTags} inventory={charInventory} gear={setCharInventory} statuses={charStatuses} update={setCharStatuses} editable={isCharacterOwner}/>}
           {activeSheetTab === 'bio' && activeBioSubTab === 'play' && (
             <>
             <PlayUtilities key={selectedCharacter.id} character={selectedCharacter} sheet={sheet} choices={choices}
@@ -10144,7 +10197,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
               id,name,value:finalContext[id] ?? 0,immunity:immunities.has(id)
             }))}/>} reportKey={castReport?.key} key={selectedCharacter.id + lastImport} latest={lastImport} sheet={sheet} choices={choices} renderAction={actionButtons}
               openImport={isCharacterOwner ? () => setStudio('import') : undefined}
-              openTab={source => {if(source==='statuses')setActiveStatusCategoryId(null);setActiveSheetTab(source === 'generalItems' ? 'inventory' : source)}}
+              openTab={source => {if(source==='features')return;if(source==='statuses')setActiveStatusCategoryId(null);setActiveSheetTab(source === 'generalItems' ? 'inventory' : source)}}
               visible={(entry,source) => !entry.hidden && isFolderVisible(
                 source === 'spells' ? spellFolders : source === 'statuses' ? statusFolders : inventoryFolders,
                 'folderId' in entry ? entry.folderId : null)}
@@ -12187,10 +12240,16 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                               <input
                                 type="text"
                                 aria-label={'Current ' + bar.name}
+                                onBlur={()=>{
+                                  if(bar.id==='bar_pressure'&&has(charStatuses,'Sandevistan')&&!(Number(bar.currentValue)>=10)){
+                                    setBars(ss=>ss.map(b=>b.id===bar.id?{...b,currentValue:'10'}:b));
+                                    setActionNotice('Sandevistan · En az 10 Pressure');
+                                  }
+                                }}
                                 value={bar.currentValue}
                                 onChange={(e) => {
                                   const next = [...bars];
-                                  next[actualIndex].currentValue = e.target.value;
+                                  next[actualIndex]={...bar,currentValue:e.target.value};
                                   setBars(next);
                                 }}
                                 className="w-full bg-stone-900/60 border border-stone-800 rounded px-2 py-1 text-sm font-mono text-amber-100 focus:outline-none"

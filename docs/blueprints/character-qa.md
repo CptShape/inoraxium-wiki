@@ -80,7 +80,7 @@ Aşağıdaki tablo mevcut otomasyonun kapsadığı davranışı ve test edilecek
 | Ayrton | Age Manipulation savaş dışında istekli INT 9+, isteksizde karşılaştırma. Savaşta yüksek MOD +2. Çocuk/yaşlı durumunda WIS hariç beş MOD −3. Body Elasticity 4,5 m'de +1, 6 m'de +2, bir sonraki uygun zara tek kullanım. Blood/O₂ tüm ilgili actionlarda bar ve eşik uyarısı. |
 | Ayrton | Hemorrphology tarif miktarı 0 olsa da üretilebilir. Blood maliyeti tarif başına; Lumen doz adedi seçilir, seçilen iksirin Blood maliyeti dozla çarpılır. Sinomorph ilk kullanım 2 AP, tekrarlar açıklamaya göre. Sinomorph'ların karmaşık sonuçları ve Eccessive Evolution debuff seçimi açık iş olarak tutulur. |
 | Aldric | A.E.G.I.S. FRAME iğne/kapsül modülü uygun kaynağı seçer, 2 AP ve bir mühimmat. Pressure açıklamada harcama öngörülmedikçe yalnız bonus verir. Arcane Catcher INT 18 başarılı, başarısızlıkta depolanan hasarı mesajı açan kişi girer. Başarıda asıl büyü kilitlenir ve 2 AP ile aynı gruplar fırlatılır. |
-| Aldric | Risk Analysis, Project Analysis, Kinetic Calculation, Anti-projectile Field ve Rebalance konuya özgü bağlı statüleri kullanır. Field seviyeye göre engeller/yarılar veya geçirir, yakalanan nesne tek kullanımlık alınır/bırakılır. D-02 hasarda STR kontrolü ve koşullu yürüyüş DEX kontrolü, başarısız yürüyüşte turu DM bitirir. H-03 hareket kanaması ve maksimum MAP kontrolü kısmen manuel. |
+| Aldric | Risk Analysis, Project Analysis, Kinetic Calculation, Anti-projectile Field ve Rebalance konuya özgü bağlı statüleri kullanır. Field seviyeye göre engeller/yarılar veya geçirir, yakalanan nesne tek kullanımlık alınır/bırakılır. D-02 hasarda STR kontrolü ve koşullu yürüyüş DEX kontrolü, başarısız yürüyüşte turu DM bitirir. H-03 hareket kanaması ve maksimum MAP kontrolü otomatik. |
 
 ### Bağlı kayıt kontrolü
 
@@ -135,3 +135,11 @@ Gideon Blackwood (NEW) üzerinde çalış. Canlı oyun durumu ve orijinal sheet'
 
 İlk test bulgumu paylaşacağım. Ondan sonra ilgili action'a odaklanarak ilerleyelim.
 ~~~
+
+## Aldric için ek kontroller
+
+1. Play → Yetenek içinde oturum gelirini Test Mode ile dene. 2.000 Gold ve 5 Tinkers Tools tek kaynaktan gelir. Rune Reading yalnız INT +3 verir. IMMORTAL WIS MOD +3 ve Yaşlanmaz sağlar. Savaş başında bir araç, bitiminde bir Material Kit eklenir.
+2. Vindicator kaskının 1.080 zırhını bir kez say. Aerofall arka saldırı için iki kez %20 azaltır. Hakkı bitince 2 araçla tamir et. Yüksek Kontrol 1 Reaction karşılığında sonraki saldırıya +4 AC sağlar. Emergency Kiss düşme olayını bir kez engeller. River Lane ile yenile.
+3. Can iksirlerinin yedi nadirliği stok sıfırken hazırlanamaz. Bir adet ekle, 1 AP ile hazırla, ücretsiz enjekte et. Stok bir azalır ve yeniden hazırlamak gerekir. Decay varken iyileşme hasara döner. Hazır can iksiri varken Downed sohbet uyarısını ve elle karar vermeyi kontrol et.
+4. Şok Dalgası 15 Pressure altındayken çalışmaz. Tek atış 2 AP, basınç harcamaz. Sandevistan, ikinci ve üçüncü açılış zarları, Long Rest, Atölye geliştirmeleri, Obscura hasar kesintisi, D-02 ve F-04 Core istisnaları ayrıca kontrol edilir.
+5. Mühimmat üretimini stok sıfırken de dene. Her adet 2 araç. H-03 etkinken maksimum MAP yarıya iner, tracker üzerinden 1 MAP düşürünce ilk gerçek hasarın yarısı tekrar direnç düşmeden uygulanır. S-02 isabet zarı 18 üzerindeyse itme hatırlatır. E-03 sıradan ses kaydı ve yüksek ses ayrı seçeneklerdir.

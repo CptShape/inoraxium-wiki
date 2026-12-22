@@ -1,8 +1,9 @@
 import {STATS} from './battleEncounter';
 export type Stat = typeof STATS[number];
-export type TargetStatus = {grantsImmunity?:string;turnDamage?:number;tags?:string[];speech?:boolean; upgrade?:string; capture?:'store'|'throw';forceHeavy?:boolean;armorSuppressedUntilTurn?:boolean; name:string; description?:string; rounds?:number; modifiers?:Record<string,number>; rollModifier?:number};
+export type TargetStatus = {damageType?:string;grantsImmunity?:string;turnDamage?:number;tags?:string[];speech?:boolean; upgrade?:string; capture?:'store'|'throw';forceHeavy?:boolean;armorSuppressedUntilTurn?:boolean; name:string; description?:string; rounds?:number; modifiers?:Record<string,number>; rollModifier?:number};
 export type Operation = {
   kind:'drainMovement'|'gainMovement'|'bleed'|'damage'|'heal'|'healPercent'|'armorPercent'|'currentHpDamage'|'armor'|'setArmor'|'restoreArmor'|'status';
+  reaction?:boolean;pushAbove?:number;
   whipHeal?:number;forcedCritical?:boolean;
   mechanic?:string;
   spell?:boolean; level?:number; weapon?:boolean; projectile?:boolean;dexAttack?:boolean;
@@ -22,7 +23,7 @@ export type ShieldChoice={row:string;shieldId:string;decision:'spend'|'keep'};
 export type ScorchChoice = {row:string;multiplier:1|3;automatic?:boolean};
 export type CleanseChoice = {row:string;statusIds:string[];knownIds?:string[]};
 export type AlternativeChoice = {row:string;automatic:boolean};
-export type TargetDecision={row:string;longLook?:boolean;advantage?:boolean;beam?:boolean;pull?:boolean;manual?:boolean};
+export type TargetDecision={row:string;rear?:boolean;cloak?:boolean;longLook?:boolean;advantage?:boolean;beam?:boolean;pull?:boolean;manual?:boolean};
 export type Selection = {decisions?:TargetDecision[];casterClass?:'sorcerer'|'wizard'|'other';spear?:'activate'|'inject'|'remove'|'leave';sourceMessage?:{id:string;revision:number};dose?:string;statusId?:string;itemId?:string;skip?:boolean;alternativeChoice?:AlternativeChoice;commandFatal?:string[];cleanse?:CleanseChoice[];scorch?:ScorchChoice[];shields?:ShieldChoice[];age?:number;extreme?:boolean;willing?:boolean;stored?:number;targets:string[];combo:boolean};
 export type Proposal = {author:string; choices:Selection[]};
 export type CastRoll = Pick<Operation,'attackMode'|'attackDice'> & {expression?:string;extra?:number;dc?:number;name:string;value:number;natural?:number;type?:string;healPercent?:boolean;bonus?:boolean};
@@ -43,7 +44,7 @@ function validOp(op:Operation) {
   if(op.attackDice!==undefined&&(!Array.isArray(op.attackDice)||!op.attackDice.length||op.attackDice.length>2||op.attackDice.some(x=>!number(x)||x<1||x>20)))return false;
   if(op.mechanic!==undefined&&!short(op.mechanic,60))return false;
   if([op.forcedCritical,op.spell,op.weapon,op.projectile,op.dexAttack,op.redirect,op.ignoreAC].some(v=>v!==undefined&&typeof v!=='boolean'))return false;
-  if([op.level,op.actorMod,op.advantageRoll,op.disadvantageRoll,op.protectorStamp].some(v=>v!==undefined&&!Number.isSafeInteger(v)))return false;
+  if([op.level,op.pushAbove,op.actorMod,op.advantageRoll,op.disadvantageRoll,op.protectorStamp].some(v=>v!==undefined&&!Number.isSafeInteger(v)))return false;
   for(const tags of [op.actorTags,op.status?.tags])if(tags!==undefined&&(!Array.isArray(tags)||!tags.every(t=>short(t))))return false;
   if (op.natural!==undefined&&!number(op.natural) || op.attack!==undefined && !number(op.attack) || op.type!==undefined && !short(op.type,50)) return false;
   if (op.save && (!STATS.includes(op.save.stat)||!number(op.save.dc))) return false;
@@ -55,7 +56,7 @@ function validOp(op:Operation) {
   const s=op.status;
   if(s?.grantsImmunity!==undefined&&(!short(s.grantsImmunity,60)||!/^resistance_[a-z0-9_]+$/.test(s.grantsImmunity)))return false;
   return !!s && (!s.upgrade||short(s.upgrade)) && (s.speech===undefined||s.speech===true) && (s.capture===undefined||s.capture==='store'||s.capture==='throw') && (s.forceHeavy===undefined||s.forceHeavy===true) && (!s.armorSuppressedUntilTurn||s.armorSuppressedUntilTurn===true) && short(s.name) && (!s.description || short(s.description,1000)) &&
-    (s.rounds===undefined || (number(s.rounds)&&s.rounds>0)) && (s.turnDamage===undefined||number(s.turnDamage)&&s.turnDamage>=0) && (s.rollModifier===undefined || number(s.rollModifier)) &&
+    (s.rounds===undefined || (number(s.rounds)&&s.rounds>0)) && (s.damageType===undefined||short(s.damageType,50)) && (s.turnDamage===undefined||number(s.turnDamage)&&s.turnDamage>=0) && (s.rollModifier===undefined || number(s.rollModifier)) &&
     Object.entries(s.modifiers||{}).every(([key,v])=>/^[a-zA-Z0-9_-]{1,80}$/.test(key)&&number(v));
 }
 // Only declarative, bounded effects can cross the player → DM boundary.
@@ -77,7 +78,7 @@ export function validSelection(groups:EventGroup[],choices:Selection[]) {
     if(c?.casterClass!==undefined&&!['sorcerer','wizard','other'].includes(c.casterClass))return false;
     if(c?.decisions!==undefined&&(!Array.isArray(c.decisions)||!Array.isArray(c.targets)||c.decisions.length>c.targets.length||
       new Set(c.decisions.map(d=>d?.row)).size!==c.decisions.length||
-      c.decisions.some(d=>!d||!c.targets.includes(d.row)||[d.longLook,d.advantage,d.beam,d.pull,d.manual].some(v=>v!==undefined&&typeof v!=='boolean'))))return false;
+      c.decisions.some(d=>!d||!c.targets.includes(d.row)||[d.rear,d.cloak,d.longLook,d.advantage,d.beam,d.pull,d.manual].some(v=>v!==undefined&&typeof v!=='boolean'))))return false;
     if(c?.spear!==undefined&&(!g.fixed||g.effects[0].mechanic!=='spear'||!['inject','activate','remove','leave'].includes(c.spear)))return false;
     if(c?.sourceMessage&&(!short(c.sourceMessage.id,200)||c.sourceMessage.id.includes('/')||!number(c.sourceMessage.revision)))return false;
     if([c?.dose,c?.statusId].some(x=>x!==undefined&&!short(x,500)))return false;

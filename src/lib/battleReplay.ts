@@ -72,6 +72,7 @@ export function castReplay(entry:Entry,a:CharacterAction,rolls:CastRoll[],count:
  const {id,name,category,forcedCritical,embeddedSpellLevel,instrumentAction,arcaneCatcher,requireCheck,battleEvent,battleSettings,mechanic,isSpellCast,note,chained,speech,storedBonus,rollResolution}=a;
  const action:CharacterAction={id,name,description:/magical melodies/i.test(entry.name)?a.description:'',cost:'',usageRemaining:'',category,forcedCritical,embeddedSpellLevel,instrumentAction,
   arcaneCatcher,requireCheck,battleEvent,battleSettings,mechanic,isSpellCast,note,chained,speech,storedBonus,rollResolution,
+  ...(a.automation?.costs.some(r=>r.targetId==='bar_rap')?{automation:{costs:a.automation.costs.filter(r=>r.targetId==='bar_rap'),statuses:[],gains:[],conditions:[]}}:{}),
   macros:a.macros?.map(m=>({id:m.id,name:m.name,formula:/@dex_mod/i.test(m.formula)?'@dex_mod':''})),
   effects:a.effects?.filter(e=>targetsOthers(a,e.id)&&e.statusEntry).map(e=>({...e,statusEntry:{...e.statusEntry!,actions:[],localVariables:[]}}))};
  return {rolls,cast:{entry:source,action,count,resonant,modifier}};

@@ -260,8 +260,8 @@ export const buildCharacterFormulaContext = (character: CharacterData | null | u
     const nextValues = { ...baseValues };
     const effectBuckets: Record<string, number[]> = {};
 
-    charStatuses.forEach(status => {
-      if (suppressed(status,charStatuses,character.tags,charInventory)) return;
+    [...charStatuses,...character.features||[]].forEach(status => {
+      if ('group' in status?status.active===false:suppressed(status,charStatuses,character.tags,charInventory)) return;
       const statusLocalContext = buildLocalVariableContext(status.localVariables, sourceContext);
       (status.effects || []).forEach(effect => {
         if(effect.requiredTag&&!character.tags?.includes(effect.requiredTag))return;
