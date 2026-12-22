@@ -128,7 +128,7 @@ export function ActionStudio({ choices, action, onEdit, onImport, close }: {
     const a = draft?.actions[i] || action;
     if(action&&events.length&&!validTemplate(events,action.rollResolution?1:action.macros?.length||0)) return 'Hedef gruplarını ve etki değerlerini kontrol et.';
     return validatePlan(p, available, !!(a?.maxUsage || a?.usageRemaining),
-      !!(draft?a?.battleEvent:events)?.length || !!a?.rollResolution || !!a?.macros?.some(m => m.bardDamage || a.instrumentAction === 'bonus-damage') || !!a?.effects?.some(effect => effect.effectType === 'status' && effect.statusEntry && effect.active !== false));
+      !!a?.manualOutcome || !!(draft?a?.battleEvent:events)?.length || !!a?.rollResolution || !!a?.macros?.some(m => m.bardDamage || a.instrumentAction === 'bonus-damage') || !!a?.effects?.some(effect => effect.effectType === 'status' && effect.statusEntry && effect.active !== false));
   }).find(Boolean);
   const missing = new Map<string, Rule>();
   if (draft) for (const p of plans) for (const rule of rules(p)) {

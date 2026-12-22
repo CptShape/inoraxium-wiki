@@ -537,7 +537,7 @@ export function previewAction(entry: Entry, action: CharacterAction, choices: Ta
   if (!Number.isSafeInteger(count) || count < 1 || count > 1000000 || (count !== 1 && !saved.extraTargetAP))
     return blocked('Geçerli bir hedef sayısı gir.');
   const plan = castPlan(saved, choices, inCombat, count);
-  if ('active' in entry && entry.active === false) return blocked('Status is inactive');
+  if ('active' in entry && entry.active === false) return blocked('group' in entry?'Talent devre dışı.':'Status is inactive');
   if ('quantity' in entry && !(entry.quantity > 0) && !plan.gains.some(r=>r.kind==='item'&&r.targetId===entry.id)) return blocked('Item out of stock');
   if (action.instrumentAction && !('equipped' in entry && entry.equipped)) return blocked('Önce ekipmanı kuşan.');
   if (action.instrumentAction === 'countermelody' && !inCombat) return blocked('Yalnızca savaşta kullanılır.');

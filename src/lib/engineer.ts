@@ -4,12 +4,16 @@ import type {CharacterData,CharacterInventoryItem,CharacterBar,CharacterStatus,C
 import {gearDisabled,has,tagged} from './combatRules';
 
 export function rewardStock(items:CharacterInventoryItem[],features:CharacterFeature[]|undefined,phase:'start'|'end'){
- const ids=features?.filter(f=>f.active!==false).map(f=>f.rewards?.[phase]).filter(Boolean);
- if(!ids?.length)return items;
- return items.map(i=>ids.includes(i.id)?{...i,quantity:i.quantity+1}:i);
+ const rewards=new Map<string,number>();
+ for(const feature of features||[]){
+   const id=feature.rewards?.[phase];
+   if(id&&feature.active!==false)rewards.set(id,(rewards.get(id)||0)+1);
+ }
+ if(!rewards.size)return items;
+ return items.map(i=>rewards.has(i.id)?{...i,quantity:i.quantity+rewards.get(i.id)!}:i);
 }
 export function startRewards(sheet:CharacterData){
- if(sheet.inCombat||!sheet.features?.some(f=>f.active!==false&&f.rewards?.start))return sheet;
+ if(sheet.inCombat||!sheet.features?.some(f=>f.active!==false&&(f.rewards?.start||f.rewards?.end)))return sheet;
  return {...sheet,inCombat:true,inventory:rewardStock(sheet.inventory||[],sheet.features,'start')};
 }
 export function hasCore(c:Pick<CharacterData,'inventory'|'statuses'|'tags'>){

@@ -90,7 +90,7 @@ export function PlayUtilities(p:{
         {status}
         {versions.map((v,i)=><div key={i} className="desk-tools py-1">
           <button onClick={()=>choose(v)}>{new Date(v.time).toLocaleString('tr-TR')} · {v.fields.join(', ')}</button>
-          {chosen===v&&<><span>{v.data.name} · {v.data.spells?.length||0} büyü · {v.data.inventory?.length||0} ekipman</span>
+          {chosen===v&&<><span>{v.data.name} · {v.data.spells?.length||0} büyü · {v.data.inventory?.length||0} ekipman · {v.data.features?.length||0} talent</span>
             <button disabled={p.testing||!['Güncel','Yerel kayıt'].includes(p.sync)} onClick={()=>{
               p.restore(structuredClone(v.data),new Set(versionFields));setTab('');
             }}>Bu sürümü geri yükle</button></>}

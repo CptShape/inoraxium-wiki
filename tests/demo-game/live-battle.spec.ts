@@ -725,6 +725,12 @@ test('only an editor can enroll a sheet and the current DM edits the original un
     await expect(getDocs(collection(source,'versions'))).rejects.toMatchObject(denied);
     await dm.getByRole('button',{name:'Mire Goblin',exact:true}).click();
     const panel = dm.getByRole('region',{name:'Mire Goblin character sheet'});
+    await panel.locator('.sheet-tabs').getByRole('button',{name:'Talent',exact:true}).click();
+    const talents=panel.getByRole('region',{name:'Talent',exact:true});
+    await talents.getByText('Talent ekle').click();
+    await talents.getByLabel('Talent adı').fill('Night watch');
+    await talents.getByRole('button',{name:'Oluştur'}).click();
+    await expect.poll(async()=>(await getDocFromServer(source)).data()?.features?.[0]?.name).toBe('Night watch');
     await panel.getByRole('button',{name:'Attributes',exact:true}).click();
     await panel.getByRole('textbox',{name:'Current Combat AP',exact:true}).fill('3');
     await expect.poll(saved).toBe('3');

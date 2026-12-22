@@ -361,6 +361,7 @@ export type CharacterStatusDurationEndBehavior = 'delete' | 'deactivate';
 /** Permanent rules live outside expiring, dispellable combat statuses. */
 export interface CharacterFeature extends Pick<CharacterStatus,'id'|'name'|'description'|'effects'|'actions'|'localVariables'|'hidden'|'active'> {
   group:string;
+  grantedTraits?:string[];
   rule?:string;
   experimentRetry?:boolean;
   rewards?:{start?:string;end?:string};

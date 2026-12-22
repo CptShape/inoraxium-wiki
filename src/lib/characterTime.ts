@@ -132,6 +132,10 @@ const replenishSpellUsage = (spell: CharacterSpell, triggers: CharacterReplenish
 
 const applyReplenish = (character: CharacterData, triggers: CharacterReplenishTrigger[]): CharacterData => ({
   ...character,
+  ...(character.features?{features:character.features.map(item=>({...item,
+    actions:replenishActions(item.actions,triggers),
+    localVariables:replenishLocalVariables(item.localVariables,triggers),
+  }))}:{}),
   generalItems: (character.generalItems || []).map(item => ({
     ...item,
     actions: replenishActions(item.actions, triggers),

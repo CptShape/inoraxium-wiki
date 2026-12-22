@@ -7,10 +7,11 @@ import type {Target} from '../lib/actionBlueprint';
 export function CombatTags(p:{features?:import('../types/character').CharacterFeature[];folders?:import('../types/character').CharacterEntryFolder[];tags:string[];change:(v:string[])=>void;statuses:CharacterStatus[];update:(v:CharacterStatus[])=>void;inventory:CharacterInventoryItem[];gear:(v:CharacterInventoryItem[])=>void;editable:boolean}){
  const [q,search]=useState('');
  const matches=(v:string)=>v.toLocaleLowerCase('tr').includes(q.trim().toLocaleLowerCase('tr'));
+ const inherited=p.features?.filter(f=>f.active!==false).flatMap(f=>f.grantedTraits||[])||[];
  const granted=equipmentTraits(p.inventory,p.statuses).filter(({item,tags})=>matches(item.name)||tags.some(matches));
  const buttons=(options:string[],active:string[],save:(next:string[])=>void)=><div className="flex flex-wrap gap-2 my-3">
- {options.map(t=><button type="button" key={t} disabled={!p.editable} aria-pressed={active.includes(t)} className="rule-tag"
- onClick={()=>save(active.includes(t)?active.filter(x=>x!==t):[...active,t])}>{active.includes(t)?'✓ ':'+ '}{t}</button>)}</div>;
+ {options.map(t=><button type="button" key={t} disabled={!p.editable||active===p.tags&&inherited.includes(t)} aria-pressed={active.includes(t)||active===p.tags&&inherited.includes(t)} className="rule-tag"
+ onClick={()=>save(active.includes(t)?active.filter(x=>x!==t):[...active,t])}>{active===p.tags&&inherited.includes(t)?'✓ '+t+' · Talent':(active.includes(t)?'✓ ':'+ ')+t}</button>)}</div>;
  return <section className="play-action"><h3>Tags</h3>
  <input className="desk-search w-full p-3" type="search" placeholder="Etiket, statü veya ekipman ara…" value={q} onChange={e=>search(e.target.value)}/>
  <h4>Karakter</h4>{buttons(races.filter(matches),p.tags,p.change)}
@@ -33,15 +34,15 @@ export function CombatTags(p:{features?:import('../types/character').CharacterFe
     </fieldset>;
   })}
  </details>}
- {p.features?.some(f=>f.rule==='precision'||f.rule==='counterweight')&&<details className="my-4">
+ {p.features?.some(f=>f.active!==false&&(f.rule==='precision'||f.rule==='counterweight'))&&<details className="my-4">
   <summary>Atölye · Dürbün ve protezler</summary>
   <p>Yalnızca gerçekten geliştirilmiş ekipmanı işaretle. Dürbün saldırı zarına +1, protez kuşanıldığında +2 MAP verir.</p>
   {p.inventory.filter(i=>(i.equipped||i.scope||i.effects?.some(e=>e.id==='counterweight')||i.actions?.some(a=>a.category==='Attack'))&&matches(i.name)).map(i=>{
     const patch=(v:Partial<CharacterInventoryItem>)=>p.gear(p.inventory.map(item=>item===i?{...item,...v}:item));
     const effect=i.effects?.some(e=>e.id==='counterweight');
     return <fieldset disabled={!p.editable} className="flex gap-2 my-2 items-center" key={i.id}><strong>{i.name}</strong>
-     {i.actions?.some(a=>a.category==='Attack')&&<button className="rule-tag" aria-pressed={!!i.scope} onClick={()=>patch({scope:!i.scope})}>Dürbün</button>}
-     <button className="rule-tag" aria-pressed={!!effect} onClick={()=>patch({effects:effect?i.effects?.filter(e=>e.id!=='counterweight'):[...i.effects||[],{id:'counterweight',effectType:'attribute',targetId:'ap_movement',value:'2',active:true}]})}>Protez</button>
+     {i.actions?.some(a=>a.category==='Attack')&&(i.scope||p.features?.some(f=>f.active!==false&&f.rule==='precision'))&&<button className="rule-tag" aria-pressed={!!i.scope} onClick={()=>patch({scope:!i.scope})}>Dürbün</button>}
+     {(effect||p.features?.some(f=>f.active!==false&&f.rule==='counterweight'))&&<button className="rule-tag" aria-pressed={!!effect} onClick={()=>patch({effects:effect?i.effects?.filter(e=>e.id!=='counterweight'):[...i.effects||[],{id:'counterweight',effectType:'attribute',targetId:'ap_movement',value:'2',active:true}]})}>Protez</button>}
     </fieldset>;
   })}
  </details>}

@@ -22,6 +22,7 @@ import {castReplay,rememberRefresh} from '../lib/battleReplay';
 import {d20Check,consumeArmed} from '../lib/combatRules';
 import {gearDisabled} from '../lib/combatRules';
 import { battlePrompts, endBattleBars, type BattleResources } from '../lib/battleStart';
+import {Talents} from './Talents';
 import { ActionStudio } from './ActionStudio';
 import { CharacterImport } from './CharacterImport';
 import { ALL_FOLDERS, type FolderScope } from './RosterFolders';
@@ -224,7 +225,7 @@ interface CharacterEntryExportPayload {
 }
 
 type AttributeCalculationType = NonNullable<CustomAttribute['calculationType']>;
-type CharacterSheetTab = 'bio' | 'attributes' | 'macros' | 'scripts' | 'inventory' | 'spells' | 'statuses';
+type CharacterSheetTab = 'bio' | 'attributes' | 'macros' | 'scripts' | 'inventory' | 'spells' | 'features' | 'statuses';
 type BioSheetSubTab = 'tags' | 'play' | 'main' | 'overview' | 'gallery' | 'sprites' | 'model3d';
 type AttributeSheetSubTab = 'bars' | 'main' | 'secondary' | 'skills' | 'other' | 'resistances' | 'unassigned';
 type MacroSheetSubTab = 'main' | 'rolls' | string;
@@ -2583,6 +2584,10 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
       ...replenishSpellUsage(spell, triggers),
       actions: replenishActions(spell.actions, triggers),
       localVariables: replenishLocalVariables(spell.localVariables, triggers),
+    })));
+    setFeatures(prev=>prev.map(item=>({...item,
+      actions:replenishActions(item.actions,triggers),
+      localVariables:replenishLocalVariables(item.localVariables,triggers),
     })));
     setCharStatuses(prev => prev.map(status => ({
       ...status,
@@ -9760,7 +9765,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
               }}>
               <option value="play">Play</option><option value="tags">Tags</option><option value="attributes">Attributes</option>
               <option value="spells">Spells</option><option value="inventory">Inventory</option>
-              <option value="statuses">Statuses</option><option value="macros">Macros</option><option value="scripts">Scripts</option>
+              <option value="features">Talent</option><option value="statuses">Statuses</option><option value="macros">Macros</option><option value="scripts">Scripts</option>
               <option value="main">Main</option><option value="overview">Character Overview</option>
               {!temporary && <option value="gallery">Gallery</option>}<option value="model3d">3D Model</option><option value="sprites">Sprites</option>
             </select>
@@ -9774,6 +9779,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                 { key: 'scripts', label: 'Scripts', hint: 'Automatic status logic' },
                 { key: 'inventory', label: 'Inventory', hint: 'Gear and general items' },
                 { key: 'spells', label: 'Spells', hint: 'Magic and abilities' },
+                { key: 'features', label: 'Talent', hint: 'Permanent abilities and bonuses' },
                 { key: 'statuses', label: 'Statuses', hint: 'Effects and conditions' },
               ].map((tab) => {
                 const isActive = activeSheetTab === tab.key;
@@ -10197,7 +10203,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
               id,name,value:finalContext[id] ?? 0,immunity:immunities.has(id)
             }))}/>} reportKey={castReport?.key} key={selectedCharacter.id + lastImport} latest={lastImport} sheet={sheet} choices={choices} renderAction={actionButtons}
               openImport={isCharacterOwner ? () => setStudio('import') : undefined}
-              openTab={source => {if(source==='features')return;if(source==='statuses')setActiveStatusCategoryId(null);setActiveSheetTab(source === 'generalItems' ? 'inventory' : source)}}
+              openTab={source => {if(source==='statuses')setActiveStatusCategoryId(null);setActiveSheetTab(source === 'generalItems' ? 'inventory' : source)}}
               visible={(entry,source) => !entry.hidden && isFolderVisible(
                 source === 'spells' ? spellFolders : source === 'statuses' ? statusFolders : inventoryFolders,
                 'folderId' in entry ? entry.folderId : null)}
@@ -12424,6 +12430,16 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
           </>
           )}
 
+            {activeSheetTab==='features'&&<Talents key={selectedCharacter.id} items={features} change={setFeatures} inventory={charInventory}
+              editable={isCharacterOwner} testing={testing} combos={combos} pins={pins}
+              targets={[...mainAttrs,...mainAttrs.map(a=>({id:a.id+'_mod',name:a.name+' MOD'})),...secondaryAttrs,...otherAttrs,...skills,...resistances]}
+              action={(talent,action)=>actionButtons(talent,action,'features')}
+              onRemove={keys=>setPins(old=>old.filter(key=>!keys.includes(key)))}
+              usage={(a,update)=>renderActionUsageControls(a,update,isCharacterOwner)}
+              variables={(t,patch)=>renderLocalVariablesEditor(t.localVariables,
+                kind=>patch({localVariables:[...t.localVariables||[],createLocalVariable(kind)]}),
+                (i,update)=>patch({localVariables:t.localVariables?.map((v,j)=>i===j?update(v):v)}),
+                i=>patch({localVariables:t.localVariables?.filter((_,j)=>i!==j)}),isCharacterOwner)}/>}
             {activeSheetTab === 'statuses' && (
             <div className="border border-orange-700/35 bg-gradient-to-br from-orange-950/30 via-black/25 to-amber-950/20 p-6 rounded-2xl relative overflow-hidden shadow-[0_18px_50px_rgba(120,53,15,0.18)]">
               <div className="absolute inset-0 opacity-10 bg-[url('https://www.transparenttextures.com/patterns/parchment.png')] pointer-events-none"></div>

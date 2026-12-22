@@ -347,7 +347,7 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
       const actor=(op.amount||0)+(!outside&&int>con?2:0);
       const opponent=willing?9:check('con',con+(!outside&&con>int?2:0),die);
       messages.push('INT '+actor+(willing?' / DC ':' / CON ')+opponent);
-      if(opponent>actor||sheet.tags?.includes('Yaşlanmaz'))continue;
+      if(opponent>actor||sheet.tags?.includes('Yaşlanmaz')||sheet.features?.some(t=>t.active!==false&&t.grantedTraits?.includes('Yaşlanmaz')))continue;
 
       op.status={name:'Age Manipulation · '+origin.age,description:'Yeni yaş '+origin.age+(origin.extreme?' · Çocuk veya yaşlı':''),tags:['Magic','Transformation',...(origin.extreme?['Debuff']:[])],
         modifiers:origin.extreme?Object.fromEntries(stats.filter(k=>k!=='wis').map(k=>[k+'_mod',-3])):{}};

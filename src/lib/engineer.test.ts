@@ -47,6 +47,27 @@ describe('Engineer features and equipment',()=>{
    expect(payReroll(c,'experiment:safety')).toBe(c);
    expect(()=>payReroll(c,'experiment:wrong')).toThrow();
  });
+ it('refreshes limited talent actions on the right rest and keeps passive traits out of statuses',()=>{
+   const c=engineer();
+   c.features=[{id:'age',name:'Immortal',group:'Special',description:'',effects:[],grantedTraits:['Yaşlanmaz'],
+     actions:[{...ability('check'),usageRemaining:'0',maxUsage:'2',replenishTrigger:'long-rest',replenishAmount:'2'}]}];
+   const age=[{kind:'status' as const,mechanic:'age',amount:40,status:{name:'Age'}}];
+   expect(applyEffects(c,age,()=>1,{age:80,extreme:true}).statuses).toHaveLength(0);
+   c.features[0].active=false;
+   expect(applyEffects(c,age,()=>1,{age:80,extreme:true}).statuses).toHaveLength(1);
+   const short=applyCharacterTimeProgression(c,'short-rest');
+   expect(short.features![0].actions![0].usageRemaining).toBe('0');
+   const long=applyCharacterTimeProgression(short,'long-rest');
+   expect(long.features![0].actions![0].usageRemaining).toBe('2');
+   expect(long.features![0].active).toBe(false);
+ });
+ it('collects end-only rewards once per enabled talent',()=>{
+   const c=engineer();c.inCombat=false;
+   c.inventory!.push(gear('kit'));
+   c.features=['one','two','disabled'].map(id=>({id,name:id,group:'Craft',description:'',effects:[],active:id!=='disabled',rewards:{end:'kit'}}));
+   const end=applyCharacterTimeProgression(startRewards(c),'end-battle');
+   expect(end.inventory![1].quantity).toBe(3);
+ });
  it('grants Pressure only for paid movement, with a floor during Sandevistan and checks on repeated starts',()=>{
    const c=engineer();
    const plan={...emptyAutomation(),costs:[{kind:'bar' as const,targetId:'bar_map',amount:2,name:'Movement AP'}]};

@@ -368,8 +368,8 @@ export function PlayDesk({ inventoryFolders,testing,pins,pin,combos, changeCombo
   const [comboSearch,setComboSearch] = useState('');
   const [comboDialog,showComboDialog] = useState<ComboDialog>();
   const isCombo = filter==='Combo';
-  const filters = ['All','Ready','Favorites',...Object.values(sourceLabels).filter(label=>label!==sourceLabels.features||sheet.features?.length),'Combo'];
-  const passive=(sheet.features||[]).filter(f=>visible(f,'features')&&!f.actions?.length&&
+  const filters = ['All','Ready','Favorites',...Object.values(sourceLabels),'Combo'];
+  const passive=(sheet.features||[]).filter(f=>visible(f,'features')&&f.active!==false&&!f.actions?.length&&
     (filter===sourceLabels.features||filter==='All'&&search.trim())&&kind==='All'&&fold(f.name+' '+f.group+' '+f.description).includes(fold(search)));
   const manualRolls = ({entry,action,source}:ActionRow) => !testing && !action.automation && (action.macros || []).map((macro,i) =>
     <button key={macro.id} onClick={()=>roll(entry,action,source,i)}><Dices size={15}/>{macro.name || macro.formula}</button>);
@@ -379,7 +379,7 @@ export function PlayDesk({ inventoryFolders,testing,pins,pin,combos, changeCombo
   const pinned = ({source,entry,action}:ActionRow)=>pins.includes(actionKey({source,entryId:entry.id,actionId:action.id}));
   if (filter==='All') entries.sort((a,b)=>Number(pinned(b))-Number(pinned(a)));
   const shown = entries.filter(({ source, entry, action,displaySource }) =>
-    (filter === 'All' || (filter==='Favorites' && pinned({source,entry,action})) || (filter === 'Ready'
+    !('group' in entry&&entry.active===false) && (filter === 'All' || (filter==='Favorites' && pinned({source,entry,action})) || (filter === 'Ready'
       ? reportKey === actionKey({source,entryId:entry.id,actionId:action.id}) || !previewAction(entry,weaponChoices(action,choices),choices,sheet.inCombat).reason : sourceLabels[displaySource??source] === filter))
     && (kind === 'All' || actionKind(entry,action) === kind)
     && fold([entry.name,action.name,action.description,entry.description,...(action.options||[]).map(o=>o.label)].join(' ')).includes(fold(search)));
@@ -418,6 +418,7 @@ export function PlayDesk({ inventoryFolders,testing,pins,pin,combos, changeCombo
         {filters.map(label => <option key={label} value={label}>{label === 'All' ? 'All actions' : label}</option>)}
       </select>
       <div className="desk-tools desk-tabs">{filters.map(label => <button key={label} aria-pressed={filter === label} onClick={() => setFilter(label)}>{label==='Combo' && <ListOrdered size={15}/>}{label === 'Ready' && <CircleCheck size={14}/>}{label}</button>)}</div>
+      {filter===sourceLabels.features&&<div className="desk-tools mb-3"><button onClick={()=>openTab('features')}>Talent sayfasını aç <ChevronRight size={16}/></button></div>}
       <ComboWorkspace active={isCombo} combos={combos} rows={entries} query={comboSearch} change={changeCombos}
         dialog={comboDialog} show={showComboDialog} render={(row,stepId)=><>
           {row.action.description && <details className="action-background"><summary>Detaylar</summary><p>{row.action.description}</p></details>}

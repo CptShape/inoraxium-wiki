@@ -144,7 +144,7 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
   };
   const writeLinkedProgress = (tx:Transaction, sheet:CharacterData) => {
     const {bars,statuses,spells,inventory,generalItems,scripts} = sheet;
-    tx.update(linkedRef(sheet.id),{...stripUndefinedDeep({bars,statuses,spells,inventory,generalItems,scripts,inCombat:sheet.inCombat,updatedAt:Date.now()}) as Record<string,unknown>,battleResources:sheet.battleResources ?? deleteField()});
+    tx.update(linkedRef(sheet.id),{...stripUndefinedDeep({bars,statuses,spells,inventory,generalItems,scripts,features:sheet.features,inCombat:sheet.inCombat,updatedAt:Date.now()}) as Record<string,unknown>,battleResources:sheet.battleResources ?? deleteField()});
   };
   const remove = (id: string, uid: string, row: string) => runTransaction(db,async tx => {
     const battle = await dm(tx,id,uid,true);
@@ -208,7 +208,8 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
       await sdk.updateDoc(doc(results(id,false),entry.id),{intent:stripUndefinedDeep({author:uid,action,player,choices,source}),queued:true,revision:entry.revision+1});
       return 'Sıraya alındı · DM ekranı açıkken otomatik işlenir.';
     },
-    queued:(id:string,receive:(entries:BattleResult[])=>void)=>onSnapshot(query(results(id,false),where('queued','==',true)),snap=>{
+    // A cached intent can be identical to the server result. Listen for the cache-to-server transition too.
+    queued:(id:string,receive:(entries:BattleResult[])=>void)=>onSnapshot(query(results(id,false),where('queued','==',true)),{includeMetadataChanges:true},snap=>{
       if(!snap.metadata.fromCache)receive(snap.docs.map(d=>({...d.data(),id:d.id,private:false} as BattleResult)));
     }),
     failIntent:(id:string,entry:BattleResult)=>runTransaction(db,async tx=>{
