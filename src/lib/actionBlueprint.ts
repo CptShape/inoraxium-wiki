@@ -57,8 +57,11 @@ export interface Sheet extends Book {
   attributes: CustomAttribute[];
   values: Record<string, number>;
 }
+import {lastHit,writeHit,type Hit} from './polymorph';
+import {scales,scaleSin,sinCleansing} from './sinomorph';
 export type Target = {
-  potion?:boolean; sprint?:boolean;guard?:boolean;hasCore?:boolean;silent?:boolean;curseImmune?:boolean;ray?:boolean;inside?:boolean;critical?:boolean;overlook?:boolean;
+  collar?:boolean;breaths?:number;opportunity?:boolean; hungry?:boolean; insatiable?:boolean;phasing?:boolean;
+  ageBonus?:number;hit?:Hit;ringLocked?:boolean;combat?:boolean; potion?:boolean; sprint?:boolean;guard?:boolean;hasCore?:boolean;silent?:boolean;curseImmune?:boolean;ray?:boolean;inside?:boolean;critical?:boolean;overlook?:boolean;
   noAttack?:boolean; mist?:boolean; recharge?:boolean; offline?:boolean; poxVision?:boolean; disarmed?:boolean; decay?:boolean; corrosion?:boolean; sanctumBlock?:string; gear?:CharacterInventoryItem; disabled?:boolean; chain?:string[]; breath?:boolean;
   speech?:boolean; storedBonus?:number;
   kind: Kind;
@@ -94,8 +97,8 @@ export function targets(sheet: Sheet): Target[] {
   const storedBonus=sheet.statuses.reduce((n,s)=>n+(s.active!==false?s.storedDamage||0:0),0);
   return [
     ...sheet.bars.map(bar => ({
-      ...(bar.id==='bar_oxygen'?{breath:has(sheet.statuses,'Breath')}:{}),
-      ...(bar.id==='bar_cap'?{chain:sheet.spells.flatMap(s=>s.actions||[]).find(a=>a.grantNotes)?.sequence}:{}),
+      ...(bar.id==='bar_oxygen'?{breath:has(sheet.statuses,'Breath'),breaths:sheet.statuses.filter(s=>has([s],'Breath')&&s.durationType==='minute').length}:{}),
+      ...(bar.id==='bar_cap'?{collar:has(sheet.statuses,'No Howl'),opportunity:sheet.inCombat&&has(sheet.statuses,'Opportunity')&&!has(sheet.statuses,'Opportunity Spent'),hungry:has(sheet.statuses,'Hunger'),insatiable:has(sheet.statuses,'Insatiable'),phasing:has(sheet.statuses,'Phasing'),ageBonus:(has(sheet.statuses,'Form Affinity')?2:0)+(has(sheet.statuses,'Age Affinity')?1:0),hit:lastHit(sheet),ringLocked:has(sheet.statuses,'Ring Exhausted'),combat:sheet.inCombat,chain:sheet.spells.flatMap(s=>s.actions||[]).find(a=>a.grantNotes)?.sequence}:{}),
       ...((bar.id==='bar_hp'||bar.name.trim().toLowerCase()==='hp')?{guard:has(sheet.statuses,'Aerofall Guard'),sprint:has(sheet.statuses,'Sandevistan'),hasCore:!!hasCore(sheet),silent:has(sheet.statuses,'Silence'),ray:has(sheet.statuses,'Tempting Ray'),inside:has(sheet.statuses,'Corpse Vessel'),critical:has(sheet.statuses,'Corpse Critical'),overlook:has(sheet.statuses,'Overlook'),speech,storedBonus,decay:has(sheet.statuses,'Decay'),corrosion:has(sheet.statuses,'Armor Corrosion')&&!sheet.tags?.includes('Cüce metali'),disarmed:has(sheet.statuses,'Disarmed'),noAttack:sheet.tags?.includes('Kanıbozuk')&&has(sheet.statuses,'Restraint'),mist:has(sheet.statuses,"Mist"),recharge:has(sheet.statuses,"Wayfinder Recharge"),offline:has(sheet.statuses,'Coils Offline'),poxVision:has(sheet.statuses,'Pox-Seer'),sanctumBlock:!sheet.tags?.includes('İmparatorluk toprakları')?'Tags · İmparatorluk toprakları gerekli.':
         has(sheet.statuses,'Silence')||has(sheet.statuses,'Unconscious')||sheet.statuses.some(s=>s.active!==false&&s.spellLevel===4)?'Susturulma, baygınlık veya 4. seviye büyü ışınlanmayı engelliyor.':''}:{}),
       kind: 'bar' as const, id: bar.id, name: bar.name, base: numberValue(bar.currentValue),
@@ -274,7 +277,7 @@ export function apType(rule: Rule, choices: Target[]) {
   const target = resolve(rule, choices);
   const name = fold(target?.name ?? rule.name).replace(/[. _-]/g, '');
   if (target?.id === 'bar_cap' || /^(combatap|cap|ap|combatactionpoints?)$/.test(name)) return 'combat';
-  if (target?.id === 'bar_rap' || /^(rap|reactionap|reactionactionpoints?)$/.test(name)) return 'reaction';
+  if (target?.id === 'bar_ferferi'||target?.id === 'bar_rap' || /^(rap|reactionap|reactionactionpoints?)$/.test(name)) return 'reaction';
   if (target?.id === 'bar_map' || /^movement(ap|actionpoints?)$/.test(name)) return 'other';
 }
 
@@ -371,11 +374,24 @@ export function prepareAction(base:CharacterAction,choices:Target[],index=0,unit
   const loading=base.magazine==='load';
   const paid=[...plan.costs,...costs.map(r=>loading?{...r,amount:r.amount*units}:r)].map(scale);
   const extra:Rule[]=[];
-  if(variable && !['craftAmmo','pressure'].includes(base.mechanic||'') && !loading && (units!==0 || variable.min>0))(variable.gain?extra:paid).push({kind:'bar',name:variable.label,targetId:variable.bar,overflow:variable.gain?'clamp':undefined,
+  if(variable && !scales[base.mechanic||''] && !['craftAmmo','pressure'].includes(base.mechanic||'') && !loading && (units!==0 || variable.min>0))(variable.gain?extra:paid).push({kind:'bar',name:variable.label,targetId:variable.bar,overflow:variable.gain?'clamp':undefined,
     amount:Number.isSafeInteger(units)&&units>=variable.min?units:NaN});
   const picked:CharacterAction={...base,...patch,effects:statusEffects??base.effects,
     dose:doseId?{id:doseId,quantity:loading?units:-1}:undefined,name:label?base.name+' · '+label:base.name,options:undefined,spend:undefined,
     automation:{...plan,conditions:[...plan.conditions,...conditions],costs:paid,gains:[...plan.gains,...gains,...extra].map(scale)}};
+  if(variable&&scales[base.mechanic||'']){
+    const extra=index===0?units:0;
+    if(extra!==0)picked.automation!.gains.push({kind:'bar',name:'Ek Mutagen',targetId:'bar_mutagen',amount:Number.isSafeInteger(extra)&&extra>0?extra:NaN,overflow:'allow'});
+    scaleSin(picked,extra);
+  }
+  if(picked.mechanic==='sleepSix'&&choices.some(t=>t.hungry)){
+    const bar=choices.find(t=>t.id==='bar_mutagen')!;
+    const amount=Math.min(bar.base,Math.max(0,Math.floor((bar.max||0)/2)-1));
+    picked.automation!.costs=amount?[{kind:'bar',name:'Mutagen',targetId:'bar_mutagen',amount}]:[];
+  }
+  if(picked.mechanic==='insatiable'||choices.some(t=>t.insatiable)){
+    picked.automation!.gains=picked.automation!.gains.map(g=>g.targetId==='bar_mutagen'?{...g,overflow:'clamp'}:g);
+  }
   if(variable&&(base.mechanic==='craftAmmo'||base.mechanic==='pressure')){
     const qty=Number.isSafeInteger(units)&&units>=variable.min?units:NaN;
     const multiply=(rule:Rule)=>({...rule,amount:rule.amount*qty});
@@ -426,6 +442,25 @@ export function prepareAction(base:CharacterAction,choices:Target[],index=0,unit
     }
     if(picked.mechanic==='lustCharge')picked.resultText='Şehvet '+Math.min(10,charges+1)+' / 10';
   }
+  if(picked.mechanic==='age'||picked.mechanic==='ageOutside'){
+    const bonus=choices.find(t=>t.ageBonus)?.ageBonus;
+    if(bonus)picked.macros=picked.macros?.map(m=>m.formula==='1d20 + @int_mod'?{...m,formula:m.formula+' + '+bonus}:m);
+  }
+  if(picked.mechanic==='absorbLast'){
+    const hit=choices.find(t=>t.hit)?.hit;
+    if(hit)picked.previewText=picked.resultText='Geri al · Zırh +'+hit.armor+' · HP +'+hit.hp+' · Ardından '+(hit.armor+hit.hp)+' HP iyileşme';
+  }
+  if(picked.mechanic==='jump'){
+    const distance=choices.find(t=>t.id==='ap_movement')?.value;
+    if(choices.some(t=>t.combat))picked.macros=[];
+    if(Number.isFinite(distance))picked.resultText=picked.previewText=distance+' m · Düşme hasarı geçerli';
+  }
+  if(picked.mechanic==='evolution'){
+    const bar=choices.find(t=>t.id==='bar_mutagen');
+    const risk=Math.min(100,Math.max(0,10*((bar?.base||0)-(bar?.max??Infinity))));
+    picked.previewText='Kalıcı etki riski %'+risk;
+    picked.macros=[{id:picked.id,name:'Kontrol',formula:'1d20'},{id:picked.id+'-risk',name:'Risk (%)',formula:String(risk)}];
+  }
   if(picked.mechanic==='reload'){
     const map=choices.some(t=>t.overlook);
     picked.automation!.costs=[{kind:'bar',name:map?'Movement AP':'Combat AP',targetId:map?'bar_map':'bar_cap',amount:1}];
@@ -457,6 +492,12 @@ export function prepareAction(base:CharacterAction,choices:Target[],index=0,unit
   }
   if(loading)picked.resultText=units+' doz '+label+' dolduruldu.';
   if(variable)picked.macros=picked.macros?.map(m=>({...m,formula:m.formula.split('$units').join(String(units))}));
+  if(choices.some(t=>t.opportunity)&&choices.some(t=>t.gear?.actions?.some(a=>a.id===base.id))&&
+      (picked.category==='Attack'||picked.macros?.some(m=>/^attack\b/i.test(m.name)))){
+    picked.automation!.costs=picked.automation!.costs.filter(r=>apType(r,choices)!=='combat');
+    picked.previewText='Wrath · İlk silah saldırısı ücretsiz';
+    picked.freeStrike=true;
+  }
   return picked;
 }
 
@@ -471,6 +512,7 @@ export function previewAction(entry: Entry, action: CharacterAction, choices: Ta
     }
     action=prepareAction(action,choices);
   }
+  if(!action.freeStrike&&choices.some(t=>t.opportunity)&&'equipped' in entry)action=prepareAction(action,choices);
   if(!action.speech&&choices.some(t=>t.speech))action=prepareAction(action,choices);
   if(action.battleEvent?.length&&!validTemplate(action.battleEvent,action.macros?.length??0))return blocked('Geçersiz hedef veya zar bağlantısı');
   if('loveHurts' in entry&&entry.loveHurts){
@@ -482,6 +524,10 @@ export function previewAction(entry: Entry, action: CharacterAction, choices: Ta
     if(['curseSave','freeBlade'].includes(action.mechanic||'')&&!sword.bound)return blocked('Lanet yok.');
     if(action.mechanic==='whipHook'&&!sword.whip)return blocked('Önce BDSM moduna geç.');
   }
+  if(isAutomation(action.automation)&&action.automation.costs.some(r=>r.targetId==='bar_ferferi')&&!choices.some(t=>t.gear?.equipped&&!t.disabled&&t.gear.quantity>0&&t.gear.actions?.some(a=>a.mechanic==='ringSpend')))return blocked('Önce Ferferi yüzüğünü kuşan.');
+  if(action.mechanic==='sleepSix'&&choices.some(t=>t.id==='bar_mutagen'&&t.base===0))return blocked('Mutagen zaten 0.');
+  if(action.mechanic==='phase'&&choices.some(t=>t.phasing))return blocked('Geçiş zaten aktif.');
+  if(action.mechanic==='absorbLast'&&!choices.some(t=>t.hit))return blocked('Henüz geri alınabilecek hasar yok.');
   if(action.mechanic==='sim'){
     const liquid=choices.find(t=>t.potion&&t.id===action.liquidId);
     if(!liquid||liquid.disabled||liquid.base<1)return blocked('Stokta olan bir iksir seç.');
@@ -523,6 +569,8 @@ export function previewAction(entry: Entry, action: CharacterAction, choices: Ta
   const air=choices.find(t=>t.id==='bar_oxygen');
   if(air&&air.base<=100)return blocked('Baygın · O₂ desteği gerekli.');
   if(air&&air.base<=200&&!action.name.endsWith('Nefes al'))return blocked('O₂ düşük · Yalnız nefes alabilirsin.');
+  if(action.mechanic==='breathe'&&!inCombat&&(air?.breaths||0)>=10)return blocked('Dakikada en fazla 10 nefes.');
+  if(choices.some(t=>t.collar)&&/\b(howl|uluma)\b/i.test(entry.name+' '+action.name))return blocked('Kurtadam Tasması · Uluyamazsın.');
   if(action.name.endsWith('Nefes al')&&air?.breath&&inCombat)return blocked('Bu tur nefes aldın.');
   if(choices.some(t=>t.id===entry.id&&t.disabled))return blocked('Büyülü eşya devre dışı.');
   if(action.mechanic==='stab'&&!action.macros?.some(m=>m.name.startsWith('Damage'))&&!weaponChoices(action,choices).options?.length)return blocked('Silah saldırısı bulunamadı.');
@@ -552,6 +600,17 @@ export function previewAction(entry: Entry, action: CharacterAction, choices: Ta
     const target = resolve(rule, choices)!;
     if (!Number.isFinite(target.value) || !matches(target.value, rule))
       return blocked(target.name + ' ' + rule.operator + ' ' + rule.amount + ' required · current ' + target.value);
+  }
+  if(choices.some(t=>t.ringLocked)&&[...plan.costs,...plan.gains].some(r=>apType(r,choices)==='reaction'))return blocked('Ferferi · Long Rest’e kadar Reaction kapalı.');
+  if(action.mechanic==='absorbLast'){
+    const {armor,hp}=choices.find(t=>t.hit)!.hit!;
+    const health=choices.find(t=>t.id==='bar_hp')!;
+    const shield=choices.find(t=>t.id==='bar_armor');
+    const life=health.base+hp;
+    const armorNow=(shield?.base||0)+armor;
+    const decay=health.decay?hp+armor:0;
+    if(shield)changes.set(key(shield),Math.max(0,armorNow-decay));
+    changes.set(key(health),decay?life-Math.max(0,decay-armorNow):Math.max(life,Math.min(health.max??life,life+hp+armor)));
   }
   // All costs must be affordable before any gains are credited.
   for (const [sign, group] of [[-1, plan.costs], [1, plan.gains]] as const) {
@@ -605,6 +664,13 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
   const { reason, changes } = previewAction(entry, action, choices, sheet.inCombat, count);
   if (reason) throw Error(reason);
   const objectName=customText.trim().replace(/\s+/g,' ');
+  if(action.detailPrompt){
+    if(!objectName||objectName.length>100)throw Error(action.detailPrompt);
+    action.resultText=[objectName,action.resultText].filter(Boolean).join(' · ');
+    action.automation={...action.automation,statuses:action.automation.statuses.map(s=>({...s,description:action.resultText||objectName}))};
+    action.battleEvent=action.battleEvent?.map(g=>({...g,effects:g.effects.map(e=>e.status?
+      {...e,status:{...e.status,description:[objectName,e.status.description].filter(Boolean).join(' · ')}}:e)}));
+  }
   if(action.mechanic==='mending'){
     if(!objectName||objectName.length>100)throw Error('Tamir edilecek nesneyi yaz.');
     if(action.triedObjects?.some(v=>fold(v)===fold(objectName)))throw Error('Bugün bu nesne için Mending denendi.');
@@ -643,6 +709,12 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
       id: freshId(), effectType: 'attribute', targetId: resolve(r, choices)!.id, value: String(r.amount), active: true,
     })),
   }));
+  if(source==='statuses'&&action.mechanic==='situationalDie'){
+    const disadvantage=has([entry as CharacterStatus],'Situational Disadvantage');
+    applied.push({id:freshId(),name:'Sonraki zar · '+(disadvantage?'Dezavantaj':'Avantaj'),description:entry.name,armedMode:disadvantage?'disadv':'adv',active:true,effects:[],duration:'1',durationType:'short-rest',durationEndBehavior:'delete',tags:['Potion Roll']});
+  }
+  if(action.mechanic==='phase'&&applied[0])applied[0].pending='Koşmaya başla · Koşarken saldırılar isabet etmez';
+  if(action.freeStrike)applied.push({id:freshId(),name:'Wrath · Ücretsiz saldırı kullanıldı',effects:[],description:'Tur sonunda yenilenir.',durationType:'round',duration:'1',durationEndBehavior:'delete',tags:['Opportunity Spent'],active:true});
   if(action.mechanic==='temptingRay')applied.push({id:freshId(),folderId:null,name:'Tempting Ray',description:'Işın 1 tur açık. Görüş hattını ve 5 m çekim alanını takip et.',duration:'1',durationType:'round',durationEndBehavior:'delete',spellLevel:4,active:true,effects:[],tags:['Magic','Tempting Ray']});
   if(action.mechanic==='coilShot'){
     if(!sheet.inCombat||has(sheet.statuses,'Coils Used')||has(sheet.statuses,'Coils Offline')||
@@ -657,6 +729,7 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
     const length=1.5*((sheet.values.con_mod||0)+1);
     applied.push({id:freshId(),name:'Body Elasticity',description:'Uzamış uzvunu kullanırsan · '+length+' m',active:true,effects:[],durationType:'battle',duration:'1',pending:'Uzamış uzvunu kullanırsan',chargeBonus:1+Math.max(0,Math.floor(length/1.5)-3)});
   }
+  if(action.mechanic==='breathe'&&!sheet.inCombat)applied.push({id:freshId(),name:'Nefes',description:'Dakikada 10',active:true,hidden:true,effects:[],durationType:'minute',duration:'1',durationEndBehavior:'delete',tags:['Breath']});
   if(action.name.endsWith('Nefes al')&&sheet.inCombat)applied.push({id:freshId(),name:'Nefes',description:'Turda bir',active:true,effects:[],durationType:'round',duration:'1',tags:['Breath']});
   const spells=sheet.spells.map(s=>update(s,'spells')).map(s=>!s.actions?.some(a=>a.grantNotes)?s:{...s,actions:s.actions.map(a=>{
     if(a.grantNotes)return {...a,sequence:action.note?[...a.sequence||[],action.note].slice(-2):[]};
@@ -666,7 +739,24 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
     if(action.note&&a.id===actionId)turns.shift();
     return {...a,noteTurns:turns,usageRemaining:String(turns.length),maxUsage:String(Math.max(1,turns.length))};
   })});
-  const previous=spellTransitions(action,sheet.statuses,applied);
+  if(changes.get('bar:bar_ferferi')===0&&Number(sheet.values.bar_ferferi_current)>0){
+    const amount=50*Math.max(0,sheet.values.level||0);
+    applied.push({id:freshId(),name:'Ferferi · Reaction tükendi',description:'Long Rest’e kadar Reaction kullanılamaz. Ek zırh +'+amount,
+      tags:['Ring Exhausted'],duration:'1',durationType:'long-rest',durationEndBehavior:'delete',active:true,effects:[]});
+    changes.set('bar:bar_armor',Number(sheet.bars.find(b=>b.id==='bar_armor')?.currentValue||0)+amount);
+    changes.set('bar:bar_rap',0);
+  }
+  const bar=choices.find(t=>t.id==='bar_mutagen');
+  const overflow=bar&&bar.max!==undefined&&bar.base+action.automation.gains.filter(g=>g.targetId===bar.id).reduce((n,g)=>n+g.amount,0)>bar.max;
+  const cleanse=action.mechanic==='untouchable'?sinCleansing(sheet.statuses):sheet.statuses;
+  if(overflow&&action.mechanic==='insatiable')for(const s of applied)if(has([s],'Insatiable'))applied.splice(applied.indexOf(s),1);
+  const previous=spellTransitions(action,cleanse.filter(s=>!(overflow&&has([s],'Insatiable')||action.mechanic==='sleepSix'&&has([s],'Hunger')||source==='statuses'&&s.id===entryId&&action.mechanic==='staminaCheck')),applied);
+  if(['gas','blood','animal','phase'].includes(action.mechanic||'')&&applied.length){
+    for(const s of applied){
+      const prior=previous.findIndex(p=>p.active!==false&&p.name===s.name);
+      if(prior>=0)previous.splice(prior,1);
+    }
+  }
   for(const s of applied){s.tags??=infer(s.name);if(originLevel!==undefined)s.spellLevel=originLevel;}
   const generalItems=sheet.generalItems.map(i=>update(i,'generalItems'));
   if(action.mechanic==='blightForge'){
@@ -677,7 +767,7 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
   if(action.creates)generalItems.push({id:freshId(),name:action.creates,quantity:1,macros:[],status:'unequipped',description:entry.name});
   return {
     resolvedAction:action, resonating,
-    bars: sheet.bars.map(b => ({ ...b, currentValue: String(changes.get('bar:' + b.id) ?? b.currentValue) })),
+    bars: (action.mechanic==='absorbLast'?writeHit(sheet.bars):sheet.bars).map(b => ({ ...b, currentValue: String(changes.get('bar:' + b.id) ?? b.currentValue) })),
     paidCosts: castPlan(action.automation, choices, sheet.inCombat ?? true, count).costs,
     attributeChanges: changes,
     inventory: sheet.inventory.map(item => {

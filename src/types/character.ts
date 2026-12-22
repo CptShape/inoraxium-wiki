@@ -13,6 +13,7 @@ export interface CustomAttribute {
 }
 
 export interface CharacterBar {
+  lastHit?:import('../lib/polymorph').Hit;
   id: string;
   name: string;
   currentValue: string;
@@ -66,6 +67,8 @@ export interface ActionOption {
   description?:string;
 }
 export interface CharacterAction {
+  freeStrike?:boolean;
+  detailPrompt?:string;
   triedObjects?:string[];
   activations?:number;
   scopeApplied?:boolean;
@@ -367,6 +370,12 @@ export interface CharacterFeature extends Pick<CharacterStatus,'id'|'name'|'desc
   rewards?:{start?:string;end?:string};
 }
 export interface CharacterStatus {
+  contestWins?:number;contestLosses?:number;attackPenalty?:number;pool?:number;
+  sustained?:boolean;
+  sustain?:{target:string;stamp:number;effect:string;ap:number};
+  extraTurn?:{target:string;stamp:number;effect:string;type:'combat'|'movement'|'reaction'};
+  resumeAfter?:string;
+  extraReactionBase?:number;
   tags?:string[];
   disabledBy?:string[];
   targetRolls?:{tag:string;mode:'normal'|'adv'|'disadv';bonus:number}[];

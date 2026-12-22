@@ -1,6 +1,6 @@
 import {STATS} from './battleEncounter';
 export type Stat = typeof STATS[number];
-export type TargetStatus = {damageType?:string;grantsImmunity?:string;turnDamage?:number;tags?:string[];speech?:boolean; upgrade?:string; capture?:'store'|'throw';forceHeavy?:boolean;armorSuppressedUntilTurn?:boolean; name:string; description?:string; rounds?:number; modifiers?:Record<string,number>; rollModifier?:number};
+export type TargetStatus = {upkeep?:number;damageType?:string;grantsImmunity?:string;turnDamage?:number;tags?:string[];speech?:boolean; upgrade?:string; capture?:'store'|'throw';forceHeavy?:boolean;armorSuppressedUntilTurn?:boolean; name:string; description?:string; rounds?:number; modifiers?:Record<string,number>; rollModifier?:number};
 export type Operation = {
   kind:'drainMovement'|'gainMovement'|'bleed'|'damage'|'heal'|'healPercent'|'armorPercent'|'currentHpDamage'|'armor'|'setArmor'|'restoreArmor'|'status';
   reaction?:boolean;pushAbove?:number;
@@ -24,7 +24,7 @@ export type ScorchChoice = {row:string;multiplier:1|3;automatic?:boolean};
 export type CleanseChoice = {row:string;statusIds:string[];knownIds?:string[]};
 export type AlternativeChoice = {row:string;automatic:boolean};
 export type TargetDecision={row:string;rear?:boolean;cloak?:boolean;longLook?:boolean;advantage?:boolean;beam?:boolean;pull?:boolean;manual?:boolean};
-export type Selection = {decisions?:TargetDecision[];casterClass?:'sorcerer'|'wizard'|'other';spear?:'activate'|'inject'|'remove'|'leave';sourceMessage?:{id:string;revision:number};dose?:string;statusId?:string;itemId?:string;skip?:boolean;alternativeChoice?:AlternativeChoice;commandFatal?:string[];cleanse?:CleanseChoice[];scorch?:ScorchChoice[];shields?:ShieldChoice[];age?:number;extreme?:boolean;willing?:boolean;stored?:number;targets:string[];combo:boolean};
+export type Selection = {ideal?:string[];decisions?:TargetDecision[];casterClass?:'sorcerer'|'wizard'|'other';spear?:'activate'|'inject'|'remove'|'leave';sourceMessage?:{id:string;revision:number};dose?:string;statusId?:string;itemId?:string;skip?:boolean;alternativeChoice?:AlternativeChoice;commandFatal?:string[];cleanse?:CleanseChoice[];scorch?:ScorchChoice[];shields?:ShieldChoice[];age?:number;extreme?:boolean;willing?:boolean;stored?:number;targets:string[];combo:boolean};
 export type Proposal = {author:string; choices:Selection[]};
 export type CastRoll = Pick<Operation,'attackMode'|'attackDice'> & {expression?:string;extra?:number;dc?:number;name:string;value:number;natural?:number;type?:string;healPercent?:boolean;bonus?:boolean};
 const number = (v:unknown)=>typeof v==='number' && Number.isSafeInteger(v) && Math.abs(v)<=1e9;
@@ -54,6 +54,7 @@ function validOp(op:Operation) {
   if (op.kind==='restoreArmor') return true;
   if (op.kind!=='status') return number(op.amount);
   const s=op.status;
+  if(s?.upkeep!==undefined&&![1,2].includes(s.upkeep))return false;
   if(s?.grantsImmunity!==undefined&&(!short(s.grantsImmunity,60)||!/^resistance_[a-z0-9_]+$/.test(s.grantsImmunity)))return false;
   return !!s && (!s.upgrade||short(s.upgrade)) && (s.speech===undefined||s.speech===true) && (s.capture===undefined||s.capture==='store'||s.capture==='throw') && (s.forceHeavy===undefined||s.forceHeavy===true) && (!s.armorSuppressedUntilTurn||s.armorSuppressedUntilTurn===true) && short(s.name) && (!s.description || short(s.description,1000)) &&
     (s.rounds===undefined || (number(s.rounds)&&s.rounds>0)) && (s.damageType===undefined||short(s.damageType,50)) && (s.turnDamage===undefined||number(s.turnDamage)&&s.turnDamage>=0) && (s.rollModifier===undefined || number(s.rollModifier)) &&
@@ -75,6 +76,7 @@ export function validSelection(groups:EventGroup[],choices:Selection[]) {
   const seen=new Set<string>();
   return groups.every((g,i)=>{
     const c=choices[i];
+    if(g.effects[0].mechanic==='idealSelf'&&(!Array.isArray(c?.ideal)||c.ideal.length!==3||c.ideal.some(k=>!(STATS as readonly string[]).includes(k))))return false;
     if(c?.casterClass!==undefined&&!['sorcerer','wizard','other'].includes(c.casterClass))return false;
     if(c?.decisions!==undefined&&(!Array.isArray(c.decisions)||!Array.isArray(c.targets)||c.decisions.length>c.targets.length||
       new Set(c.decisions.map(d=>d?.row)).size!==c.decisions.length||

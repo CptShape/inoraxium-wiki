@@ -220,9 +220,10 @@ export function ResolvePanel({rows,entry,dm,spectator,submit,cancel,reaction,sto
   const {character:actor}=useBattleSheet(store,battleId,(attacking||['spear','intercept'].includes(groups[0].effects[0].mechanic||''))&&!entry.applied?rows.find(r=>r.id===entry.row):undefined,uid,dm);
   const fixed=groups[0].fixed;
   const special=groups[0].effects[0].mechanic;
-  const fixedTarget=!!fixed||groups.length===1&&(special==='equipmentFailure'||special==='fieldHit'||special==='catcher'||special==='coilBlock'||special==='intercept');
+  const rollChoice=special==='doubt'||special==='confidence'||special==='hunger';
+  const fixedTarget=!!fixed||groups.length===1&&(special==='hunger'||special==='equipmentFailure'||special==='fieldHit'||special==='catcher'||special==='coilBlock'||special==='intercept');
   const capture=groups[0].effects[0].status?.capture;
-  const binding=capture==='throw'||special==='coilBlock'||special==='intercept';
+  const binding=rollChoice||capture==='throw'||special==='coilBlock'||special==='intercept';
   const chamber=actor&&special==='intercept'?smallChamber(actor):undefined;
   const [events,showEvents]=useState<BattleResult[]>([]);
   const [sourceError,sourceFail]=useState('');
@@ -230,8 +231,8 @@ export function ResolvePanel({rows,entry,dm,spectator,submit,cancel,reaction,sto
     if(!entry.applied&&(binding||special==='countermelody'))
       return store.results(battleId,entry.private,showEvents,()=>sourceFail('Sohbet yüklenemedi.'));
   },[store,battleId,entry.applied,entry.private,binding,special]);
-  const sources=events.filter(e=>!e.intent&&!e.applied&&!e.proposal&&e.row!==entry.row&&
-    (binding?incoming(e.groups,special!=='catcher'):/counter\s*spell/i.test(e.title)));
+  const sources=events.filter(e=>!e.intent&&!e.applied&&!e.proposal&&e.id!==entry.id&&(rollChoice?!!e.replay?.rolls.some(r=>r.expression)&&choices[0].targets.includes(e.row):e.row!==entry.row&&
+    (binding?incoming(e.groups,special!=='catcher'):/counter\s*spell/i.test(e.title))));
   const decisions:Record<string,string[]>={
     concentrationCheck:['Aktif konsantrasyon var mı?','Evet · Dezavantajlı WIS 18+','Hayır'],
     ashes:['Kül etkisi','HP 0 · Defeated','İptal et'],
@@ -321,6 +322,11 @@ export function ResolvePanel({rows,entry,dm,spectator,submit,cancel,reaction,sto
       group?<>
         <h3>{groups.length>1?(step+1)+' / '+groups.length+' · ':''}{group.label} seç {group.limit?'('+choice.targets.length+'/'+group.limit+')':'('+choice.targets.length+')'}</h3>
         <p>{group.effects.map(op=>describeOp(op,true)).join(' · ')}</p>
+        {special==='idealSelf'&&<fieldset><legend>3 MOD puanı dağıt · Aynı niteliği tekrar seçebilirsin</legend>
+          {[0,1,2].map(n=><label key={n}>+1 <select aria-label={'MOD '+(n+1)} value={choice.ideal?.[n]||''} onChange={e=>{
+            const ideal=[...choice.ideal||['','','']];ideal[n]=e.target.value;update(step,{...choice,ideal});
+          }}><option value="">Seç</option>{['str','con','dex','int','wis','cha'].map(k=><option key={k} value={k}>{k.toUpperCase()}</option>)}</select></label>)}
+        </fieldset>}
         {group.suggestTag&&!entry.proposal&&<><small>{special==='grenade'?'Büyülü eşya taşıyan '+(group.suggestTag.includes('Humanoid')?'humanoidler':'karakterler')+' önerilir. 3 m alanı haritadan kontrol et.':group.suggestTag+' etiketli görünür hedefler önerilir. Mesafeyi haritada kontrol et.'}</small>{rows.map(row=><SuggestedTarget key={row.id} {...{row,store,battleId,uid,dm}} tag={group.suggestTag!} add={suggest}/>)}</>}
         {rows.length>5&&<input placeholder="Karakter ara" value={search} onChange={e=>find(e.target.value)}/>}
         {redirect&&<>
@@ -360,10 +366,10 @@ export function ResolvePanel({rows,entry,dm,spectator,submit,cancel,reaction,sto
               {decision.slice(1).map((label,k)=><button key={label} aria-pressed={c.skip===!!k} onClick={()=>update(i,{...c,skip:!!k})}>{label}</button>)}
             </fieldset>}
             {(binding||special==='countermelody')&&<fieldset className="bt-options">
-              <legend>{special==='intercept'?'Görüşündeki projectile büyüyü doğrula':special==='coilBlock'?'Durdurulacak büyü':capture==='throw'?'Yakalanacak büyü · Seviye 1–4':'Counterspell · Rakibin en yüksek mental MOD’u ile zar atılır'}</legend>
+              <legend>{rollChoice?'Henüz uygulanmamış zar sonucunu seç':special==='intercept'?'Görüşündeki projectile büyüyü doğrula':special==='coilBlock'?'Durdurulacak büyü':capture==='throw'?'Yakalanacak büyü · Seviye 1–4':'Counterspell · Rakibin en yüksek mental MOD’u ile zar atılır'}</legend>
               {special==='countermelody'&&<button aria-pressed={!c.sourceMessage} onClick={()=>update(i,{...c,sourceMessage:undefined})}>Kayıt bağlamadan karşılaştır</button>}
               {sources.filter(s=>binding||c.targets.includes(s.row)).map(s=><button key={s.id} aria-pressed={c.sourceMessage?.id===s.id} onClick={()=>update(i,{...c,sourceMessage:{id:s.id,revision:s.revision}})}>{special==='intercept'?(s.groups?.some(g=>g.effects.some(o=>o.projectile))?'Projectile · ':'Elle doğrula · '):''}{s.name} · {s.title} · {s.text}</button>)}
-              {sourceError||(!sources.length&&binding&&<small>Son mesajlarda uygulanmamış, hedefli bir büyü yok.</small>)}
+              {sourceError||(!sources.length&&binding&&<small>{rollChoice?'Bu karakterin bekleyen zarı yok. Uygulanan sonucu önce geri al.':'Son mesajlarda uygulanmamış, hedefli bir büyü yok.'}</small>)}
             </fieldset>}
             {special==='dispel'&&<fieldset className="bt-options"><legend>Bir büyü kapat</legend>
               {victim.character?.statuses?.filter(dispellable).map(s=><button key={s.id} aria-pressed={!c.skip&&c.statusId===s.id} onClick={()=>update(i,{...c,skip:false,statusId:s.id})}>{s.name} · Lv {s.spellLevel}</button>)}

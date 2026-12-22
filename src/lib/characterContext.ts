@@ -1,3 +1,4 @@
+import {ringValues} from './polymorph';
 import {suppressed,oxygenContext,movementContext} from './combatRules';
 import {applyArmorSuppression} from './battleStart';
 import {gearDisabled} from './combatRules';
@@ -517,6 +518,7 @@ export const buildCharacterFormulaContext = (character: CharacterData | null | u
     }
 
     oxygenContext(allValuesWithEffects,bars||[]);
+    ringValues(allValuesWithEffects,bars||[],charStatuses||[]);
     movementContext(allValuesWithEffects,bars||[],charStatuses);
     applyArmorSuppression(allValuesWithEffects,bars||[],charStatuses);
     const nextKeys = new Set([...Object.keys(context), ...Object.keys(allValuesWithEffects)]);

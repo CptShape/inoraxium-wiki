@@ -1,5 +1,6 @@
 import {hasPlague,plagueMessage,interceptMessage} from '../lib/gearActions';
 import {rerollSources} from '../lib/battleGear';
+import {SustainChoice} from '../lib/sinomorph';
 import {askImmunity} from './ImmunityDialog';
 import {useBattleSheet} from './useBattleSheet';
 import {prepareCheck,tagged,d20Check} from '../lib/combatRules';
@@ -157,11 +158,28 @@ function Initiative({ row, isDm, busy, roll, options }: {
   </div>;
 }
 
+function SustainDialog({prompt,done}:{prompt:SustainChoice;done:(selected?:string[])=>void}){
+  const [selected,setSelected]=useState<string[]>([]);
+  const cost=prompt.payments.reduce((n,p)=>n+(selected.includes(p.id)?p.ap:0),0);
+  return <BattleDialog title={prompt.caster+' · Sinomorph'} close={()=>done()}>
+    <div className="battle-dialog-body bt-adjust">
+      <p>Bu tur sürdüreceğin etkileri işaretle. Seçmediklerin sona erer.</p>
+      {prompt.payments.map(p=><label className="flex items-center gap-2 py-2" key={p.id}>
+        <input type="checkbox" checked={selected.includes(p.id)} onChange={e=>setSelected(e.target.checked?[...selected,p.id]:selected.filter(x=>x!==p.id))}/>
+        {p.name} · {p.ap} AP</label>)}
+      <strong>{cost} / {prompt.ap} Combat AP · Kalan {prompt.ap-cost}</strong>
+      <button type="button" className="battle-primary" disabled={cost>prompt.ap} onClick={()=>done(selected)}>
+        {selected.length?'Seçilenleri sürdür':'Tümünü sonlandır'}</button>
+    </div>
+  </BattleDialog>;
+}
+
 function EncounterView({ store,id,uid,name,back,start }: {
   store:EncounterStore; id:string; uid:string|null; name:string; back:(message?:string) => void; start:string;
 }) {
   const {battle,rows,rowsReady,isDm,viewers,error,sourceError} = useLiveBattle(store,id,uid,name);
   const [dialog,setDialog] = useState<'history'|'add'|'attribute'|'delete'|BattleCombatant|BattleViewer>();
+  const [sustain,setSustain]=useState<{prompt:SustainChoice;done:(ids?:string[])=>void}>();
   const [relative,setRelative]=useState<string>();
   const [selectedId,setSelectedId] = useState('');
   const selected = rows.find(row => row.id === selectedId);
@@ -260,6 +278,7 @@ function EncounterView({ store,id,uid,name,back,start }: {
   const current = ordered.find(row => row.id === battle.turnId);
   const audience = viewers.sort((a,b) => Number(b.uid===battle.dmId)-Number(a.uid===battle.dmId) || a.name.localeCompare(b.name));
   return <>
+    {sustain&&<SustainDialog {...sustain}/>}
     <header className="battle-title">
       <div><button className="battle-back" onClick={() => back()}><ArrowLeft size={16}/> Battles</button><h1>{battle.name}</h1><p><Shield size={15}/> {battle.dmName} · DM</p></div>
       {isDm && <div>
@@ -283,7 +302,18 @@ function EncounterView({ store,id,uid,name,back,start }: {
             <div>{current ? 'Current turn · ' + current.name : 'No active combatant'}</div></div></div>
             {isDm && <button className="battle-primary" disabled={busy || !rowsReady || !rows.some(row=>row.status==='fighting'||row.status==='downed')}
               onClick={() => void run(async () => {
-                const skipped = await store.advance(id,uid!,rows.map(row => row.id),battle);
+                const answers=new Map<string,string[]>();
+                let skipped;
+                for(;;){
+                  try {skipped=await store.advance(id,uid!,rows.map(row => row.id),battle,answers);break;}
+                  catch(error){
+                    if(!(error instanceof SustainChoice))throw error;
+                    const ids=await new Promise<string[]|undefined>(resolve=>setSustain({prompt:error,done:resolve}));
+                    setSustain(undefined);
+                    if(!ids)return;
+                    answers.set(error.key,ids);
+                  }
+                }
                 if (skipped) return 'Turn advanced. End Turn could not update ' + skipped + ' because the sheet is read-only or unavailable.';
               })}>
               {current ? 'Next Turn' : 'Start Turn'}<Flag size={15}/>
@@ -381,6 +411,27 @@ function EncounterView({ store,id,uid,name,back,start }: {
           })}><b>Marshall’s Overlook · Havada vur</b><small>Görüşündeki projectile büyü · Yeni turuna kadar</small></button>)}
           {!hasPlague(sheet.character)&&!sheet.character.statuses?.some(s=>tagged(s,'Intercept'))&&!shields.length&&!infectionNotices.length&&!pendingEffects.length&&<small>Bekleyen etki yok.</small>}
           {pendingEffects.map(s=><button key={s.id} disabled={!canManage||busy||!!s.armedBonus||!!s.armedMode} onClick={()=>void run(async()=>{
+            if(tagged(s,'Phasing')){
+              const running=s.tags?.includes('Phase Run');
+              const tags=running?s.tags!.filter(t=>t!=='Phase Run'):[...s.tags||[],'Phase Run'];
+              const pending=running?'Koşmaya başla · Koşarken saldırılar isabet etmez':'Koşuyorsun · Durmak için tıkla';
+              await updateSelected({statuses:sheet.character?.statuses?.map(x=>x.id===s.id?{...x,pending,tags}:x)});return;
+            }
+            if(tagged(s,'Perfection')||tagged(s,'Enthrall')||tagged(s,'Blind Rage')){
+              const list=sheet.character?.statuses||[];
+              let statuses=list.filter(x=>x.id!==s.id);
+              if(tagged(s,'Perfection')){
+                const n=Number(window.prompt('Zar bonusu · 1–'+s.pool,'1'));
+                if(!n)return;
+                if(!Number.isSafeInteger(n)||n<1||n>(s.pool||0))throw Error('Havuzu kontrol et.');
+                const left=s.pool!-n;
+                if(left)statuses.push({...s,pool:left,pending:'Sıradaki zar için puan ayır · Kalan '+left});
+                statuses.push({...s,id:crypto.randomUUID(),name:'Perfection +'+n,pool:undefined,pending:undefined,tags:['Buff'],armedBonus:n});
+              }else if(tagged(s,'Enthrall')&&(s.contestLosses||0)<1){
+                statuses.push({...s,contestLosses:(s.contestLosses||0)+1,pending:''});
+              }
+              await updateSelected({statuses});return;
+            }
             if(tagged(s,'Wayfinder')){
               const msg:BattleMessage={title:'Wayfinder · Işık',text:'Yaklaşan Kanıbozuklar · CON 14 veya altı bir tur sersemler.',groups:[{label:'Yaklaşanlar',suggestTag:'Kanıbozuk',effects:[{kind:'status',mechanic:'wayfinderPulse',save:{stat:'con',dc:14},status:{name:'Wayfinder · Sersemleme',tags:['Stun','Skip Turn','Debuff']}}]}]};
               const key=await store.post(id,uid!,selected,msg);

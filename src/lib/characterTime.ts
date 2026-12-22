@@ -61,6 +61,9 @@ const getStatusDurationEndBehavior = (status: Partial<CharacterStatus>) => (
   status.durationEndBehavior || 'delete'
 );
 
+import {sinSleep} from './sinomorph';
+import {focusExpires} from './polymorph';
+
 const applyStatusTimePassage = (
   statuses: CharacterStatus[] | undefined,
   changes: Partial<Record<CharacterStatusDurationType, number | 'deactivate'>>,
@@ -531,6 +534,9 @@ export const applyCharacterTimeProgression = (
     };
   }
 
+  if(['long-rest','short-rest','skip-minute','end-turn'].includes(action)&&nextCharacter.bars){
+    nextCharacter.bars=focusExpires(nextCharacter.bars,character.statuses||[],action==='end-turn'?0.2:action==='short-rest'?60:options.minutes??(action==='skip-minute'?1:480));
+  }
   if (replenishTriggers.length > 0) {
     nextCharacter = applyReplenish(nextCharacter, replenishTriggers);
   }
@@ -541,6 +547,10 @@ export const applyCharacterTimeProgression = (
     nextCharacter = applyScriptTrigger(nextCharacter, scriptTrigger);
   }
 
+  if(action==='long-rest'&&(options.minutes??480)>=360){
+    const sleep=sinSleep(character);
+    if(sleep!==character)nextCharacter.bars=nextCharacter.bars?.map(b=>b.id==='bar_mutagen'?sleep.bars!.find(x=>x.id===b.id)!:b);
+  }
   if(action==='long-rest'&&hasCore(character)){
     const sprint=character.statuses?.some(s=>s.active!==false&&s.tags?.includes('Sandevistan'));
     nextCharacter.bars=nextCharacter.bars?.map(b=>b.id==='bar_pressure'?{...b,currentValue:'20'}:

@@ -16,27 +16,27 @@ Hedefi oyuncu önerebilir. DM sohbet olayını onayladığında sonuçlar hedefl
 | Büyü | Sistem ne yapıyor? | Oyuncuya veya DM’e kalan |
 |---|---|---|
 | Disguise | AP veya MAP seçimi, Koşullu etkilerden karşılıklı DEX, kaybedince görünmezliği kaldırma | Mesafe, saldırı veya temas anını bildir ve hedefi seç. Eşitlikte görünmezlik sürer. |
-| Jump | DEX zarı | Mesafe, iniş ve savaş dışında DEX gereksinimi. Savaşta da zar çıkabiliyor. |
-| Animorphology | İki turluk statü | Hayvan uygunluğu, kısmi dönüşüm ve form özellikleri |
+| Jump | Savaşta mesafe, savaş dışında DEX | İniş ve düşme hasarı |
+| Animorphology | Biçimi sorar ve 2 tur kaydeder | Hayvan uygunluğu, kısmi form, DM'in verdiği forma özgü bonuslar |
 | Cunning Stab | Canlı silah listesi ve hasar önizlemesi, yönle hasar türü ve iki tur kanama | Silahı, yönü ve OBS’de mesafeyi seç. Hareketle artan silahlarda temel hasar kullanılır. |
 | Stat Exchange | İki tur, manuel zar öncesi normal ve en yüksek MOD aralıkları, tek kullanım | Kullanıp kullanmamayı seç. Otomatik kurtarmalar seçim ekranı açmaz. |
 | Forced Therianthropy | İlk ve sonraki CON 12+, tur atlama, bağlı hedef sayısı, çoklu halde INT 13+ ve çözülme | Canlı türü, temas ve hayvan biçimi |
 | Sorgoth's Lustful Tentacles | Alan hasarı, CHA kurtarması ve 14 veya altında mevcut 1 MAP aktarımı | 12 m içindeki hedefleri seç. Sohbetten çözünce ayrıca manuel MAP ekleme. |
 | Hemorrphology | 13 tarif, Blood maliyeti, eşik uyarısı, mızrakta 1–4 doz | Özel sıvı ve formülü olmayan iksirlerin sahne etkileri |
-| Gasorrphology | O₂ barı, eşik uyarısı, MOD ve zar cezası, yalnız nefes ve baygınlık sınırı, turda bir nefes | Gazın sahne etkisi ve beyin hasarı kararı |
+| Gasorrphology | Gaz adı ve iki tur, kısa/uzun üfleme, O₂ eşikleri, turda bir veya dakika başına 10 nefes | Gazın sahnedeki etkisi ve beyin hasarı |
 | Age Manipulation | INT ve CON karşılaştırması, savaşta yüksek MOD +2, istekliye savaş dışında 9+, WIS hariç −3 | Yeni yaşı ve çocuk veya yaşlı durumunu seç. Ömür sınırı ve doğal 1 ile geri tepen yaşın kategorisini denetle. |
-| "Eccessive Evolution" | Mutagen, risk yüzdesi, kontrol zarı, altı saatlik uyku düşümü | Saat takibi, risk sonucunun yorumu ve kalıcı debuff seçimi |
-| Sloth | Mod, Mutagen, tekrar bedeli, seçili MAP ve AC cezaları | Fiziksel dezavantaj ve yükün sonraki eylemlere etkisi |
-| Melancholy | Mod, hedef statüsü, bazı AP cezaları | Saldırı cezası, mental dezavantaj ve diğer koşullu sonuçlar |
-| Lust | Mod, maliyet ve durum kaydı | Sosyal sonuçlar, çekim ve davranış |
-| Wrath | Defence için zırh veya AC seçimi, diğer modlarda durum kaydı | Ek saldırılar ve davranış kısıtları |
+| "Eccessive Evolution" | Ham d20 ile taşma yüzdesini karşılaştırır. 6 saatlik uyku ve Hunger düzeltmesi | Saat geçtiğinde tetikle, kalıcı debuff seç |
+| Sloth | Ek Mutagen ile MAP ve AC cezası, fiziksel dezavantaj, en yüksek fiziksel MOD ile tur başı karşı zar | İki başarı veya iki kaçan turdan önce etkiyi sürdürecek misin? |
+| Melancholy | Ek Mutagen ile saldırı ve Combat AP cezası, mental dezavantaj, en yüksek mental MOD ile tur başı karşı zar | Repeat kararını ver |
+| Lust | Sosyal tekrar, INT karşılaşması, emir ve başarı takibi, yüksek CON/CHA ile Fatal Attraction ve doğrudan HP kaybı | Emri Koşullu etkilerde onayla. Sosyal sonuçları DM belirler |
+| Wrath | Limit üstü zırh veya AC, ilk silah saldırısı ücretsiz, Berserker AC 10 ve saldırı avantajı, Blind Rage WIS karşılaştırması | En yakın hedefi belirle ve öldürmeyi bildir |
 | Flexible Warfare | Mevcut AP’yi harcayıp yarısını aşağı yuvarlayarak Reaction kazanma | Ek karar yok |
 | Body Elasticity | Azami uzama, hazırlanınca sonraki zara bir kez bonus | Uzamış uzvun kullanılacağını Koşullu etkilerden bildir. |
-| Mâverâ-yı Mekân | İki tur MAP ve geçiş statüsü | Koşarken temas, hedeflenebilirlik ve arazi |
-| Gluttony | Mod, kaynak, Consume hedef kaydı | Zarı geçersiz kılma, bilgi ve anı kararları |
-| Vanity | Mod, belirli zarlar ve hedef kaydı | Reroll seçimi, geçici stat dağıtımı ve kopyalanan nitelikler |
-| Greed | Mod, kaynak ve ilgili durumlar | Feda edilen değer, taşmanın önlenmesi, yük devri ve ekstra turun sırası |
-| Pride | Mod, kaynak ve bazı durumlar | Diğer günahlarla etkileşim, kapsamlı arındırma ve ölümsüzlük koşulları |
+| Mâverâ-yı Mekân | +10 MAP ve iki tur geçiş, koşarken saldırıları engeller. Short/Long Rest ile yenilenir | Koşma başlangıcı ve bitişi Koşullu etkilerden, harita ve arazi OBS’den |
+| Gluttony | Hunger zarını bağlama, sonraki uyku kesintisi, bilgi isteği, avantajlı INT karşılaştırması ve anı kaydı | Başarılı zarı, bilgi veya anıyı seç ve anlatıyı yönet |
+| Vanity | Doubt/Confidence ilk zar ifadesini yeniden atıp düşük/yükseği seçer. Ideal Self üç MOD puanı ve Perfection Projection havuzu Long Rest’e kadar. Mirrorcraft CON 10+ | Önce uygulanmamış zarı bağla, havuzdan puan ayır. Level kaybını DM işler |
+| Greed | Insatiable taşmayı önler, Carry the Burden 1 HP ve hasar aktarımı, Extra Turn ve AP seçimi | Feda edilen varlığı elle düş. Son ölümcül darbeyi alanı seç |
+| Pride | Untouchable Ego etiketli etkileri temizler ve sonraki turun sonuna kadar dış etkileri engeller. Narcissistic Immortality hasarı iyileşmeye çevirir ve birikir | Original Sin ve Apotheosis anlatı kararları, özel etiketsiz etkilerin kontrolü |
 
 ## Gideon Blackwood (NEW)
 

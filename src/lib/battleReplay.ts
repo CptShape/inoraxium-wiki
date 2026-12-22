@@ -122,9 +122,18 @@ export function rerollValue(old:CastRoll,random:()=>number):CastRoll{
  return {...old,value,natural,attackDice};
 }
 
-export function replayMessage(replay:Replay,random=Math.random){
+export function replayMessage(replay:Replay,random=Math.random,comparison?:'doubt'|'confidence'){
  if(!Array.isArray(replay.rolls)||replay.rolls.length>80||!replay.rolls.some(r=>r.expression))throw Error('Yenilenecek zar yok.');
- const rolls=replay.rolls.map(r=>rerollValue(r,random));
+ const index=replay.rolls.findIndex(r=>r.expression);
+ let comparisonText='';
+ const rolls=replay.rolls.map((r,i)=>{
+   if(!comparison)return rerollValue(r,random);
+   if(i!==index)return r;
+   const second=rerollValue(r,random);
+   const keep=comparison==='confidence'?second.value>r.value:second.value<r.value;
+   comparisonText=r.value+' / '+second.value+' → '+(keep?second.value:r.value);
+   return keep?second:r;
+ });
  const {cast}=replay;
  let summary='',curse;
  if(cast?.action.rollResolution){
@@ -135,5 +144,5 @@ export function replayMessage(replay:Replay,random=Math.random){
  }
  const result=cast?castMessage(cast.entry,cast.action,rolls,cast.count,summary,false,cast.resonant):
    {text:rolls.map(r=>r.name+' '+r.value).join(' · '),groups:undefined};
- return {text:result.text,groups:result.groups,curse,bladeScore:cast?.action.mechanic==='curseSave'?rolls[0].value:undefined,nat20:rolls.some(r=>r.attackDice?.includes(20)),nat1:rolls.some(r=>r.expression&&r.natural===1)};
+ return {rolls,comparisonText,text:result.text,groups:result.groups,curse,bladeScore:cast?.action.mechanic==='curseSave'?rolls[0].value:undefined,nat20:rolls.some(r=>r.attackDice?.includes(20)),nat1:rolls.some(r=>r.expression&&r.natural===1)};
 }

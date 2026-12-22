@@ -264,13 +264,13 @@ export function ActionButtons({ refillSpell, reroll, instrument, values, modifie
   const sprint=choices.some(t=>t.sprint);
   const display=sprint?{...action,macros:action.macros?.map(m=>/@int_mod\b/i.test(m.formula)&&/d20/i.test(m.formula)?
     {...m,formula:m.formula.replace(/@int_mod\b/ig,'(@int_mod + '+(inCombat&&/^(attack|saldırı)/i.test(m.name)?3:5)+')')}:m)}:action;
-  const effects = actionPreview(entry, display, values, action.mechanic==='naturalCheck'?0:modifier, instrument.bonus);
+  const effects = actionPreview(entry, display, values, ['naturalCheck','focusDie','evolution','staminaCheck'].includes(action.mechanic||'')?0:modifier, instrument.bonus);
   if (instrument.resonance && canResonate(entry,action)) effects.unshift('Resonant Casting · ×2');
   const [selecting, setSelecting] = useState(false);
   const plan = isAutomation(action.automation) ? castPlan(action.automation, choices, inCombat) : undefined;
   const { reason:blocked,changes } = previewAction(entry, action, choices, inCombat);
   const mixture=base.mixture;
-  const reason=blocked||(base.mechanic==='mending'&&(!customText.trim()?'Nesneyi belirt.':base.triedObjects?.some(s=>fold(s)===fold(customText.trim()))?'Bu nesne bugün denendi.':''))||(base.mechanic==='loveAttack'&&(!Number.isSafeInteger(units)||units<0)?'Mesafe indirimini kontrol et.':'')||(base.mechanic==='blightForge'&&!customText.trim()?'Üretilecek eşyanın etkisini yaz.':'')||(mixture&&ingredients.length!==mixture.count?mixture.count+' farklı etki seç.':'');
+  const reason=blocked||(action.detailPrompt&&!customText.trim()?action.detailPrompt:'')||(base.mechanic==='mending'&&(!customText.trim()?'Nesneyi belirt.':base.triedObjects?.some(s=>fold(s)===fold(customText.trim()))?'Bu nesne bugün denendi.':''))||(base.mechanic==='loveAttack'&&(!Number.isSafeInteger(units)||units<0)?'Mesafe indirimini kontrol et.':'')||(base.mechanic==='blightForge'&&!customText.trim()?'Üretilecek eşyanın etkisini yaz.':'')||(mixture&&ingredients.length!==mixture.count?mixture.count+' farklı etki seç.':'');
   return <div className="action-controls">
     {choices.filter(b=>thresholds[b.id]&&([...(action.automation?.costs||[]),...(action.automation?.gains||[])].some(r=>r.targetId===b.id)||base.mechanic==='gas'&&b.id==='bar_oxygen'||base.mechanic==='blood'&&b.id==='bar_blood')).map(b=><ResourceTrack key={b.id} bar={b}/>)}
     {'loveHurts' in entry&&entry.loveHurts&&['loveAttack','loveMode','temptingRay','lustCharge','curseSave'].includes(base.mechanic||'')&&
@@ -278,6 +278,13 @@ export function ActionButtons({ refillSpell, reroll, instrument, values, modifie
         <span>{entry.loveHurts.whip?'BDSM · Kamçı':'Kılıç'}</span>
         {entry.loveHurts.bound&&entry.equipped&&(choices.some(t=>t.id===entry.id&&t.curseImmune)?<span className="gain">Curse bağışıklığı · Serbest</span>:<span className="spend">Lanetli · Bırakılamaz</span>)}</div>}
     {['sandevistan','pressure','coilShot'].includes(base.mechanic||'')&&<small>Pressure · {values.bar_pressure_current} / 20 · Fazla {Math.max(0,values.bar_pressure_current-14)}{sprint?' · Sandevistan açık':''}</small>}
+    {action.detailPrompt&&<label className="cast-choice">{action.detailPrompt}
+      <input maxLength={100} value={customText} onChange={e=>setText(e.target.value)} />
+    </label>}
+    {(base.mechanic==='ringSpend'||base.mechanic==='carryBurden')&&<div className="action-summary">
+      <span>Reaction {values.bar_rap_current??0}</span><span>Yüzük {values.bar_ferferi_current??0}/3</span>
+      {plan?.costs.some(r=>r.targetId==='bar_ferferi')&&values.bar_ferferi_current===1&&<span className="spend">Son hak · +{50*values.level} zırh · Long Rest’e kadar Reaction kapanır</span>}
+    </div>}
     {base.mechanic==='mending'&&<label className="cast-choice">Nesne adı
       <input maxLength={100} value={customText} onChange={e=>setText(e.target.value)}/>
       {!!base.triedObjects?.length&&<small>Bugün denendi · {base.triedObjects.join(', ')}</small>}</label>}
@@ -303,7 +310,7 @@ export function ActionButtons({ refillSpell, reroll, instrument, values, modifie
       <select value={amount} onChange={e=>change(e.target.value)}>{Array.from({length:entry.loveHurts.charges+1},(_,n)=><option key={n} value={n}>{n} · +{30*n} Psychic · Kalan {entry.loveHurts!.charges-n}</option>)}</select></label>}
     {base.mechanic==='loveAttack'&&<label className="cast-choice">Daria’ya uzaklık · DM’in düşeceği hasar
       <input type="number" min={0} value={amount} onChange={e=>change(e.target.value)}/></label>}
-    {base.spend&&<label className="cast-choice">{base.spend.label}<input type="number" min={base.spend.min} max={base.magazine==='load'?pool?.capacity:undefined} value={amount} onChange={e=>change(e.target.value)}/></label>}
+    {base.spend&&!(base.spend.bar==='bar_mutagen'&&index>0)&&<label className="cast-choice">{base.spend.label}<input type="number" min={base.spend.min} max={base.magazine==='load'?pool?.capacity:undefined} value={amount} onChange={e=>change(e.target.value)}/></label>}
     <div className="action-summary">
       {plan ? <>
         {plan.conditions.map((r,i) => <span key={'c'+i}>{resolve(r,choices)?.name || r.name} {r.operator} {r.amount}</span>)}

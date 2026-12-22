@@ -60,6 +60,7 @@ export function startPlan(prompts: StartPrompt[], answers: Record<string,string>
 }
 
 export function endBattleBars(bars:CharacterBar[], battle?:BattleResources) {
+  bars=bars.map(b=>{if(!b.lastHit)return b;const clean={...b};delete clean.lastHit;return clean;});
   const r = battle?.reaction;
   if (!r) return bars;
   return bars.map(b => b.id === r.id && Number(b.currentValue) > r.before ?

@@ -57,7 +57,7 @@ export function initiativeEffects(character:CharacterData) {
     n + (status.active !== false && Number.isFinite(status.rollModifier) ? status.rollModifier! : 0),0);
   return {
     bonus: modifier + (battle?.initiativeBonus ?? choices.reduce((n,b)=>n+(b.initiative ?? 0),0)),
-    advantage: battle?.advantage ?? choices.some(b=>b.advantage),
+    advantage: !!character.statuses?.some(s=>tagged(s,'Heightened Focus')) || (battle?.advantage ?? choices.some(b=>b.advantage)),
   };
 }
 
@@ -191,6 +191,7 @@ export function withBattleAp(character: CharacterData, ap: CombatSnapshot['ap'])
 }
 
 export function setBattleAp(character: CharacterData, type: ApType, current: number): CharacterData {
+  if(type==='reaction'&&character.statuses?.some(s=>tagged(s,'Ring Exhausted'))&&current!==0)throw Error('Ferferi · Long Rest’e kadar Reaction kapalı.');
   const bar = character.bars?.find(b => b.id === AP_BAR_IDS[type]) ||
     character.bars?.find(b => b.name.trim().toLowerCase() === AP_LABELS[type].toLowerCase());
   const context = buildCharacterFormulaContext(character);

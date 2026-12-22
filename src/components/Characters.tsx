@@ -14,6 +14,8 @@ import { ResistanceList } from './ResistanceList';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Roster, defaultFilter, PlayDesk, Portrait, ActionButtons, actionTitle, actionKey, type CastReport, type ActionRef } from './CharacterDesk';
 import { BattleStartDialog, RollCounters } from './BattleStartDialog';
+import {sinSleep} from '../lib/sinomorph';
+import {focusExpires,potionRules,ringValues} from '../lib/polymorph';
 import {hasCore,resetDay,equipmentFailure,rewardStock,endEngineerBattle,hookDamage,movementSpend} from '../lib/engineer';
 import {applyEffects} from '../lib/battleEvents';
 import {boundSword,checkCurse,equipUpdate} from '../lib/gearActions';
@@ -1838,6 +1840,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
       }
 
       oxygenContext(allValuesWithEffects,bars);
+      ringValues(allValuesWithEffects,bars,charStatuses);
       movementContext(allValuesWithEffects,bars,charStatuses);
       applyArmorSuppression(allValuesWithEffects,bars||[],charStatuses);
       const nextKeys = new Set([...Object.keys(context), ...Object.keys(allValuesWithEffects)]);
@@ -1876,9 +1879,8 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     const prepare=(formula:string,key:string)=>{
       const initial=/2d20kh1/i.test(formula)?'adv':/2d20kl1/i.test(formula)?'disadv':'normal';
       const attack=/^(attack|saldırı|saldiri)\b/i.test(macro.name);
-      const curse=attack&&has(active,'Next Attack');
       const perception=/perception/i.test(macro.name+' '+macro.formula);
-      const rule=mentalMode(active,key||(perception?'perception':''),bars,curse?initial==='adv'?'normal':'disadv':initial);
+      const rule=mentalMode(active,key||(perception?'perception':''),bars,initial,attack);
       if(attack&&inCombat&&key==='int'&&has(active,'Sandevistan'))rule.bonus-=2;
       if(perception&&key&&has(active,'Blurred Vision'))rule.bonus--;
       formula=formula.replace(die,()=>{
@@ -1886,7 +1888,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
         return rule.sides?'('+roll+(rule.sides>0?'+':'-')+'1d4)':roll;
       });
       const modifier=rollModifier+(dice.test(formula)?rule.bonus:0);
-      return {formula,modifier,cancelled:rule.cancelled||curse&&initial==='adv',range:formulaRange(formula,context,local||{},modifier)?.join('–')||formula};
+      return {formula,modifier,cancelled:rule.cancelled,range:formulaRange(formula,context,local||{},modifier)?.join('–')||formula};
     };
     let proposed=prepare(macro.formula,stat);
     const spent=dice.test(macro.formula)?armed.map(s=>s.id):[];
@@ -2482,6 +2484,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
 
   const applyStatusTimePassage = (changes: Partial<Record<CharacterStatusDurationType, number | 'deactivate'>>) => {
     const minutes=Number(changes.minute);
+    if(minutes>0)setBars(b=>focusExpires(b,charStatuses,minutes));
     const chains=charStatuses.filter(s=>s.active!==false&&tagsOf(s).includes('Restraint'));
     const updates=new Map<string,number>();
     if(chains.length&&!inCombat&&minutes>0){
@@ -2604,12 +2607,13 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
 
   const resetResourceBars = (trigger: NonNullable<CharacterBar['resetTrigger']>) => {
     const context = getCharacterContext();
+    const phaseExpires=trigger==='turn-end'&&charStatuses.some(s=>s.active!==false&&s.tags?.includes('Phasing')&&Number(s.duration)<=1);
     setBars(prev => prev.map((bar) => {
       if (getBarMode(bar) !== 'resource' || bar.resetTrigger !== trigger) return bar;
       const resetValue = bar.id==='bar_map'&&movementPenalty(charStatuses)?context[bar.id+'_reset_free']??context[bar.id+'_reset']??evalCharFormula(bar.resetValue||'0',context):evalCharFormula(bar.resetValue || '0', context);
       return {
         ...bar,
-        currentValue: `${Math.round(resetValue * 100) / 100}`,
+        currentValue: String(phaseExpires&&bar.id==='bar_map'?Math.max(0,resetValue-10):Math.round(resetValue*100)/100),
       };
     }));
   };
@@ -2645,6 +2649,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     setCharSpells(resetDay);
     applyActionReplenish(['short-rest', 'long-rest']);
     resetResourceBars('long-rest');
+    if(minutes>=360&&charSpells.some(s=>s.actions?.some(a=>a.mechanic==='evolution')))setBars(current=>sinSleep({...selectedCharacter,bars:current,spells:charSpells,statuses:charStatuses,secondaryAttributes:secondaryAttrs} as CharacterData).bars||current);
     if(hasCore({inventory:charInventory,statuses:charStatuses}))setBars(ss=>ss.map(b=>b.id==='bar_pressure'?{...b,currentValue:'20'}:
       b.id==='bar_map'&&has(charStatuses,'Sandevistan')?{...b,currentValue:String(Math.max(0,Number(b.currentValue)-5))}:b));
     setScriptTriggerEvent(createScriptTriggerEvent('long-rest'));
@@ -7713,7 +7718,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                 const status = buildImportedStatus(effect.statusEntry, effect.statusFolderId || null);
                 if(source==='spells'&&used.isSpellCast!==false&&'level' in entry)status.spellLevel=spellLevel(entry.level)??status.spellLevel;
                 if (copies > 1) status.name += ' (' + (i + 1) + ')';
-                paid.statuses.push(status);
+                paid.statuses.push(potionRules(status));
               }
             }
           }
@@ -7812,7 +7817,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
               for (const [index,macro] of formulas.entries()) {
                 const sequence = next.resonating && /\d*d\d+/i.test(macro.formula)
                   ? (index < rolledFormulas.length ? '1. ' : '2. ') : '';
-                const result = used.mechanic==='naturalCheck'?evaluateCharacterMacro(macro,finalContext,ids,calculationContext,0):executeCharacterMacro(macro, finalContext, ids, calculationContext);
+                const result = ['naturalCheck','focusDie','evolution','staminaCheck'].includes(used.mechanic||'')?evaluateCharacterMacro(macro,finalContext,ids,calculationContext,0):executeCharacterMacro(macro, finalContext, ids, calculationContext);
                 eventRolls.push(castRoll(entry,macro,result,instrument.bonus));
                 const value = result.dc!==undefined ? result.total+' / DC '+result.dc+' · '+(result.total>=result.dc?'Başarılı':'Başarısız')
                   : macro.resultFormat === 'percent' ? '%' + result.total : String(result.total);
@@ -7832,9 +7837,13 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                 rolls.push(result);
               }
             }
+            if(used.mechanic==='evolution'&&eventRolls.length===2){
+              summary=castMessage(entry,used,eventRolls,count,'').text;
+              outcomes.length=0;
+            }
             const failure=equipmentFailure(used.mechanic,eventRolls[0]);
             if(failure.length){
-              outcomes.push(failure.map(op=>op.status?.name??op.amount+' hasar').join(' · ')+(onBattleResult?' · Sohbetten uygula':''));
+              outcomes.push(failure.map(op=>op.status?.name??(op.type==='Health loss'?'−%10 HP':op.amount+' hasar')).join(' · ')+(onBattleResult?' · Sohbetten uygula':''));
               if(!onBattleResult){
                 const consequence=applyEffects({...selectedCharacter,...sheet,bars:next.bars,statuses:next.statuses,inventory:next.inventory},failure);
                 next.statuses=consequence.sheet.statuses||[];
@@ -7842,7 +7851,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                 next.inventory=consequence.sheet.inventory||[];
               }
             }
-            if(again&&!testing&&used.mechanic==='endurance'&&!onBattleResult)setBars(next.bars);
+            if(again&&!testing&&['speedSyringe','endurance'].includes(used.mechanic||'')&&!onBattleResult)setBars(next.bars);
             if (rolled) details.push('Roll: ' + rolled.total + ' (' + rolled.formula + ')');
             for (const status of next.statuses.filter(s=>!sheet.statuses.some(old=>old.id===s.id))) details.push('Applied ' + status.name);
             const apply = <T extends CustomAttribute,>(attr: T) => {
