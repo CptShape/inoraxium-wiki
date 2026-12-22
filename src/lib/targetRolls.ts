@@ -1,7 +1,7 @@
 import type {CharacterData, CharacterStatus} from '../types/character';
 import type {Operation} from './battleEventSchema';
 import {combatSnapshot} from './battleEncounter';
-import {races, traits, tagged, suppressed, has} from './combatRules';
+import {races, traits, tagged, suppressed, hasTargetTrait} from './combatRules';
 
 type Rule=NonNullable<CharacterStatus['targetRolls']>[number];
 export const armorTags=['No Armor','Light Armor','Medium Armor','Heavy Armor','Encumbered'];
@@ -14,7 +14,7 @@ export function rulesFor(s:CharacterStatus):Rule[]{
 export function targetRules(actor:CharacterData,target?:CharacterData){
   const ss=actor.statuses||[];
   return ss.flatMap(s=>suppressed(s,ss,actor.tags,actor.inventory)?[]:rulesFor(s).flatMap(r=>{
-    if(target&&!target.tags?.includes(r.tag)&&!has(target.statuses,r.tag)&&
+    if(target&&!hasTargetTrait(target,r.tag)&&
       !(armorTags.includes(r.tag)&&armorTags[combatSnapshot(target).vitals.armorType]===r.tag))return [];
     return [{...r,name:s.hidden?'Statü':s.name}];
   }));

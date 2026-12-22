@@ -33,6 +33,18 @@ export function scorchSuggestedMultiplier(character:CharacterData):1|3 {
 export function gearDisabled(i:{id:string;magical?:boolean},ss:Status[]=[]){
  return !!i.magical&&has(ss,'Anti Magic')||ss.some(s=>s.active!==false&&s.disabledItemId===i.id);
 }
+// Passive traits belong to their source item. Never persist them as permanent character tags.
+export function equipmentTraits(inventory:CharacterData['inventory'],statuses:Status[]=[]){
+ return (inventory||[]).flatMap(item=>{
+   if(!Array.isArray(item.grantedTraits)||!item.grantedTraits.length)return [];
+   const active=!!item.equipped&&item.quantity>0&&!gearDisabled(item,statuses);
+   return [{item,active,tags:item.grantedTraits}];
+ });
+}
+export function hasTargetTrait(c:CharacterData,tag:string){
+ return !!c.tags?.includes(tag)||has(c.statuses,tag)||
+   equipmentTraits(c.inventory,c.statuses).some(t=>t.active&&t.tags.includes(tag));
+}
 export function suppressed(s:Status,ss:Status[],tags:string[]=[],inventory:CharacterData['inventory']=[]){
  return s.active===false||tagged(s,'Darkvision')&&has(ss,'No Darkvision')||s.disabledBy?.some(t=>tags.includes(t)||has(ss,t))||
    (s.linkedStatusSourceId&&inventory.some(i=>i.id===s.linkedStatusSourceId&&gearDisabled(i,ss)));

@@ -235,6 +235,7 @@ export interface CharacterGeneralItem {
 }
 
 export interface CharacterInventoryItem {
+  grantedTraits?: string[];
   magicLevel?:number;
   magical?:boolean;
   magazine?:{capacity:number;loaded:Record<string,number>};

@@ -271,6 +271,12 @@ Bir sonuç başka bir seçim gerektirdiğinde `battleEncounterStore.resolve` iç
 - Vindicator Arms `coils` için kol silahının saldırı zarı olan modunu `coilShot` işaretle. İlk deneme hakkı ıskada da harcanır. İsabette WIS <20 ise bağlı kayıttan seviye 1–3 aktif tek büyü kaldırılır. `coilBlock` 2 Reaction AP karşılığı bekleyen hedefli bir büyüyü kilitler ve I.E.C. sonraki tur kapalıdır. Kurtarma temelli kapsüller ilk saldırı sayılmaz.
 - Vindicator Head `cbs` iki hedefe kadar izler. Hedefin Reaction AP düşüşü başına bir AP verir. Blind, Silence, Stun ve Dazed durdurur. Artışları ve tekrar senkronizasyonu sayma. Haritada gizlenmeyi DM izler. Vindicator Body `afa` büyü hasarı zırha veya HP'ye ulaştığında +2 Pressure, seviye ≥4 ise +10 verir. Tavan 20. Haricen yapılan işlemleri elle girmeyi destekle.
 
+### Statü üretmeyen ekipman pasifleri
+
+Yalnızca kuşanıldığında geçerli bir özellik için envanter kaydında `grantedTraits` kullan. Örneğin Ak Budun Ceremonial Crown, `Understand All Languages` etiketini buradan verir. Tags → Ekipman etiketleri kaynağı ve etkinliğini gösterir. Hedef kurallarında `hasTargetTrait` kullan. Eşyanın stoğu bittiğinde, çıkarıldığında, Anti Magic veya Sibbir tarafından engellendiğinde bu etiketler kapanır. Kalıcı karakter etiketlerine yazma.
+
+Koşullu rakamsal bonusları doğrudan eşyanın `effects` listesine ekle. Containment Marshall Seal aynı `skill_intimidation` alanına +2 ve `requiredTag` değeri `İmparatorluk toprakları` olan +3 uygular. İkinci bir statü gerekmiyor. Eski kaydı taşırken hem kaynak eşyadaki statü üreten efekti hem aynı eşya ve efekt kimliğine bağlı aktif kopyayı dönüştür. Yalnızca aktif kopyayı silmek, sheet açılınca statüyü geri getirir. Süre, tetikleme, kullanım veya bağımsız kaldırma gerektiren statüleri koru.
+
 ### Gideon ekipman örnekleri
 
 - [battleGear.ts](../../src/lib/battleGear.ts) kuşanılmış, stokta ve bastırılmamış eşyalara bakar. inspiration, mist ve sibbir otomatik mekaniklerdir. Bunları bağımsız Play düğmesi olarak sunma. Ferferie iki ilhamla yenilenir. Eşya reroll’unda seçilen d20 yüzü 1 gelirse DM için Downed ve bir başarısızlık kaydı açılır. Başka kaynaktan gelen doğal 1 bunu tetiklemez.

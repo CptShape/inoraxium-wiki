@@ -1,3 +1,6 @@
+import {equipmentTraits,hasTargetTrait} from './combatRules';
+import {targetRules} from './targetRolls';
+import {buildCharacterFormulaContext} from './characterContext';
 import {describe,expect,it} from 'vitest';
 import {applyEffects,makeReceipt,reverseEffects,validSelection,castMessage} from './battleEvents';
 import {quickCharacter,combatSnapshot} from './battleEncounter';
@@ -10,6 +13,29 @@ const item=(mechanic:string)=>({id:mechanic,magical:true,name:mechanic,status:''
 const actor=()=>({...quickCharacter({name:'Test',ac:17,hp:100,armor:50,armorType:2,ap:{reaction:1,combat:2,movement:4},initiative:0},'a'),
  inventory:[item('mist'),item('inspiration')],rerolls:2});
 describe('equipment in battle',()=>{
+ it('keeps passive traits and conditional bonuses on equipped, functioning gear only',()=>{
+   const a=actor(),trait='Understand All Languages',region='İmparatorluk toprakları';
+   a.inventory[0].grantedTraits=[trait];
+   a.inventory[0].effects=[{targetId:'skill_intimidation',value:'2'},{targetId:'skill_intimidation',value:'3',requiredTag:region}];
+   a.skills=[{id:'skill_intimidation',name:'Intimidation',value:'0'}];
+   const source={...a,statuses:[{id:'rule',name:'Rule',description:'',duration:'1',effects:[],targetRolls:[{mode:'adv' as const,tag:trait,bonus:0}]}]};
+   const value=()=>buildCharacterFormulaContext(a).skill_intimidation;
+   a.inventory[0].equipped=false;
+   const base=value();
+   expect(hasTargetTrait(a,trait)).toBe(false);
+   a.inventory[0].equipped=true;
+   expect(targetRules(source,a)).toHaveLength(1);
+   expect(value()).toBe(base+2);
+   a.tags=[region];
+   expect(value()).toBe(base+5);
+   a.statuses=[{id:'field',name:'Field',description:'',duration:'1',effects:[],tags:['Anti Magic']}];
+   expect(value()).toBe(base);
+   expect(targetRules(source,a)).toHaveLength(0);
+   expect(equipmentTraits(a.inventory,a.statuses)[0].active).toBe(false);
+   a.statuses=[];
+   a.inventory[0].quantity=0;
+   expect(hasTargetTrait(a,trait)).toBe(false);
+ });
  it('cancels a lethal strike including armor, blocks outgoing damage, undoes and replenishes once',()=>{
    const a=actor(),hit=[{kind:'damage' as const,amount:150}];
    const {sheet}=applyEffects(a,hit);

@@ -3,14 +3,14 @@ import type {BattleMessage,EventGroup,Operation,Selection} from './battleEvents'
 import {activeItems,gearPower} from './battleGear';
 import {combatSnapshot,setBattleAp} from './battleEncounter';
 import {buildCharacterFormulaContext,evalCharacterFormula} from './characterContext';
-import {consumeArmed,d20Check,has,tagged} from './combatRules';
+import {consumeArmed,d20Check,has,hasTargetTrait,tagged} from './combatRules';
 import {editVital} from './battleVitals';
 
 export const dmDecision=(key?:string)=>['ferferie','silenceCheck','ashes','killCheck'].includes(key||'');
 export const dispellable=(s:CharacterStatus)=>s.active!==false&&s.spellLevel!=null&&s.spellLevel>=1&&s.spellLevel<=3;
 export const isCandidate=(c:CharacterData,tag:string)=>tag.startsWith('Apocryphal')?
   (tag==='Apocryphal'||c.tags?.includes('Humanoid'))&&c.inventory?.some(i=>i.magical&&i.quantity>0):
-  c.tags?.includes(tag)||c.statuses?.some(s=>tagged(s,tag));
+  hasTargetTrait(c,tag);
 export function lowestRoll(rows:string[],die:()=>number){
  let pool=rows;
  const log:{row:string;score:number}[]=[];

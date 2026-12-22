@@ -1,17 +1,24 @@
 import {rulesFor,targetTags} from '../lib/targetRolls';
 import {useState} from 'react';
-import {races,traits,tagsOf,suppressed,thresholds} from '../lib/combatRules';
+import {races,traits,tagsOf,suppressed,thresholds,equipmentTraits} from '../lib/combatRules';
 import type {CharacterStatus,CharacterInventoryItem} from '../types/character';
 import type {Target} from '../lib/actionBlueprint';
 export function CombatTags(p:{tags:string[];change:(v:string[])=>void;statuses:CharacterStatus[];update:(v:CharacterStatus[])=>void;inventory:CharacterInventoryItem[];gear:(v:CharacterInventoryItem[])=>void;editable:boolean}){
  const [q,search]=useState('');
  const matches=(v:string)=>v.toLocaleLowerCase('tr').includes(q.trim().toLocaleLowerCase('tr'));
+ const granted=equipmentTraits(p.inventory,p.statuses).filter(({item,tags})=>matches(item.name)||tags.some(matches));
  const buttons=(options:string[],active:string[],save:(next:string[])=>void)=><div className="flex flex-wrap gap-2 my-3">
  {options.map(t=><button type="button" key={t} disabled={!p.editable} aria-pressed={active.includes(t)} className="rule-tag"
  onClick={()=>save(active.includes(t)?active.filter(x=>x!==t):[...active,t])}>{active.includes(t)?'✓ ':'+ '}{t}</button>)}</div>;
  return <section className="play-action"><h3>Tags</h3>
  <input className="desk-search w-full p-3" type="search" placeholder="Etiket, statü veya ekipman ara…" value={q} onChange={e=>search(e.target.value)}/>
  <h4>Karakter</h4>{buttons(races.filter(matches),p.tags,p.change)}
+ {granted.length>0&&<><h4>Ekipman etiketleri</h4>
+ <small>Kuşanıldığında etkinleşir. Eşya çıkarıldığında veya etkisi durdurulduğunda kapanır.</small>
+ {granted.map(({item,tags,active})=><div key={item.id} className="flex flex-wrap gap-2 items-center my-2">
+   <strong>{item.name}</strong>
+   {tags.map(tag=><span key={tag} className="rule-tag" aria-label={tag+(active?' etkin':' devre dışı')} data-active={active}>{active?'✓ ':'× '}{tag}</span>)}
+ </div>)}</>}
  <h4>Statüler</h4>
  {p.statuses.filter(s=>matches(s.name)||tagsOf(s).some(matches)||traits.some(matches)).map(s=>{
  const rules=rulesFor(s);

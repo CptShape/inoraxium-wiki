@@ -427,6 +427,7 @@ test('start choices, kill credits, and rerolls replace curses without repaying',
   await expect(page.locator('.desk-condition')).toContainText('Bad luck');
   await page.evaluate(()=>{ Math.random=()=>0.95; });
   await page.locator('.cast-result .reroll-btn').click();
+  await page.locator('.cast-result').getByRole('button',{name:'Savaş · 1',exact:true}).click();
   await expect(page.locator('.desk-condition')).toHaveCount(0);
   await expect(page.locator('.cast-result strong')).toContainText('Safe');
   await expect(page.locator('.desk-meter').first()).toContainText('2 / 4');
@@ -443,6 +444,25 @@ test('start choices, kill credits, and rerolls replace curses without repaying',
   await expect(page.locator('.roll-counters')).toContainText('Reroll 1');
 });
 
+test('equipment traits are searchable without adding statuses or permanent character tags',async({page})=>{
+  await page.evaluate(()=>{
+    const data=JSON.parse(localStorage.getItem('battleTrackerLocalCharacters')!);
+    data[0].inventory=[true,false].map((equipped,i)=>({
+      id:'gear'+i,name:i?'Seal':'Crown',equipped,quantity:1,effects:[],actions:[],macros:[],
+      grantedTraits:i?['Social']:['Understand All Languages']
+    }));
+    localStorage.setItem('battleTrackerLocalCharacters',JSON.stringify(data));
+  });
+  await page.reload();
+  await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  await page.getByRole('button',{name:'Tags',exact:true}).first().click();
+  await expect(page.getByLabel('Understand All Languages etkin')).toBeVisible();
+  await expect(page.getByLabel('Social devre dışı')).toBeVisible();
+  await page.getByPlaceholder('Etiket, statü veya ekipman ara…').fill('Languages');
+  await expect(page.getByLabel('Understand All Languages etkin')).toBeVisible();
+  await expect(page.getByLabel('Social devre dışı')).toHaveCount(0);
+});
+
 test('quick roll can be repeated using a general reroll',async ({page})=>{
   await page.getByRole('button',{name:'Load Character Sheet'}).click();
   await page.getByLabel('Genel reroll ekle').click();
@@ -454,6 +474,7 @@ test('quick roll can be repeated using a general reroll',async ({page})=>{
   await expect(popup.locator('strong')).toContainText('Quick Roll · 1');
   await page.evaluate(()=>{ Math.random=()=>0.99; });
   await popup.locator('.reroll-btn').click();
+  await popup.getByRole('button',{name:'Karakter · 1',exact:true}).click();
   await expect(popup.locator('strong')).toContainText('Quick Roll · 20');
   await expect(popup.locator('.reroll-btn')).toBeDisabled();
 });

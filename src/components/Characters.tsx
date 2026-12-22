@@ -3988,6 +3988,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
   });
 
   const buildImportedInventoryItem = (entry: Partial<CharacterGeneralItem | CharacterInventoryItem>, folderId: string): CharacterInventoryItem => ({
+    ...('grantedTraits' in entry&&entry.grantedTraits?{grantedTraits:[...entry.grantedTraits]}:{}),
     magical:entry.magical,magicLevel:'magicLevel' in entry?entry.magicLevel:undefined,deathSave:entry.deathSave,
     ...buildImportedGeneralItem(entry),
     ...('battleStart' in entry && entry.battleStart ? {battleStart: structuredClone(entry.battleStart)} : {}),

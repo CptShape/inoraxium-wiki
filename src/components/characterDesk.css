@@ -354,7 +354,7 @@
 }
 
 .sheet-workspace .rule-tag{border:1px solid #92413e;color:#fecaca;background:#431f21;border-radius:8px;padding:7px 11px;font-size:14px}
-.sheet-workspace .rule-tag[aria-pressed=true]{background:#143d32;color:#baffdc;border-color:#398e66}
+.sheet-workspace .rule-tag[data-active=true],.sheet-workspace .rule-tag[aria-pressed=true]{background:#143d32;color:#baffdc;border-color:#398e66}
 .risk-track{width:min(100%,440px);margin:10px 0 14px;padding:10px 15px;background:#100f0e;border-radius:9px;font-size:14px}
 .risk-track>div{height:11px;background:#45282a;position:relative;margin:26px 4px 5px}
 .risk-track span{display:block;background:#3b947d;height:100%}
