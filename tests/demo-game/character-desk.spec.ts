@@ -831,3 +831,34 @@ test('action editor starts on the selected ammunition and keeps shared rolls int
     return [action.macros[0], ...action.options.map((o:any) => o.macros[0])].map(m => m.formula);
   })).toEqual(['3','20','55']);
 });
+
+test('collapsed spell details stay playable and Attack includes damaging variants', async ({page}) => {
+  await page.evaluate(() => {
+    const data = JSON.parse(localStorage.getItem('battleTrackerLocalCharacters')!);
+    const spell = data[0].spells[0];
+    spell.hidden = true;
+    spell.name = 'Purifying Scorch';
+    const cast = {...spell.actions[0],name:'Cast',category:'Control',battleEvent:[
+      {label:'Cone',effects:[{kind:'damage',type:'Holy',amount:125}]}]};
+    spell.actions = [cast];
+    data[0].spells.push({...spell,id:'second',name:'Tiggir',actions:[
+      {...cast,id:'hp',category:'Utility',battleEvent:[{label:'Area',effects:[{kind:'currentHpDamage',amount:20}]}]}]});
+    data[0].generalItems[0].actions = [
+      {id:'weapon',name:'Fire',options:[{label:'Shot',macros:[{id:'shot',name:'Hasar',formula:'10'}]}]},
+      {id:'refill',name:'Reload',description:'Reload before an attack.'}];
+    localStorage.setItem('battleTrackerLocalCharacters',JSON.stringify(data));
+  });
+  await page.reload();
+  await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  const modes = page.locator('.play-mode');
+  await expect(modes).toHaveCount(4);
+  const kind = page.getByLabel('Action type',{exact:true});
+  await kind.selectOption('Attack');
+  await expect(modes).toHaveCount(3);
+  await expect(page.getByRole('heading',{name:'Purifying Scorch'})).toBeVisible();
+  await expect(modes.filter({hasText:'Reload'})).toHaveCount(0);
+  await page.getByLabel('Search actions').fill('scorch');
+  await expect(modes).toHaveCount(1);
+  await kind.selectOption('Control');
+  await expect(modes).toHaveCount(1);
+});

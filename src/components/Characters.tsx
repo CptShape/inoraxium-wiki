@@ -10225,7 +10225,8 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
             }))}/>} reportKey={castReport?.key} key={selectedCharacter.id + lastImport} latest={lastImport} sheet={sheet} choices={choices} renderAction={actionButtons}
               openImport={isCharacterOwner ? () => setStudio('import') : undefined}
               openTab={source => {if(source==='statuses')setActiveStatusCategoryId(null);setActiveSheetTab(source === 'generalItems' ? 'inventory' : source)}}
-              visible={(entry,source) => !entry.hidden && isFolderVisible(
+              // Editors can collapse an entry in its tab without losing its Play actions.
+              visible={(entry,source) => (!entry.hidden || (isCharacterOwner && !!entry.actions?.length)) && isFolderVisible(
                 source === 'spells' ? spellFolders : source === 'statuses' ? statusFolders : inventoryFolders,
                 'folderId' in entry ? entry.folderId : null)}
               roll={(entry, action, source, index) => {

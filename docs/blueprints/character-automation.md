@@ -13,6 +13,11 @@ Mevcut dört otomasyonu gözden geçirmek için [karakter test ve devir rehberin
 3. Her mekanik için tetikleyici, oyuncu seçimi, koşul, ödeme, formülün sahibi, sonuç, süre, yenilenme ve DM adımını çıkar. Eldeki açık kararları koru. STAT ile MOD, parantez, eşitlik, yuvarlama, birikme veya iki kez çalışan zarlar belirsizse yalnızca eksik kararı sor.
 4. Yeni karakter için [karakter sözleşmesini](character-blueprints.md), Play → Import JSON için [aksiyon sözleşmesini](action-blueprints.md) izle. İçe aktarımdan sonra bağları ve otomatik kayıt göstergesini kontrol et. Mevcut aksiyonu Play → Actions → Edit ile düzenleyerek kimliğini, Combo ve favori bağlarını koru.
 
+### Play’de aksiyon görünürlüğü ve Attack filtresi
+
+- Düzenleyicinin kart ayrıntılarını kapatması (`entry.hidden`) Play veya Combo listesinden aksiyon silmez. Gizli klasörler ve salt okunur erişimin görünürlük sınırları korunur.
+- `src/lib/actionKind.ts` Attack aramasında hasar, saldırı zarı, kanama, tur hasarı ve seçenekleri inceler. Örneğin Control kategorili bir hasar büyüsü iki filtrede de bulunur. Bu eşleşmeyi isabet, kritik veya silah kullanım koşullarına bağlama. Yeni hasar türlerini ana eylem, seçenek ve alternatif hedef sonuçlarında test et.
+
 ### Play’de aksiyon düzenleme
 
 - **Formüller** seçili modun zarlarını ve hesaplanabilen sonuç aralıklarını gösterir. Ortak bir formülü yalnızca bir mühimmat veya mod için değiştirmek istiyorsan önce “Bu seçenek için ayrı formüller kullan” seçeneğini aç. Yerel değişkenler aynı kaynağın tüm aksiyonlarında ortaktır.

@@ -1,3 +1,4 @@
+import {actionKind, matchesActionKind} from '../lib/actionKind';
 import {isPotionFolder} from '../lib/inventoryFolders';
 import {ResourceTrack} from './CombatTags';
 import {thresholds} from '../lib/combatRules';
@@ -163,15 +164,6 @@ export function Roster({ characters, favorites, selected, choose, open, portrait
 
 const actionKinds = ['Attack', 'Heal', 'Defense', 'Control', 'Utility'] as const;
 
-function actionKind(entry: Entry, action: CharacterAction) {
-  if (action.category) return action.category;
-  const text = fold([actionTitle(entry, action), ...(action.macros || []).map(m => m.name)].join(' '));
-  if (/\b(heals?|healing|reprise)\b/.test(text)) return 'Heal';
-  if (/\b(attack|damage|tritone)\b/.test(text)) return 'Attack';
-  if (/\b(evasion|countermelody|reflectivity|armor)\b/.test(text)) return 'Defense';
-  if (/\b(melody|unfortissimo|hayranan|taunt|stun)\b/.test(text)) return 'Control';
-  return 'Utility';
-}
 export interface CastReport {
   stepId?: string;
   id: string;
@@ -389,7 +381,7 @@ export function PlayDesk({ inventoryFolders,testing,pins,pin,combos, changeCombo
   const shown = entries.filter(({ source, entry, action,displaySource }) =>
     !('group' in entry&&entry.active===false) && (filter === 'All' || (filter==='Favorites' && pinned({source,entry,action})) || (filter === 'Ready'
       ? reportKey === actionKey({source,entryId:entry.id,actionId:action.id}) || !previewAction(entry,weaponChoices(action,choices),choices,sheet.inCombat).reason : sourceLabels[displaySource??source] === filter))
-    && (kind === 'All' || actionKind(entry,action) === kind)
+    && matchesActionKind(entry,action,kind)
     && fold([entry.name,action.name,action.description,entry.description,...(action.options||[]).map(o=>o.label)].join(' ')).includes(fold(search)));
   // One spell or equipment card, separate resource checks and reports for each mode.
   const cards = new Map<string, typeof shown>();
