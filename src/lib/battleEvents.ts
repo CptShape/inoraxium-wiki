@@ -277,7 +277,7 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
     messages.push(reason);
     return true;
   };
-  let stolen=0,healing=0;
+  let stolen=0,healing=0,biteBacklash=0;
   const removed:CharacterStatus[]=[];
   let landed=true;
   let vision=false,usedMixture:string|undefined;
@@ -334,6 +334,7 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
   const queue=[...ops];
   for (const raw of queue) {
     const op={...raw};
+    if(op.onHit&&!landed)continue;
     if(op.kind==='damage'&&/^(fall|falling|düşme)$/i.test(op.type||'')){
       const kiss=gearPower(sheet,'emergencyKiss');
       if(kiss&&Number(kiss.usageRemaining)>0){
@@ -417,9 +418,9 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
     }
     if(op.attack!==undefined&&origin.actorTags?.includes('Kanıbozuk')&&has(origin.actorStatuses,'Restraint'))throw Error('Chains of Restrainment · Kanıbozuk saldırı yapamaz.');
     if(['damage','currentHpDamage','bleed'].includes(op.kind)&&(has(sheet.statuses,'Mist')||has(origin.actorStatuses,'Mist'))){
+      if(op.attack!==undefined)landed=false;
       notices.push('Beyaz sis · Hasar engellendi');messages.push(notices.at(-1)!);continue;
     }
-    if (op.onHit && !landed) continue;
     let factor=1;
     if (op.attack!==undefined) {
       if(risk&&!op.forcedCritical){
@@ -478,7 +479,7 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
         base-=half-sonic;extra-=sonic;messages.push('Divert '+half);
       }
       if(protectedBack){base=Math.floor(base*0.8);extra=Math.floor(extra*0.8);}
-      const value=(op.mechanic==='spearExtra'||op.mechanic==='hookBleed'||op.mechanic==='transferredLoss')?base:afterResistance(base,damageResistance(sheet,op.type))+(extra?afterResistance(extra,damageResistance(sheet,'Sound')):0);
+      const value=(op.mechanic==='boilingBlood'||op.mechanic==='spearExtra'||op.mechanic==='hookBleed'||op.mechanic==='transferredLoss')?base:afterResistance(base,damageResistance(sheet,op.type))+(extra?afterResistance(extra,damageResistance(sheet,'Sound')):0);
       if(op.mechanic==='scorch'){
         messages.push('DM: Zehir/hastalık etkilerinden ve bunları verme yeteneğinden arındır.');
         clear(['Poison','Disease']);
@@ -509,7 +510,13 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
       lostArmor+=block;lostHp+=hpDamage;
       damageDealt+=actual;
       if(actual>0&&op.spell){spellDamageLevel=Math.max(spellDamageLevel,op.level||0);spellHits.push(op.level||0);}
-      if(op.leech)healing+=Math.max(0,block+hpDamage);
+      if(op.leech){
+        const amount=Math.max(0,block+hpDamage);
+        if(op.mechanic==='bite'&&has(sheet.statuses,'Boiling Blood')){
+          biteBacklash+=amount;
+          if(amount)notices.push('Kan kaynatıcı · Isıran iyileşmek yerine '+amount+' hasar alır');
+        }else healing+=amount;
+      }
       messages.push(corrosion&&block?'Zırh −'+block+' · HP −'+hpDamage:value+' hasar');
     } else if (op.kind==='heal'||op.kind==='healPercent') {
       if(op.mechanic==='cleanse')cleanse();
@@ -540,7 +547,14 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
       const tags=[...new Set([...(data.tags??infer(statusName)),...(op.spell?['Magic']:[])])];
       if(prior)for(const tag of infer(statusName))if(!tags.includes(tag))tags.push(tag);
       if(op.mechanic==='transform')tags.push('Polymorph');
+      if(has(sheet.statuses,'Shape Lock')&&(tags.includes('Transformation')||tags.includes('Polymorph'))){
+        notices.push('Şekil değiştirme engellendi');continue;
+      }
       if(prevent(statusName,tags))continue;
+      if(tags.includes('Shape Lock')){
+        clear(['Shape Lock','Transformation','Polymorph']);
+        notices.push('Şekil değiştirme kilitlendi');
+      }
       if(op.mechanic==='age'||op.mechanic==='ageOutside'){
         for(const old of sheet.statuses||[])if(old.name.startsWith('Age Manipulation · '))remove(old);
       }
@@ -627,7 +641,7 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
     sheet=spendUse(sheet,rear.id);
     notices.push('Sırt zırhı · −%20 · Kalan '+(Number(rear.usageRemaining)-1)+'/2');
   }
-  return {sheet,hit,damageDealt,spellHits,spellDamageLevel,qualifyingHit,notices,bars,statuses,prevented,removed,healing,stolen,redirects,protector,riskWon,vision,usedMixture,summary:messages.join(' · ')};
+  return {sheet,hit,damageDealt,spellHits,spellDamageLevel,qualifyingHit,notices,bars,statuses,prevented,removed,healing,biteBacklash,stolen,redirects,protector,riskWon,vision,usedMixture,summary:messages.join(' · ')};
 }
 
 export function reverseEffects(sheet:CharacterData, receipt:Receipt):CharacterData {

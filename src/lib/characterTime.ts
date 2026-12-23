@@ -1,5 +1,5 @@
 import {hasCore,resetDay,rewardStock,endEngineerBattle} from './engineer';
-import {expireNotes,movementPenalty} from './combatRules';
+import {expireNotes,movementPenalty,tagged} from './combatRules';
 import { endBattleBars } from './battleStart';
 import { expireFollowUps } from './actionBlueprint';
 import {
@@ -536,6 +536,13 @@ export const applyCharacterTimeProgression = (
 
   if(['long-rest','short-rest','skip-minute','end-turn'].includes(action)&&nextCharacter.bars){
     nextCharacter.bars=focusExpires(nextCharacter.bars,character.statuses||[],action==='end-turn'?0.2:action==='short-rest'?60:options.minutes??(action==='skip-minute'?1:480));
+  }
+  if(action==='end-turn'||action==='skip-minute'){
+    const expired=(character.statuses||[]).filter(s=>tagged(s,'Speed Potion')
+      && !nextCharacter.statuses?.some(next=>next.id===s.id&&next.active!==false));
+    if(expired.length)nextCharacter.bars=nextCharacter.bars?.map(b=>
+      b.id==='bar_exhaustion'&&Number.isFinite(Number(b.currentValue))
+        ? {...b,currentValue:String(Number(b.currentValue)+expired.length)}:b);
   }
   if (replenishTriggers.length > 0) {
     nextCharacter = applyReplenish(nextCharacter, replenishTriggers);

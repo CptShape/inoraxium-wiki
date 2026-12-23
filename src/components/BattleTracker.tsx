@@ -202,7 +202,7 @@ function EncounterView({ store,id,uid,name,back,start }: {
   };
   const shields=sheet.character?.statuses?.filter(s=>tagged(s,'Spell Shield')||tagged(s,'Shield Owner'))||[];
   const infectionNotices=sheet.character?.statuses?.filter(s=>tagged(s,'Infection Vision')||tagged(s,'No Darkvision'))||[];
-  const pendingEffects=sheet.character?.statuses?.filter(s=>s.active!==false&&(s.pending||tagged(s,'Wayfinder')||tagged(s,'Cage')||tagged(s,'Disruptor')||tagged(s,'Disarmed')||tagged(s,'Anti Magic')||tagged(s,'Disguise')||tagged(s,'Rebalance')||tagged(s,'Tools of Banishment')))||[];
+  const pendingEffects=sheet.character?.statuses?.filter(s=>s.active!==false&&(s.pending||tagged(s,'Boiling Blood')||tagged(s,'Wayfinder')||tagged(s,'Cage')||tagged(s,'Disruptor')||tagged(s,'Disarmed')||tagged(s,'Anti Magic')||tagged(s,'Disguise')||tagged(s,'Rebalance')||tagged(s,'Tools of Banishment')))||[];
   const [panel,setPanel]=useState<{id:string;key:EditableVital|'settings'|'death'}>();
   const target=isDm && panel ? rows.find(row=>row.id===panel.id) : undefined;
   const editing=useBattleSheet(store,id,panel?.key==='settings'?undefined:target,uid,isDm);
@@ -435,6 +435,17 @@ function EncounterView({ store,id,uid,name,back,start }: {
               }
               await updateSelected({statuses});return;
             }
+            if(tagged(s,'Boiling Blood')){
+              const input=window.prompt('Isıranın kazanacağı HP miktarı (otomatik işlenen ısırıklar için tekrar uygulama)');
+              if(input===null)return;
+              const amount=Number(input);
+              if(!Number.isSafeInteger(amount)||amount<=0)throw Error('Pozitif tam sayı gir.');
+              const msg:BattleMessage={title:s.name,text:'Isıran iyileşmek yerine '+amount+' hasar alır.',
+                groups:[{label:'Isıran',limit:1,effects:[{kind:'damage',amount,mechanic:'boilingBlood'}]}]};
+              const key=await store.post(id,uid!,selected,msg);
+              setEvent({...msg,id:key,row:selected.id,name:selected.name,revision:0,time:Date.now(),private:selected.status==='unknown'});
+              return;
+            }
             if(tagged(s,'Wayfinder')){
               const msg:BattleMessage={title:'Wayfinder · Işık',text:'Yaklaşan Kanıbozuklar · CON 14 veya altı bir tur sersemler.',groups:[{label:'Yaklaşanlar',suggestTag:'Kanıbozuk',effects:[{kind:'status',mechanic:'wayfinderPulse',save:{stat:'con',dc:14},status:{name:'Wayfinder · Sersemleme',tags:['Stun','Skip Turn','Debuff']}}]}]};
               const key=await store.post(id,uid!,selected,msg);
@@ -483,7 +494,7 @@ function EncounterView({ store,id,uid,name,back,start }: {
               post({title:s.name,text:'STR '+total+' / 17 · '+(total>=17?'Çıkarıldı':'Başarısız')});return;
             }
             await updateSelected({statuses:original.statuses?.map(v=>v.id===s.id?replacement:v)});
-          })}><b>{s.name}</b>{s.mixtureParts&&<small>{s.description}</small>}<small>{s.mixtureReady?'Hazır · Hazırlığı iptal et':s.armedBonus||s.armedMode?'Sıradaki zara hazır':s.pending||(tagged(s,'Wayfinder')?'Kanıbozuk yaklaştığında · CON kontrolü':tagged(s,'Cage')?'Kaçmayı dene · STR 16+':tagged(s,'Disruptor')?'Yürümeyi dene · DEX 17+':tagged(s,'Disarmed')?'Silahı geri al · 1 AP':tagged(s,'Anti Magic')?'Alandan çıktım · Etkiyi kaldır':tagged(s,'Disguise')?'Temas sonrası hedef seç · Saldırıda otomatik':tagged(s,'Rebalance')?'Çıkarmayı dene · 1 AP · STR 17+':'Kanıbozuk öldürdüm · 3 tura yenile')}</small></button>)}
+          })}><b>{s.name}</b>{s.mixtureParts&&<small>{s.description}</small>}<small>{s.mixtureReady?'Hazır · Hazırlığı iptal et':s.armedBonus||s.armedMode?'Sıradaki zara hazır':s.pending||(tagged(s,'Boiling Blood')?'Manuel ısırık · İyileşme yerine hasar uygula':tagged(s,'Wayfinder')?'Kanıbozuk yaklaştığında · CON kontrolü':tagged(s,'Cage')?'Kaçmayı dene · STR 16+':tagged(s,'Disruptor')?'Yürümeyi dene · DEX 17+':tagged(s,'Disarmed')?'Silahı geri al · 1 AP':tagged(s,'Anti Magic')?'Alandan çıktım · Etkiyi kaldır':tagged(s,'Disguise')?'Temas sonrası hedef seç · Saldırıda otomatik':tagged(s,'Rebalance')?'Çıkarmayı dene · 1 AP · STR 17+':'Kanıbozuk öldürdüm · 3 tura yenile')}</small></button>)}
         </section>}
       </aside>
     </div>

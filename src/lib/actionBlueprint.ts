@@ -60,6 +60,7 @@ export interface Sheet extends Book {
 import {lastHit,writeHit,type Hit} from './polymorph';
 import {scales,scaleSin,sinCleansing} from './sinomorph';
 export type Target = {
+  shapeLocked?:boolean; conModifier?:number;
   collar?:boolean;breaths?:number;opportunity?:boolean; hungry?:boolean; insatiable?:boolean;phasing?:boolean;
   ageBonus?:number;hit?:Hit;ringLocked?:boolean;combat?:boolean; potion?:boolean; sprint?:boolean;guard?:boolean;hasCore?:boolean;silent?:boolean;curseImmune?:boolean;ray?:boolean;inside?:boolean;critical?:boolean;overlook?:boolean;
   noAttack?:boolean; mist?:boolean; recharge?:boolean; offline?:boolean; poxVision?:boolean; disarmed?:boolean; decay?:boolean; corrosion?:boolean; sanctumBlock?:string; gear?:CharacterInventoryItem; disabled?:boolean; chain?:string[]; breath?:boolean;
@@ -99,7 +100,7 @@ export function targets(sheet: Sheet): Target[] {
     ...sheet.bars.map(bar => ({
       ...(bar.id==='bar_oxygen'?{breath:has(sheet.statuses,'Breath'),breaths:sheet.statuses.filter(s=>has([s],'Breath')&&s.durationType==='minute').length}:{}),
       ...(bar.id==='bar_cap'?{collar:has(sheet.statuses,'No Howl'),opportunity:sheet.inCombat&&has(sheet.statuses,'Opportunity')&&!has(sheet.statuses,'Opportunity Spent'),hungry:has(sheet.statuses,'Hunger'),insatiable:has(sheet.statuses,'Insatiable'),phasing:has(sheet.statuses,'Phasing'),ageBonus:(has(sheet.statuses,'Form Affinity')?2:0)+(has(sheet.statuses,'Age Affinity')?1:0),hit:lastHit(sheet),ringLocked:has(sheet.statuses,'Ring Exhausted'),combat:sheet.inCombat,chain:sheet.spells.flatMap(s=>s.actions||[]).find(a=>a.grantNotes)?.sequence}:{}),
-      ...((bar.id==='bar_hp'||bar.name.trim().toLowerCase()==='hp')?{guard:has(sheet.statuses,'Aerofall Guard'),sprint:has(sheet.statuses,'Sandevistan'),hasCore:!!hasCore(sheet),silent:has(sheet.statuses,'Silence'),ray:has(sheet.statuses,'Tempting Ray'),inside:has(sheet.statuses,'Corpse Vessel'),critical:has(sheet.statuses,'Corpse Critical'),overlook:has(sheet.statuses,'Overlook'),speech,storedBonus,decay:has(sheet.statuses,'Decay'),corrosion:has(sheet.statuses,'Armor Corrosion')&&!sheet.tags?.includes('Cüce metali'),disarmed:has(sheet.statuses,'Disarmed'),noAttack:sheet.tags?.includes('Kanıbozuk')&&has(sheet.statuses,'Restraint'),mist:has(sheet.statuses,"Mist"),recharge:has(sheet.statuses,"Wayfinder Recharge"),offline:has(sheet.statuses,'Coils Offline'),poxVision:has(sheet.statuses,'Pox-Seer'),sanctumBlock:!sheet.tags?.includes('İmparatorluk toprakları')?'Tags · İmparatorluk toprakları gerekli.':
+      ...((bar.id==='bar_hp'||bar.name.trim().toLowerCase()==='hp')?{conModifier:sheet.values.con_mod,shapeLocked:has(sheet.statuses,'Shape Lock'),guard:has(sheet.statuses,'Aerofall Guard'),sprint:has(sheet.statuses,'Sandevistan'),hasCore:!!hasCore(sheet),silent:has(sheet.statuses,'Silence'),ray:has(sheet.statuses,'Tempting Ray'),inside:has(sheet.statuses,'Corpse Vessel'),critical:has(sheet.statuses,'Corpse Critical'),overlook:has(sheet.statuses,'Overlook'),speech,storedBonus,decay:has(sheet.statuses,'Decay'),corrosion:has(sheet.statuses,'Armor Corrosion')&&!sheet.tags?.includes('Cüce metali'),disarmed:has(sheet.statuses,'Disarmed'),noAttack:sheet.tags?.includes('Kanıbozuk')&&has(sheet.statuses,'Restraint'),mist:has(sheet.statuses,"Mist"),recharge:has(sheet.statuses,"Wayfinder Recharge"),offline:has(sheet.statuses,'Coils Offline'),poxVision:has(sheet.statuses,'Pox-Seer'),sanctumBlock:!sheet.tags?.includes('İmparatorluk toprakları')?'Tags · İmparatorluk toprakları gerekli.':
         has(sheet.statuses,'Silence')||has(sheet.statuses,'Unconscious')||sheet.statuses.some(s=>s.active!==false&&s.spellLevel===4)?'Susturulma, baygınlık veya 4. seviye büyü ışınlanmayı engelliyor.':''}:{}),
       kind: 'bar' as const, id: bar.id, name: bar.name, base: numberValue(bar.currentValue),
       value: sheet.values[bar.id + '_current'] ?? numberValue(bar.currentValue),
@@ -442,6 +443,12 @@ export function prepareAction(base:CharacterAction,choices:Target[],index=0,unit
     }
     if(picked.mechanic==='lustCharge')picked.resultText='Şehvet '+Math.min(10,charges+1)+' / 10';
   }
+  if(plan.statuses.some(s=>s.tags?.includes('Boiling Blood'))){
+    const con=choices.find(t=>Number.isFinite(t.conModifier))?.conModifier??0;
+    const duration=Math.max(1,3+Math.floor(con));
+    picked.automation!.statuses=plan.statuses.map(s=>s.tags?.includes('Boiling Blood')?{...s,duration,unit:'round'}:s);
+    picked.previewText=picked.resultText=duration+' tur · Isıran iyileşmek yerine aynı miktarda hasar alır.';
+  }
   if(picked.mechanic==='age'||picked.mechanic==='ageOutside'){
     const bonus=choices.find(t=>t.ageBonus)?.ageBonus;
     if(bonus)picked.macros=picked.macros?.map(m=>m.formula==='1d20 + @int_mod'?{...m,formula:m.formula+' + '+bonus}:m);
@@ -526,6 +533,8 @@ export function previewAction(entry: Entry, action: CharacterAction, choices: Ta
   }
   if(isAutomation(action.automation)&&action.automation.costs.some(r=>r.targetId==='bar_ferferi')&&!choices.some(t=>t.gear?.equipped&&!t.disabled&&t.gear.quantity>0&&t.gear.actions?.some(a=>a.mechanic==='ringSpend')))return blocked('Önce Ferferi yüzüğünü kuşan.');
   if(action.mechanic==='sleepSix'&&choices.some(t=>t.id==='bar_mutagen'&&t.base===0))return blocked('Mutagen zaten 0.');
+  if(choices.some(t=>t.shapeLocked)&&(action.mechanic==='animal'||action.automation?.statuses?.some(s=>s.tags?.includes('Transformation')||s.tags?.includes('Polymorph'))))
+    return blocked('Şekil değiştirme engellendi.');
   if(action.mechanic==='phase'&&choices.some(t=>t.phasing))return blocked('Geçiş zaten aktif.');
   if(action.mechanic==='absorbLast'&&!choices.some(t=>t.hit))return blocked('Henüz geri alınabilecek hasar yok.');
   if(action.mechanic==='sim'){

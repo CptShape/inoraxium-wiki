@@ -69,3 +69,40 @@ it('uses a raw d20 and a capped percentage for Evolution',()=>{
  const msg=castMessage(marker('Check'),{name:'Risk',mechanic:'evolution',id:'e',cost:'',usageRemaining:'',description:''},[{name:'d20',value:2},{name:'Risk',value:10}],1,'');
  expect(msg.text).toContain('DM');
 });
+
+it('locks forms on a hit, ends an active form and leaves a glancing blow alone',()=>{
+ const c=base();
+ c.statuses=[marker('Polymorph'),marker('Buff')];
+ const lock={kind:'status' as const,onHit:true,status:{name:'Lock',tags:['Shape Lock'],rounds:3}};
+ const attack={kind:'damage' as const,amount:10,attack:9};
+ expect(applyEffects(c,[attack,lock]).sheet.statuses).toEqual(c.statuses);
+ const hit=applyEffects(c,[{...attack,attack:18},lock]);
+ expect(hit.sheet.statuses?.map(s=>s.name)).toEqual(['Buff','Lock']);
+ const form={kind:'status' as const,mechanic:'transform',status:{name:'Form'}};
+ expect(applyEffects(hit.sheet,[form]).statuses).toEqual([]);
+ const second=progress(progress(hit.sheet,'end-turn'),'end-turn');
+ expect(applyEffects(second,[form]).statuses).toEqual([]);
+ expect(applyEffects(progress(second,'end-turn'),[form]).statuses).toHaveLength(1);
+ expect(reverseEffects(hit.sheet,makeReceipt('hit',1,c,hit.sheet)).statuses).toContainEqual(marker('Polymorph'));
+});
+
+it('charges exhaustion once when the two-turn speed potion expires',()=>{
+ const c=base();
+ c.bars!.push({id:'bar_exhaustion',name:'Exhaustion',currentValue:'3',maxValue:'100'});
+ c.statuses=[{...marker('Speed Potion'),duration:'2',durationType:'round'}];
+ const next=progress(c,'end-turn'),end=progress(next,'end-turn');
+ const exhaustion=(x:typeof c)=>x.bars!.find(b=>b.id==='bar_exhaustion')?.currentValue;
+ expect(exhaustion(next)).toBe('3');
+ expect(exhaustion(end)).toBe('4');
+ expect(exhaustion(progress(end,'end-turn'))).toBe('4');
+});
+
+it('reverses only bite healing, after actual damage, and never heals on a miss',()=>{
+ const c=base();
+ c.statuses=[marker('Boiling Blood')];
+ const bite={kind:'damage' as const,amount:40,leech:true,mechanic:'bite',attack:17};
+ expect(applyEffects(c,[bite])).toMatchObject({healing:0,biteBacklash:40});
+ expect(applyEffects(c,[{...bite,attack:2}])).toMatchObject({healing:0,biteBacklash:0});
+ expect(applyEffects(c,[{...bite,mechanic:'other'}])).toMatchObject({healing:40,biteBacklash:0});
+ expect(applyEffects(progress(c,'end-battle'),[bite])).toMatchObject({healing:40,biteBacklash:0});
+});

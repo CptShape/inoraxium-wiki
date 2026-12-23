@@ -18,6 +18,17 @@ function fixture(item:CharacterInventoryItem):Sheet{
 }
 const use=(sheet:Sheet,id:string,units=0)=>executeAction(sheet,'inventory','gear',id,1,0,units);
 
+it('locks in the drinker’s CON modifier on use without mutating the recipe',()=>{
+ const drink=action('use');
+ drink.automation!.statuses=[{name:'Potion',tags:['Boiling Blood'],description:'',duration:3,unit:'round',modifiers:[]}];
+ const sheet=fixture(gear(drink));
+ sheet.values.con_mod=4;
+ const cast=use(sheet,'use');
+ expect(cast.statuses[0].duration).toBe('7');
+ expect(cast.resolvedAction.previewText).toContain('7 tur');
+ expect(drink.automation!.statuses[0].duration).toBe(3);
+});
+
 it('reloads just one chamber at a time and only replaces combat cost for three turns',()=>{
  const c=fixture(gear({...action('smallChamber'),usageRemaining:'0',maxUsage:'2'},{...action('reload'),rechargeActionId:'smallChamber'},action('overlook')));
  expect(()=>use(c,'smallChamber')).toThrow(/Hazne boş/);

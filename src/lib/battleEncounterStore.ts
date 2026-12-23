@@ -774,6 +774,16 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
               follow('Grappling Launcher · Çek','Çek · '+amount+' kesme hasarı veya kancayı bırak',{kind:'damage',type:'Slash',amount,mechanic:'pull'},result.statuses[0]);
             }
           }
+          for(const old of result.removed)if(tagged(old,'Polymorph')&&old.sourceRow&&old.battleId===id){
+            const owner=await load(old.sourceRow,true);
+            if(owner&&owner.data.createdAt===old.sourceStamp){
+              owner.next={...owner.next,statuses:owner.next.statuses?.flatMap(s=>{
+                if(!tagged(s,'Concentration')||s.battleId!==id||!s.linkedRows?.includes(row))return [s];
+                const linkedRows=s.linkedRows.filter(key=>key!==row);
+                return linkedRows.length?[{...s,linkedRows,name:'Forced Therianthropy · Bağ ×'+linkedRows.length}]:[];
+              })};
+            }
+          }
           for(const old of result.removed)if(tagged(old,'Spell Shield')&&old.sourceRow&&old.battleId===id){
             const owner=await load(old.sourceRow,true);
             if(owner&&owner.data.createdAt===old.sourceStamp)owner.next={...owner.next,statuses:owner.next.statuses?.filter(s=>!(tagged(s,'Shield Owner')&&s.battleId===id&&s.linkedRows?.includes(row)))};
@@ -788,6 +798,7 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
             const extras:Operation[]=[];
             if(result.usedMixture)actor.next={...actor.next,statuses:actor.next.statuses?.filter(s=>s.id!==result.usedMixture)};
             if(result.vision)extras.push({kind:'status',status:{name:'Duvar arkası görüş · '+(data.status==='unknown'?'Gizli hedef':data.name),description:(data.status==='unknown'?'Gizli hedefi':data.name)+' duvar arkasından görebilirsin.',rounds:2,tags:['Infection Vision','Vision','Buff']}});
+            if(result.biteBacklash)extras.push({kind:'damage',mechanic:'boilingBlood',amount:result.biteBacklash});
             if(result.healing)extras.push({kind:'heal',amount:result.healing});
             if(result.stolen&&who!==row)extras.push({kind:'gainMovement',amount:result.stolen});
             if(result.riskWon)extras.push({kind:'status',status:{name:'Atrophy',rounds:2,tags:['Debuff','Physical']}});

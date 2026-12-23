@@ -31,6 +31,15 @@ it.runIf(process.env.BATTLE_TEST_EMULATOR==='1')('resolves and reverses Gideon�
   const undo=async(key:string)=>store.resolve(id,uid,await find(key),'undo');
   const hp=async(r:typeof a)=>combatSnapshot(await current(r)).vitals.hp.current;
 
+  await updateDoc(sheet(b),{'character.statuses':[marker('Kan kaynatıcı','Boiling Blood')]});
+  const bite=await post({kind:'damage',mechanic:'bite',leech:true,amount:20,attack:18});
+  await apply(bite);
+  expect(await hp(a)).toBe(80);
+  expect(await hp(b)).toBe(80);
+  await undo(bite);
+  expect(await hp(a)).toBe(100);
+  expect(await hp(b)).toBe(100);
+  await updateDoc(sheet(b),{'character.statuses':[]});
   const enemy={...(await getDoc(b.ref)).data(),id:b.id} as BattleCombatant;
   const gun={id:'gun',name:'Gun',quantity:1,equipped:true,actions:[{mechanic:'smallChamber',id:'small',usageRemaining:'2',options:[{costs:[{kind:'item',targetId:'bullet'}]}]}]};
   const token=marker('Seal','Intercept');
