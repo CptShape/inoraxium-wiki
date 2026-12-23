@@ -58,7 +58,7 @@ test('live roster, binding, atomic cast, persistence and status expiry', async (
   const back = page.getByRole('button',{name:'Back to List'});
   await expect(back).toBeInViewport();
   await back.click({trial:true});
-  await expect(page.getByLabel('Edit automation for Step into shadow')).toBeInViewport();
+  await expect(page.getByLabel('Edit action Step into shadow')).toBeInViewport();
   await page.getByLabel('Search actions').fill('hidden-by-search');
   await page.getByLabel('Filter actions').selectOption('Item');
   await page.getByRole('button',{name:'Import JSON',exact:true}).click();
@@ -90,10 +90,11 @@ test('live roster, binding, atomic cast, persistence and status expiry', async (
   await page.reload();
   await page.getByRole('button',{name:'Load Character Sheet'}).click();
   await expect(use.getByText('Cast')).toBeDisabled();
-  await page.getByLabel('Edit automation for Metabolize').click();
+  await page.getByLabel('Edit action Metabolize').click();
+  await page.getByRole('button',{name:'Otomasyon',exact:true}).click();
   await expect(page.getByLabel('Spend 1 target')).toHaveValue('tox');
   await page.getByLabel('Spend 1 target').selectOption('ap');
-  await page.getByText('Apply automation').click();
+  await page.getByRole('dialog').getByText('Kaydet').click();
   await expect(use.getByText('Cast')).toBeEnabled();
   await page.getByText('Time & rests').click();
   for (let i=0;i<3;i++) await page.getByRole('button',{name:'End Turn',exact:true}).click();
@@ -148,7 +149,7 @@ test('native transfer remaps self to the new stack and never charges the origina
   const choosing = page.waitForEvent('filechooser');
   await page.getByRole('button',{name:'Import JSON',exact:true}).last().click();
   await (await choosing).setFiles(file);
-  await expect(page.getByLabel('Edit automation for Drink')).toHaveCount(2);
+  await expect(page.getByLabel('Edit action Drink')).toHaveCount(2);
   await page.getByRole('button',{name:'Character',exact:true}).click();
   const tonics = page.locator('.play-action').filter({hasText:'Drink'});
   await tonics.last().getByText('Use',{exact:true}).click();
@@ -167,8 +168,8 @@ test('ambiguous resources, broken legacy data and empty plans require repair', a
   await page.reload();
   await page.getByRole('button',{name:'Load Character Sheet'}).click();
   await expect(page.getByText(/Invalid automation/)).toBeVisible();
-  await page.getByLabel('Edit automation for Step into shadow').click();
-  await expect(page.getByText('Apply automation')).toBeDisabled();
+  await page.getByLabel('Edit action Step into shadow').click();
+  await expect(page.getByRole('dialog').getByText('Kaydet')).toBeDisabled();
   await page.getByLabel('Close studio').click();
   await page.getByRole('button',{name:'Import JSON',exact:true}).click();
   await page.getByLabel('Blueprint JSON').fill(JSON.stringify(example));
@@ -732,4 +733,101 @@ test('Talents share actions, modifiers, usage and live persistence with Play',as
   page.once('dialog',d=>void d.accept());
   await panel.getByText('Talent sil').click();
   await expect.poll(async()=>(await saved()).features).toEqual([]);
+});
+
+test('action editor saves damage, bindings and usage as one edit and can cancel a manual edit', async ({page}, info) => {
+  await page.route('**/api/send-message', route => route.abort());
+  await page.evaluate(() => {
+    const data = JSON.parse(localStorage.getItem('battleTrackerLocalCharacters')!);
+    const spell = data[0].spells[0];
+    spell.localVariables = [{id:'bonus',value:'3',description:'Extra damage'}];
+    spell.actions.push({...spell.actions[0],id:'bolt',name:'Lightning bolt',category:'Attack',
+      macros:[{id:'hit',name:'Attack',formula:'1d20'},{id:'dmg',name:'Damage',formula:'1d6 + @@bonus'}],
+      battleEvent:[{label:'Hedef',effects:[{kind:'damage',attackRoll:0,amountRoll:1,type:'Lightning'}]}],
+      automation:{conditions:[],costs:[{kind:'bar',targetId:'ap',name:'AP',amount:1}],gains:[],statuses:[]}
+    });
+    localStorage.setItem('battleTrackerLocalCharacters',JSON.stringify(data));
+  });
+  await page.reload();
+  const load = page.getByRole('button',{name:'Load Character Sheet'});
+  await load.click();
+  const dialog = page.getByRole('dialog',{name:'Aksiyonu düzenle'});
+  const open = page.getByLabel('Edit action Step into shadow');
+  await open.click();
+  await dialog.getByText('Formül ekle').click();
+  await dialog.getByLabel('Damage formülü',{exact:true}).fill('15');
+  await dialog.getByText('Vazgeç').click();
+  await open.click();
+  await expect(dialog.getByText('Henüz zar yok.',{exact:false})).toBeVisible();
+  await dialog.getByText('Formül ekle').click();
+  await dialog.getByText('Kaydet').click();
+  await expect(page.locator('.play-action')).toContainText('Hasar 1–6');
+  await page.getByLabel('Edit action Lightning bolt').click();
+  await dialog.getByLabel('Damage formülü',{exact:true}).fill('2d6 + @@bonus');
+  await expect(dialog.locator('output').last()).toHaveText('Hasar 5–15');
+  await page.screenshot({path:info.outputPath('editor-desktop.png')});
+  await page.setViewportSize({width:390,height:844});
+  await page.screenshot({path:info.outputPath('editor-mobile.png')});
+  const section = (label:string) => dialog.locator('nav').getByRole('button',{name:label});
+  await dialog.getByLabel('Attack formülünü sil').click();
+  await expect(dialog.getByRole('alert')).toContainText('bağlı etkileri');
+  await dialog.getByLabel('Damage formülü',{exact:true}).fill('40 + @@bonus');
+  await dialog.getByText('Yerel değişkenler',{exact:false}).click();
+  await dialog.getByLabel('Value',{exact:true}).fill('4');
+  await expect(dialog.locator('output').last()).toHaveText('Hasar 44');
+  for (const title of ['Formüller','Hedefler','Seçenekler','Etkiler','Özel kurallar','Otomasyon','Genel','Kullanım']) {
+    await section(title).click();
+    expect(await dialog.locator('.ae-panel').evaluate(el => el.scrollWidth-el.clientWidth),title).toBeLessThanOrEqual(2);
+    await expect(dialog.getByText('Kaydet')).toBeInViewport();
+  }
+  await dialog.getByLabel('Remaining').first().fill('2');
+  await dialog.getByLabel('Max').first().fill('3');
+  await dialog.getByText(/Ortak büyü hakları/).click();
+  await dialog.getByLabel('Remaining').last().fill('5');
+  await dialog.getByLabel('Max').last().fill('7');
+  await section('Genel').click();
+  await dialog.getByLabel('Aksiyon adı').fill('Chain lightning');
+  await dialog.getByText('Kaydet').click();
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('battleTrackerLocalCharacters')!)[0].spells[0].actions);
+  await expect.poll(async () => (await saved())[1].name).toBe('Chain lightning');
+  const actions = await saved();
+  expect(actions[0].automation).toBeUndefined();
+  expect(actions[0].macros).toHaveLength(1);
+  expect(actions[1]).toMatchObject({id:'bolt',usageRemaining:'2',maxUsage:'3',macros:[{id:'hit'},{id:'dmg',formula:'40 + @@bonus'}],
+    battleEvent:[{effects:[{amountRoll:1,attackRoll:0}]}]});
+  await page.reload();
+  await load.click();
+  const card = page.getByRole('group',{name:'Mist walk · Chain lightning'});
+  await expect(card).toContainText('Hasar 44');
+  await card.getByText('Cast',{exact:true}).click();
+  await expect(card.locator('.cast-result')).toContainText('44');
+  await expect(card).toContainText('1 / 3 uses');
+  await expect(card).toContainText('4 / 7 uses');
+});
+
+test('action editor starts on the selected ammunition and keeps shared rolls intact', async ({page}) => {
+  await page.evaluate(() => {
+    const data = JSON.parse(localStorage.getItem('battleTrackerLocalCharacters')!);
+    const action = data[0].spells[0].actions[0];
+    action.macros = [{id:'common',name:'Damage',formula:'3'}];
+    action.automation = {conditions:[],costs:[],gains:[],statuses:[]};
+    action.options = ['Fire','Cold'].map((label,i) => ({
+      label, costs:[{kind:'bar',name:'AP',targetId:'ap',amount:1}],
+      macros:[{id:label,name:'Damage',formula:String(20+i)}]
+    }));
+    localStorage.setItem('battleTrackerLocalCharacters',JSON.stringify(data));
+  });
+  await page.reload();
+  await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  await page.locator('.cast-choice select').selectOption('1');
+  await page.getByLabel('Edit action Step into shadow').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByLabel('Damage formülü',{exact:true})).toHaveValue('21');
+  await dialog.getByLabel('Damage formülü',{exact:true}).fill('55');
+  await dialog.getByText('Kaydet').click();
+  await expect(page.locator('.play-action')).toContainText('Hasar 55');
+  await expect.poll(() => page.evaluate(() => {
+    const action = JSON.parse(localStorage.getItem('battleTrackerLocalCharacters')!)[0].spells[0].actions[0];
+    return [action.macros[0], ...action.options.map((o:any) => o.macros[0])].map(m => m.formula);
+  })).toEqual(['3','20','55']);
 });

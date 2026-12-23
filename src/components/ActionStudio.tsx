@@ -1,13 +1,11 @@
-import { EventEditor } from './EventEditor';
-import {validTemplate} from '../lib/battleEventSchema';
 import { useRef, useState } from 'react';
 import { ArrowRight, Check, FileUp, Plus, Trash2, X, Download } from 'lucide-react';
 import {
-  bindPlan, isAutomation, durations, emptyAutomation, kinds, operators, readBlueprint, resolve, rules, validatePlan,
+  bindPlan, durations, kinds, operators, readBlueprint, resolve, rules, validatePlan,
   type Automation, type Blueprint, type Rule, type Target,
 } from '../lib/actionBlueprint';
-import type { CharacterAction } from '../types/character';
 import guide from '../../docs/blueprints/action-blueprints.md?url';
+import { tagsOf, traits } from '../lib/combatRules';
 
 const groupLabels = { conditions: 'Requirements', costs: 'Spend', gains: 'Restore', modifiers: 'Attribute modifiers' };
 type Group = keyof typeof groupLabels;
@@ -18,7 +16,8 @@ const newRule = (group: Group): Rule => ({
   ...(group === 'conditions' ? { operator: '>=' as const } : {}),
 });
 
-function RuleList({ group, list, choices, change }: {
+export function RuleList({ group, list, choices, change, advanced }: {
+  advanced?: boolean;
   group: Group; list: Rule[]; choices: Target[]; change: (next: Rule[]) => void;
 }) {
   const label = groupLabels[group];
@@ -34,13 +33,13 @@ function RuleList({ group, list, choices, change }: {
       return <div key={i} className="rule-block">
         <div className="rule-row">
           {group !== 'modifiers' && <select aria-label={prefix + ' type'} value={r.kind}
-            onChange={e => update({ kind: e.target.value as Rule['kind'], name: '', targetId: '' })}>
+            onChange={e => update({ kind: e.target.value as Rule['kind'], name: '', targetId: '', scale:undefined, overflow:undefined })}>
             {kinds.map(k => <option key={k}>{k}</option>)}
           </select>}
           <select className="rule-target" aria-label={prefix + ' target'} aria-invalid={!current}
             value={current?.id || ''} onChange={e => {
               const next = options.find(t => t.id === e.target.value);
-              if (next) update({ targetId: next.id, name: r.name || next.name });
+              if (next) update({ targetId: next.id, name: advanced ? next.name : r.name || next.name });
             }}>
             <option value="" disabled>Choose {r.kind}…</option>
             {options.map((t, index) => <option key={index} value={t.id}>{t.name} · {t.value} [{t.id}]</option>)}
@@ -52,6 +51,17 @@ function RuleList({ group, list, choices, change }: {
           <input aria-label={prefix + ' amount'} type="number" value={fieldValue(r.amount)} onChange={e => update({ amount: numeric(e.target) })}/>
           <button aria-label={'Remove ' + prefix} onClick={() => change(list.filter((_, index) => index !== i))}><Trash2 size={15}/></button>
         </div>
+        {advanced && r.kind === 'bar' && (group === 'costs' || group === 'gains') &&
+          <div className="rule-row mt-2">
+            <select aria-label={prefix+' hesaplama'} value={r.scale ?? ''} onChange={e => update({scale:e.target.value as Rule['scale'] || undefined})}>
+              <option value="">Sabit miktar</option><option value="percentMax">Üst sınırın yüzdesi</option>
+              <option value="upToPercentMax">Mevcutla sınırlı yüzde</option><option value="all">Tamamı</option>
+              <option value="halfCombat">Combat AP’nin yarısı</option>
+            </select>
+            {group === 'gains' && <select aria-label={prefix+' taşma'} value={r.overflow ?? ''} onChange={e => update({overflow:e.target.value as Rule['overflow'] || undefined})}>
+              <option value="">Taşarsa engelle</option><option value="clamp">Üst sınırda dur</option><option value="allow">Taşabilir</option>
+            </select>}
+          </div>}
         {!current ? <p className="studio-error">Choose a unique {r.kind} for “{r.name || 'unassigned'}”. {!options.length && 'Create one on this sheet first.'}</p>
           : <small>{r.name} <ArrowRight size={12}/> {current.name} · current {current.value}</small>}
       </div>;
@@ -59,10 +69,10 @@ function RuleList({ group, list, choices, change }: {
   </section>;
 }
 
-function PlanFields({ plan, choices, change }: { plan: Automation; choices: Target[]; change: (plan: Automation) => void }) {
+export function PlanFields({ plan, choices, change, advanced }: { plan: Automation; choices: Target[]; change: (plan: Automation) => void; advanced?:boolean }) {
   const statuses = plan.statuses;
   return <>
-    {(['conditions','costs','gains'] as const).map(group => <RuleList key={group} group={group} choices={choices} list={plan[group]}
+    {(['conditions','costs','gains'] as const).map(group => <RuleList key={group} group={group} choices={choices} list={plan[group]} advanced={advanced}
       change={list => change({ ...plan, [group]: list })}/>)}
     <label className="studio-line">AP per extra target
       <select aria-label="Extra target AP type" value={plan.extraTargetAPType ?? 'combat'}
@@ -78,6 +88,7 @@ function PlanFields({ plan, choices, change }: { plan: Automation; choices: Targ
         <button onClick={() => change({ ...plan, statuses: [...statuses, { name: '', description: '', duration: 1, unit: 'round', modifiers: [] }] })}><Plus size={15}/> Status</button>
       </div>
       {statuses.map((s,i) => {
+        const tags = tagsOf({name:s.name, tags:s.tags});
         const update = (patch: Partial<typeof s>) => change({ ...plan, statuses: statuses.map((old,j) => j === i ? { ...old, ...patch } : old) });
         return <div className="studio-status" key={i}>
           <div className="rule-row">
@@ -89,6 +100,11 @@ function PlanFields({ plan, choices, change }: { plan: Automation; choices: Targ
             <button aria-label="Remove status" onClick={() => change({ ...plan, statuses: statuses.filter((_,j) => i !== j) })}><Trash2 size={15}/></button>
           </div>
           <input aria-label="Status description" placeholder="Description" value={s.description} onChange={e => update({ description: e.target.value })}/>
+          {advanced && <details><summary>Statü etiketleri · {tags.join(', ') || 'Seç'}</summary>
+            {traits.map(tag => <button key={tag} className="m-1" aria-pressed={tags.includes(tag)} onClick={() => {
+              update({tags:tags.includes(tag) ? tags.filter(t => t !== tag) : [...tags,tag]});
+            }}>{tag}</button>)}
+          </details>}
           <RuleList group="modifiers" list={s.modifiers} choices={choices} change={modifiers => update({ modifiers })}/>
         </div>;
       })}
@@ -96,14 +112,12 @@ function PlanFields({ plan, choices, change }: { plan: Automation; choices: Targ
   </>;
 }
 
-export function ActionStudio({ choices, action, onEdit, onImport, close }: {
-  choices: Target[]; action?: CharacterAction; onEdit: (plan?: Automation,battleEvent?:CharacterAction['battleEvent']) => void; onImport: (blueprint: Blueprint) => void; close: () => void;
+export function ActionStudio({ choices, onImport, close }: {
+  choices: Target[]; onImport: (blueprint: Blueprint) => void; close: () => void;
 }) {
   const [json, setJson] = useState('');
   const [error, setError] = useState('');
   const [draft, setDraft] = useState<Blueprint>();
-  const [events,setEvents]=useState(action?.battleEvent||[]);
-  const [plan, setPlan] = useState(isAutomation(action?.automation) ? action.automation : emptyAutomation());
   const file = useRef<HTMLInputElement>(null);
   const parse = (text: string) => {
     try {
@@ -120,16 +134,12 @@ export function ActionStudio({ choices, action, onEdit, onImport, close }: {
       setError('');
     } catch (e) { setError(e instanceof Error ? e.message : 'Invalid JSON.'); }
   };
-  const plans = draft ? draft.actions.map(a => a.automation!) : action ? [plan] : [];
+  const plans = draft?.actions.map(a => a.automation!) ?? [];
   const available: Target[] = draft?.type === 'item'
     ? [...choices, { id: draft.id, kind: 'item', name: draft.name, base: draft.quantity, value: draft.quantity }]
     : choices;
-  const issue = plans.map((p,i) => {
-    const a = draft?.actions[i] || action;
-    if(action&&events.length&&!validTemplate(events,action.rollResolution?1:action.macros?.length||0)) return 'Hedef gruplarını ve etki değerlerini kontrol et.';
-    return validatePlan(p, available, !!(a?.maxUsage || a?.usageRemaining),
-      !!a?.manualOutcome || !!(draft?a?.battleEvent:events)?.length || !!a?.rollResolution || !!a?.macros?.some(m => m.bardDamage || a.instrumentAction === 'bonus-damage') || !!a?.effects?.some(effect => effect.effectType === 'status' && effect.statusEntry && effect.active !== false));
-  }).find(Boolean);
+  const issue = draft?.actions.map(a => validatePlan(a.automation!, available,
+    !!(a.maxUsage || a.usageRemaining), !!a.battleEvent?.length)).find(Boolean);
   const missing = new Map<string, Rule>();
   if (draft) for (const p of plans) for (const rule of rules(p)) {
     if (rule.name && !resolve(rule, available)) missing.set(rule.kind + ':' + rule.name, rule);
@@ -145,14 +155,13 @@ export function ActionStudio({ choices, action, onEdit, onImport, close }: {
   const commit = () => {
     if (issue) return;
     if (draft) onImport({ ...draft, actions: draft.actions.map(a => ({ ...a, automation: bindPlan(a.automation!, available) })) });
-    else onEdit(bindPlan(plan, choices),events.length?events:undefined);
   };
   return <dialog className="studio-dialog" aria-label="Action studio" ref={el => { if (el && !el.open) el.showModal(); }} onCancel={close}>
-    <header className="studio-line"><h2>{action ? action.name + ' · Automation' : draft ? draft.name : 'Import action blueprint'}</h2>
+    <header className="studio-line"><h2>{draft ? draft.name : 'Import action blueprint'}</h2>
       <button aria-label="Close studio" onClick={close}><X size={18}/></button>
     </header>
     <div className="studio-scroll">
-      {!action && !draft && <>
+      {!draft && <>
         <div className="studio-line">
           <button onClick={() => file.current?.click()}><FileUp size={16}/> Open JSON file</button>
           <a href={guide} download="action-blueprints.md"><Download size={16}/> Codex instructions</a>
@@ -166,11 +175,6 @@ export function ActionStudio({ choices, action, onEdit, onImport, close }: {
         }}/>
         <textarea placeholder="Paste spell or item JSON here…" aria-label="Blueprint JSON" value={json} onChange={e => { setJson(e.target.value); setError(''); }}/>
         {error && <p className="studio-error" role="alert">{error}</p>}
-      </>}
-      {action && <>
-        <p>All requirements must pass. Existing macros and manual effects stay separate.</p>
-        <EventEditor action={action} groups={events} change={setEvents}/>
-        <PlanFields plan={plan} choices={choices} change={setPlan}/>
       </>}
       {draft && <>
         <p>{draft.type === 'spell' ? [draft.school, draft.level && 'Level ' + draft.level, 'Spell'].filter(Boolean).join(' · ') : 'General item × ' + draft.quantity} · {draft.description}</p>
@@ -198,8 +202,7 @@ export function ActionStudio({ choices, action, onEdit, onImport, close }: {
     <footer className="studio-line">
       {issue && <div className="studio-error" role="alert">{issue}</div>}
       {draft && <button onClick={() => setDraft(undefined)}>Back to JSON</button>}
-      {action?.automation && <button onClick={() => onEdit()}>Use manual mode</button>}
-      {action || draft ? <button className="hero-btn" disabled={!!issue} onClick={commit}><Check size={16}/>{draft ? 'Import ' + draft.type : 'Apply automation'}</button>
+      {draft ? <button className="hero-btn" disabled={!!issue} onClick={commit}><Check size={16}/>{'Import ' + draft.type}</button>
         : <button className="hero-btn" disabled={!json.trim()} onClick={() => parse(json)}>Review bindings <ArrowRight size={16}/></button>}
     </footer>
   </dialog>;

@@ -11,7 +11,14 @@ Mevcut dört otomasyonu gözden geçirmek için [karakter test ve devir rehberin
 1. Kaynak ile düzenlenecek hedefi ad, belge kimliği ve sahiplik üzerinden doğrula. Orijinal ile Copy farklı kayıtlardır. Yalnızca yetki verilen hedefi değiştir.
 2. Büyü kitabı, ekipman, genel eşyalar, aktif ve pasif statüler, bağlı efektler, yerel değişkenler, makrolar, scriptler ve barları birlikte oku. Açıklamayı eski otomasyonla karşılaştır. Aynı kimlik yeni bir büyü için kullanılmış olabilir. Eklenen, kaldırılan, değişen ve hedefe özgü kayıtları ayrı listele.
 3. Her mekanik için tetikleyici, oyuncu seçimi, koşul, ödeme, formülün sahibi, sonuç, süre, yenilenme ve DM adımını çıkar. Eldeki açık kararları koru. STAT ile MOD, parantez, eşitlik, yuvarlama, birikme veya iki kez çalışan zarlar belirsizse yalnızca eksik kararı sor.
-4. Yeni karakter için [karakter sözleşmesini](character-blueprints.md), Play → Import JSON için [aksiyon sözleşmesini](action-blueprints.md) izle. İçe aktarımdan sonra bağları ve otomatik kayıt göstergesini kontrol et. Mevcut aksiyonda kalem veya Automate üzerinden çalışmak yinelenen kayıtları önler.
+4. Yeni karakter için [karakter sözleşmesini](character-blueprints.md), Play → Import JSON için [aksiyon sözleşmesini](action-blueprints.md) izle. İçe aktarımdan sonra bağları ve otomatik kayıt göstergesini kontrol et. Mevcut aksiyonu Play → Actions → Edit ile düzenleyerek kimliğini, Combo ve favori bağlarını koru.
+
+### Play’de aksiyon düzenleme
+
+- **Formüller** seçili modun zarlarını ve hesaplanabilen sonuç aralıklarını gösterir. Ortak bir formülü yalnızca bir mühimmat veya mod için değiştirmek istiyorsan önce “Bu seçenek için ayrı formüller kullan” seçeneğini aç. Yerel değişkenler aynı kaynağın tüm aksiyonlarında ortaktır.
+- **Genel** kart ve sonuç metinlerini içerir. **Kullanım** altında aksiyonun kendi haklarını ve varsa büyünün ortak haklarını ayrı düzenle. Maliyet metni kaynak harcamaz. Harcamayı **Otomasyon** altında bağla.
+- **Hedefler** altında isabet, hasar ve DC için ilgili zarı seç. **Seçenekler** içinde moda özel hedefler ve ek maliyetler tanımlanabilir. Bağlı bir zarı silmeden önce ilgili hedef efektini başka zara veya sabit değere geçir.
+- **Kaydet** tüm bölümlerdeki değişiklikleri birlikte uygular. Vazgeç veya Escape taslağı kapatır. Manuel aksiyonun formülünü değiştirmek için otomasyonu etkinleştirmek gerekmez.
 
 | Gereksinim | Uygulama yeri |
 |---|---|
@@ -150,7 +157,7 @@ Battle Tracker ve çoklu ekran testleri için `demo-tracked-battles` Firestore e
 
 ## Live Battle Tracker işlemleri
 
-- [Aksiyon sözleşmesindeki](action-blueprints.md) battleEvent gruplarını veya kalem → Battle Tracker → Hedef etkileri alanını kullan. Normal iyileştirme, Attack, Damage ve Damage+ makroları otomatik tanınır. Özel tanım otomatik eşlemenin yerine geçer. Karakter kaydında amountRoll, attackRoll ve dcRoll sıfırdan başlayan makro dizinleridir. İçe aktarma şablonunda sabit değerler kullan. Bir etkiyi hem karaktere uygulanan statuses listesine hem hedef listesine yanlışlıkla ekleme.
+- [Aksiyon sözleşmesindeki](action-blueprints.md) battleEvent gruplarını veya Edit → Hedefler → Battle Tracker → Hedef etkileri alanını kullan. Normal iyileştirme, Attack, Damage ve Damage+ makroları otomatik tanınır. Özel tanım otomatik eşlemenin yerine geçer. Karakter kaydında amountRoll, attackRoll ve dcRoll sıfırdan başlayan makro dizinleridir. İçe aktarma şablonunda sabit değerler kullan. Bir etkiyi hem karaktere uygulanan statuses listesine hem hedef listesine yanlışlıkla ekleme.
 - Hedef statüleri veri taşır. Başka karaktere kod, script veya makro göndermeyin. AC değişimi için hedefin ac kimliğini doğrula. Süreli etkilerin turunu, aynı kişiye iki kez uygulanmasını ve hasardan sonra geri almayı test et.
 - Statü, ekipman ve genel eşyada deathSave nesnesi bonus, initialSuccess, initialFail ve mode alanlarını destekler. mode normal, adv, disadv, success veya fail olabilir. Başlangıç değerleri yalnızca Downed geçişinde kullanılır. Sürekli bonuslar ve modlar her turda aktif kaynaklardan yeniden hesaplanır. Örneğin bir otomatik başlangıç başarısı için {"deathSave":{"initialSuccess":1}} kullan. Otomatik başarı modu her tur başarı verir. Statü editöründe Death Save bölümünden değiştirilebilir.
 - [Savaşa karakter bağlama](../live-battles.md#linking-a-character) işlemini karakter sahibi veya kontrol yetkilisi başlatır. Aktif DM bağlanan orijinal sheet’i düzenler. Bu işlem için controlUserIds ya da görünürlük değiştirme. Eski satırlarda oyuncu Add my character üzerinden Bağlantıyı onayla seçeneğini kullanır. DM devri, izin iptali, sohbetten etki uygulama ve geri alma işlemlerini ayrı hesaplarla özel bir karakter üzerinde test et.

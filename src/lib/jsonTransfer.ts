@@ -68,7 +68,7 @@ export const showTwoOptionModal = <TFirst extends string, TSecond extends string
     };
 
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') cleanup(null);
+      if (event.key === 'Escape') { event.preventDefault(); cleanup(null); }
     }
 
     overlay.addEventListener('click', (event) => {
@@ -83,7 +83,9 @@ export const showTwoOptionModal = <TFirst extends string, TSecond extends string
     );
     panel.append(heading, body, actions);
     overlay.append(panel);
-    document.body.appendChild(overlay);
+    // The rest of the page is inert while a native editor dialog is open.
+    (document.activeElement?.closest('dialog[open]') ?? document.body).appendChild(overlay);
+    actions.querySelector('button')?.focus();
   })
 );
 

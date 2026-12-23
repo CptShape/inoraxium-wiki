@@ -26,6 +26,7 @@ import {gearDisabled} from '../lib/combatRules';
 import { battlePrompts, endBattleBars, type BattleResources } from '../lib/battleStart';
 import {Talents} from './Talents';
 import { ActionStudio } from './ActionStudio';
+import { ActionEditor } from './ActionEditor';
 import { CharacterImport } from './CharacterImport';
 import { ALL_FOLDERS, type FolderScope } from './RosterFolders';
 import { ALIGNMENTS, type CharacterBlueprint } from '../lib/characterBlueprint';
@@ -33,7 +34,7 @@ import { useCharacterRoster } from '../lib/useCharacterRoster';
 import { CHARACTER_CATEGORIES, type CharacterCategory } from '../types/character';
 import { PlayUtilities } from './PlayUtilities';
 import { castMessage, macroMessage, targetsOthers, castRoll, type CastRoll, type BattleMessage } from '../lib/battleEvents';
-import { targets, bardDamageText, isBardDamage, instrumentEffects, clearResonance, executeAction, expireFollowUps, updateFollowUps, replenishNatural20, rules, isAutomation, type Automation, type Blueprint, type Sheet, type Entry, type Source } from '../lib/actionBlueprint';
+import { targets, bardDamageText, isBardDamage, instrumentEffects, clearResonance, executeAction, expireFollowUps, updateFollowUps, replenishNatural20, rules, isAutomation, type Blueprint, type Sheet, type Entry, type Source } from '../lib/actionBlueprint';
 import BattleSettingsEditor from './BattleSettingsEditor';
 import { remapBattleSettings } from '../lib/battleSettings';
 import CharacterSpritesEditor from './CharacterSpritesEditor';
@@ -846,7 +847,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
   const [activeBioSubTab, setActiveBioSubTab] = useState<BioSheetSubTab>('play');
   const [activeAttributeSubTab, setActiveAttributeSubTab] = useState<AttributeSheetSubTab>('bars');
 
-  const [studio, setStudio] = useState<ActionRef | 'import' | null>(null);
+  const [studio, setStudio] = useState<(ActionRef & { option?:number }) | 'import' | null>(null);
   const [actionNotice, setActionNotice] = useState('');
   const [castReport, setCastReport] = useState<CastReport | null>(null);
   const [castBusy, setCastBusy] = useState(false);
@@ -7638,14 +7639,14 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
       const choices = targets(sheet);
       const instrument = instrumentEffects(sheet.inventory.filter(i=>!gearDisabled(i,charStatuses)));
       const prompts = battlePrompts(sheet.inventory);
-      const editingAction = studio && studio !== 'import'
-        ? sheet[studio.source]?.find(entry => entry.id === studio.entryId)?.actions?.find(a => a.id === studio.actionId)
+      const editingEntry = studio && studio !== 'import'
+        ? sheet[studio.source]?.find(entry => entry.id === studio.entryId)
         : undefined;
-      const saveAutomation = (automation?: Automation,battleEvent?: CharacterAction['battleEvent']) => {
+      const saveAction = (update: <T extends Entry>(entry:T) => T) => {
         if (!isCharacterOwner || !studio || studio === 'import') return;
-        const update = { spells: updateSpellAction, generalItems: updateGeneralAction, inventory: updateInventoryAction, statuses: updateStatusAction };
-        if(studio.source==='features')setFeatures(old=>old.map(f=>f.id!==studio.entryId?f:{...f,actions:f.actions?.map(a=>a.id===studio.actionId?{...a,automation,battleEvent}:a)}));
-        else update[studio.source](studio.entryId, studio.actionId, current => ({ ...current, automation, battleEvent }));
+        const editors = { spells: updateSpell, generalItems: updateGeneralItem, inventory: updateInventoryItem, statuses: updateStatus };
+        if (studio.source === 'features') setFeatures(old => old.map(f => f.id === studio.entryId ? update(f) : f));
+        else editors[studio.source](studio.entryId, update);
         setStudio(null);
         setActionNotice('Action updated.');
       };
@@ -9411,8 +9412,17 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
             addRollResults(initiative,true);
             setActionNotice('Savaş başladı.');
           }}/>}
-        {isCharacterOwner && (studio === 'import' || editingAction) && <ActionStudio choices={choices} action={editingAction}
-          close={() => setStudio(null)} onEdit={saveAutomation} onImport={importBlueprint}/>}
+        {isCharacterOwner && studio === 'import' && <ActionStudio choices={choices}
+          close={() => setStudio(null)} onImport={importBlueprint}/>}
+        {isCharacterOwner && studio && studio !== 'import' && editingEntry && editingEntry.actions?.some(a => a.id === studio.actionId) &&
+          <ActionEditor key={actionKey(studio)} entry={editingEntry} target={studio} choices={choices} bars={bars}
+            values={finalContext} modifier={rollModifier} bardBonus={instrument.bonus}
+            close={() => setStudio(null)} save={saveAction}
+            usage={(action, update) => renderActionUsageControls(action, update, true)}
+            variables={(list, change) => renderLocalVariablesEditor(list,
+              kind => change([...list, createLocalVariable(kind)]),
+              (index, update) => change(list.map((v,i) => i === index ? update(v) : v)),
+              index => change(list.filter((_,i) => i !== index)), true)}/>}
         {renderBarTargetResolverModal()}
         {renderEffectTargetResolverModal()}
         {renderLocalInputModal()}

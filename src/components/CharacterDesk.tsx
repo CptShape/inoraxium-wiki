@@ -246,15 +246,16 @@ function TargetDialog({ effects, entry, action, choices, inCombat, cancel, confi
 export function ActionButtons({ refillSpell, reroll, instrument, values, modifier, inCombat, action:base, entry, source, choices, editable, edit, cast, report, resend, busy }: {
   refillSpell?:()=>void; reroll?: React.ReactNode; instrument: ReturnType<typeof instrumentEffects>; values: Record<string, number>; modifier: number;
   inCombat: boolean; action: CharacterAction; entry: Entry; source: Source; choices: Target[]; editable: boolean;
-  edit: (ref: ActionRef) => void; cast: (ref: ActionRef, count: number,index:number,units:number,ingredients:number[],text?:string) => void;
+  edit: (ref: ActionRef & { option?:number }) => void; cast: (ref: ActionRef, count: number,index:number,units:number,ingredients:number[],text?:string) => void;
   report?: CastReport | null; resend: () => void; busy: boolean;
 }) {
   base=weaponChoices(base,choices);
   const pool='magazine' in entry?entry.magazine:undefined;
   const [selected,pick]=useState<number>();
   const [ingredients,choose]=useState<number[]>([]);
-  const index=selected??(base.mechanic==='sim'?Math.max(0,base.options?.findIndex(o=>choices.some(t=>t.potion&&t.id===o.liquidId&&t.base>0))??0):base.magazine==='fire'?Math.max(0,base.options?.findIndex(o=>o.doseId&&pool?.loaded[o.doseId])??0):0);
+  const index=selected!==undefined && base.options?.[selected] ? selected : (base.mechanic==='sim'?Math.max(0,base.options?.findIndex(o=>choices.some(t=>t.potion&&t.id===o.liquidId&&t.base>0))??0):base.magazine==='fire'?Math.max(0,base.options?.findIndex(o=>o.doseId&&pool?.loaded[o.doseId])??0):0);
   const [amount,change]=useState(String(base.spend?.min??0));
+  React.useEffect(()=>change(String(base.spend?.min??0)),[base.spend?.min]);
   const [customText,setText]=useState('');
   const rayCharges=base.mechanic==='temptingRay'&&'loveHurts' in entry?entry.loveHurts?.charges:undefined;
   React.useEffect(()=>{if(rayCharges!==undefined)change('0')},[rayCharges]);
@@ -338,7 +339,7 @@ export function ActionButtons({ refillSpell, reroll, instrument, values, modifie
       {action.automation && reason && <small><LockKeyhole size={13}/> {reason}</small>}
     </div>
     {editable && <div className="desk-tools">
-      <button title="Edit automation" aria-label={'Edit automation for ' + action.name} onClick={() => edit(ref)}><Pencil size={14}/>{!plan && 'Automate'}</button>
+      <button title="Edit action" aria-label={'Edit action ' + action.name} onClick={() => edit({...ref, option:index})}><Pencil size={14}/>Edit</button>
       {plan && <button className="hero-btn" disabled={!!reason || busy} onClick={() => plan.extraTargetAP ? setSelecting(true) : (base.mechanic!=='sessionIncome'||window.confirm('Yeni oturum başladı mı? '+base.description))&&(base.mechanic!=='freeBlade'||window.confirm(action.name+' · Koşul gerçekleşti mi? Lanet kaldırılacak.'))&&cast(ref, 1,index,units,ingredients,customText)}><Sparkles size={14}/>{action.instrumentAction === 'bonus-damage' ? 'Hesapla' : source === 'spells' && action.isSpellCast !== false ? 'Cast' : 'Use'}</button>}
     </div>}
     {editable&&base.mechanic==='infection'&&refillSpell&&'totalUsage' in entry&&entry.totalUsage&&<button type="button" disabled={busy||Number(entry.usageRemaining)>=Number(entry.totalUsage)} onClick={refillSpell}>Üretim hakkı +1</button>}

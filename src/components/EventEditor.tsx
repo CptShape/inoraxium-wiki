@@ -4,12 +4,12 @@ import {STATS} from '../lib/battleEncounter';
 import type {EventTemplate,TemplateOp,Stat} from '../lib/battleEventSchema';
 import type {CharacterAction} from '../types/character';
 
-const kinds={damage:'Hasar',heal:'İyileştir',healPercent:'Maks. HP %',armorPercent:'Maks. zırh %',currentHpDamage:'Mevcut HP % hasar',armor:'Zırh ekle',setArmor:'Zırh ayarla',restoreArmor:'Zırh yenile',status:'Statü'};
+const kinds={damage:'Hasar',heal:'İyileştir',healPercent:'Maks. HP %',armorPercent:'Maks. zırh %',currentHpDamage:'Mevcut HP % hasar',armor:'Zırh ekle',setArmor:'Zırh ayarla',restoreArmor:'Zırh yenile',status:'Statü',bleed:'Kanama',drainMovement:'MAP aktar',gainMovement:'MAP kazan'};
 const blank=():TemplateOp=>({kind:'damage',amount:0});
-export function EventEditor({action,groups,change,manual=false}:{manual?:boolean;action:CharacterAction;groups:EventTemplate[];change:(g:EventTemplate[])=>void}) {
+export function EventEditor({action,groups,change,manual=false,expanded=false}:{manual?:boolean;expanded?:boolean;action:CharacterAction;groups:EventTemplate[];change:(g:EventTemplate[])=>void}) {
   const rolls=action.rollResolution?['Zar']:action.macros?.map(m=>m.name)||[];
   const options=rolls.map((name,i)=><option key={i} value={i}>{name}</option>);
-  return <details className="event-builder" open={manual||undefined}>
+  return <details className="event-builder" open={manual||expanded||undefined}>
     <summary>Battle Tracker · Hedef etkileri ({groups.length||'Otomatik'})</summary>
     {manual?<p>Yalnızca bu mesaja hedef ve etki ekler.</p>:<p>Boş bırakırsan tanınan saldırı ve iyileştirmeler otomatik kullanılır. Buraya eklenen etkiler yalnızca DM onayıyla hedefe uygulanır. Aksiyonun kendi maliyet ve statüleri ayrı kalır.</p>}
     {groups.map((group,i)=>{
@@ -20,6 +20,10 @@ export function EventEditor({action,groups,change,manual=false}:{manual?:boolean
           <label>En fazla <input type="number" min={1} placeholder="Sınırsız" value={group.limit??''} onChange={e=>patch({limit:e.target.value?Number(e.target.value):undefined})}/></label>
           <button aria-label="Grubu kaldır" onClick={()=>change(groups.filter((_,j)=>i!==j))}><Trash2 size={15}/></button>
         </div>
+        {!!group.combo?.length && <div className="studio-line">
+          <input aria-label="Alternatif adı" placeholder="Alternatif adı" value={group.alternative ?? ''} onChange={e=>patch({alternative:e.target.value||undefined})}/>
+          {(group.limit===1 || group.alternativeTargetTag) && <input aria-label="Alternatif hedef etiketi" placeholder="Hedef etiketi" value={group.alternativeTargetTag ?? ''} onChange={e=>patch({alternativeTargetTag:e.target.value||undefined})}/>}
+        </div>}
         {(['effects','combo'] as const).map(key=>{
           const list=group[key]||[];
           return <div key={key}>
@@ -30,7 +34,7 @@ export function EventEditor({action,groups,change,manual=false}:{manual?:boolean
               return <fieldset key={j}>
                 <legend>{key==='combo'?'Kombo':'Normal'} · {j+1}</legend>
                 <div className="studio-line">
-                  <select aria-label="Etki" value={op.kind} onChange={e=>update(e.target.value==='status'?{kind:'status',status:{name:action.name}}:{kind:e.target.value as TemplateOp['kind'],amount:0})}>
+                  <select aria-label="Etki" value={op.kind} onChange={e=>update(e.target.value==='status'?{kind:'status',status:{name:action.name}}:{kind:e.target.value as TemplateOp['kind'],amount:e.target.value==='drainMovement'?1:0})}>
                     {Object.entries(kinds).map(([value,name])=><option key={value} value={value}>{name}</option>)}
                   </select>
                   {op.kind!=='status'&&op.kind!=='restoreArmor'&&<>
@@ -39,7 +43,7 @@ export function EventEditor({action,groups,change,manual=false}:{manual?:boolean
                     {op.amountRoll===undefined&&<input aria-label="Miktar" type="number" value={op.amount??''} onChange={e=>set({amount:e.target.valueAsNumber})}/>}
                   </>}
                   {op.kind==='damage'&&<input placeholder="Hasar türü" value={op.type||''} onChange={e=>set({type:e.target.value||undefined})}/>}
-                  <button aria-label="Etkiyi kaldır" onClick={()=>patch({[key]:list.length===1&&key==='combo'?undefined:list.filter((_,k)=>k!==j)})}><Trash2 size={15}/></button>
+                  <button aria-label="Etkiyi kaldır" onClick={()=>patch(list.length===1&&key==='combo'?{combo:undefined,alternative:undefined,alternativeTargetTag:undefined}:{[key]:list.filter((_,k)=>k!==j)})}><Trash2 size={15}/></button>
                 </div>
                 {s&&<>
                   <details><summary>Statü etiketleri · {tagsOf(s).join(', ')||'Seç'}</summary>

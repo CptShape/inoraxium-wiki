@@ -509,6 +509,12 @@ export function prepareAction(base:CharacterAction,choices:Target[],index=0,unit
 }
 
 import {gearDisabled} from './combatRules';
+export function resolvesAction(action: CharacterAction) {
+  return !!(action.speech || action.manualOutcome || action.battleEvent?.length || action.rollResolution ||
+    action.macros?.some(m => m.bardDamage || action.instrumentAction === 'bonus-damage') ||
+    action.effects?.some(e => e.effectType === 'status' && e.statusEntry && e.active !== false));
+}
+
 export function previewAction(entry: Entry, action: CharacterAction, choices: Target[], inCombat = true, count = 1):{reason:string;changes:Map<string,number>} {
   const changes = new Map<string, number>();
   const blocked = (reason: string) => ({ reason, changes: new Map<string, number>() });
@@ -521,7 +527,7 @@ export function previewAction(entry: Entry, action: CharacterAction, choices: Ta
   }
   if(!action.freeStrike&&choices.some(t=>t.opportunity)&&'equipped' in entry)action=prepareAction(action,choices);
   if(!action.speech&&choices.some(t=>t.speech))action=prepareAction(action,choices);
-  if(action.battleEvent?.length&&!validTemplate(action.battleEvent,action.macros?.length??0))return blocked('Geçersiz hedef veya zar bağlantısı');
+  if(action.battleEvent?.length&&!validTemplate(action.battleEvent,action.rollResolution ? 1 : action.macros?.length??0))return blocked('Geçersiz hedef veya zar bağlantısı');
   if('loveHurts' in entry&&entry.loveHurts){
     if(!choices.some(t=>t.id===entry.id&&t.gear))return blocked('Kılıcı Equipment klasörüne taşı.');
     const sword=entry.loveHurts;
@@ -588,8 +594,7 @@ export function previewAction(entry: Entry, action: CharacterAction, choices: Ta
   if(action.requiresEquipped&&(!('equipped' in entry)||!entry.equipped))return blocked('Önce ekipmanı kuşan.');
   const saved = action.automation;
   if (!saved) return blocked('Manual action');
-  const problem = validatePlan(saved, choices, !!(action.maxUsage || action.usageRemaining),
-    !!action.speech || !!action.manualOutcome || !!action.battleEvent?.length || !!action.rollResolution || !!action.macros?.some(m => m.bardDamage || action.instrumentAction === 'bonus-damage') || !!action.effects?.some(e => e.effectType === 'status' && e.statusEntry && e.active !== false));
+  const problem = validatePlan(saved, choices, !!(action.maxUsage || action.usageRemaining), resolvesAction(action));
   if (problem) return blocked(problem);
   if (!Number.isSafeInteger(count) || count < 1 || count > 1000000 || (count !== 1 && !saved.extraTargetAP))
     return blocked('Geçerli bir hedef sayısı gir.');
