@@ -12,8 +12,8 @@ const canonical = (value: unknown): unknown => Array.isArray(value) ? value.map(
   ? Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => [k, canonical(v)])) : value;
 export const sameEntry = (a: unknown, b: unknown) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
 
-export function changeHomebrewEntry(character: CharacterData, uid: string | null, field: HomebrewEntryField, entry: HomebrewEntry, original?: HomebrewEntry): CharacterData {
-  if (!canControlHomebrew(character, uid)) throw new Error('Control permission required.');
+export function changeHomebrewEntry(character: CharacterData, uid: string | null, field: HomebrewEntryField, entry: HomebrewEntry, original?: HomebrewEntry, manageAll = false): CharacterData {
+  if (!manageAll && !canControlHomebrew(character, uid)) throw new Error('Control permission required.');
   if (!entryFields.includes(field)) throw new Error('Invalid entry category.');
   if (!entry.id || !entry.name.trim()) throw new Error('Enter a name and ID.');
   const list = (character[field] || []) as HomebrewEntry[];

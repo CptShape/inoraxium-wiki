@@ -1,3 +1,4 @@
+import { useCharacterManager } from '../lib/useCharacterManager';
 import {hasPlague,plagueMessage,interceptMessage} from '../lib/gearActions';
 import {rerollSources} from '../lib/battleGear';
 import {SustainChoice} from '../lib/sinomorph';
@@ -82,6 +83,7 @@ function AddCombatant({store,id,isDm,uid, start, close, add, addQuick}: {
       .catch(error=>{ if (active) setError(errorText(error)); });
     return ()=>{ active=false; };
   },[picked,store,id]);
+  const manageAll = useCharacterManager(uid);
   const [mode,setMode] = useState<'direct'|'instances'>('direct');
   const [quick,setQuick] = useState(false);
   const [count,setCount] = useState('1');
@@ -89,10 +91,10 @@ function AddCombatant({store,id,isDm,uid, start, close, add, addQuick}: {
   const [busy,setBusy] = useState(false);
   useEffect(() => {
     let active = true;
-    void loadCharacters(uid).then(items => { if (active) setCharacters(items.filter(c=>c.userId===uid || c.controlUserIds?.includes(uid))); })
+    void loadCharacters(uid,manageAll).then(items => { if (active) setCharacters(manageAll ? items : items.filter(c=>c.userId===uid || c.controlUserIds?.includes(uid))); })
       .catch(error => { if (active) setError(errorText(error)); });
     return () => { active = false; };
-  },[uid]);
+  },[uid,manageAll]);
   const matches = (characters || []).filter(c => fold([c.name,c.race,c.className].join(' ')).includes(fold(search)));
   const validCount = /^[1-9]\d*$/.test(count) && Number(count)<=20;
   const submit = async (op:()=>Promise<void>) => {
@@ -188,7 +190,8 @@ function EncounterView({ store,id,uid,name,back,start }: {
   const [spellDetails,setSpellDetails]=useState<BattleResult>();
   const spellSource=rows.find(row=>row.id===spellDetails?.row);
   const protector=useBattleSheet(store,id,event?.groups?.[0]?.effects[0]?.redirect?rows.find(r=>r.id===event.row):undefined,uid,isDm);
-  const canManage=!!uid&&(isDm||sheet.character?.userId===uid||!!sheet.character?.controlUserIds?.includes(uid));
+  const manageAll = useCharacterManager(uid);
+  const canManage=!!uid&&(manageAll||isDm||sheet.character?.userId===uid||!!sheet.character?.controlUserIds?.includes(uid));
   const updateSelected=async(patch:Partial<CharacterData>)=>{
     const c=sheet.character;
     if(!c||!uid||!selected||!canManage)throw Error('Karakteri düzenleme izni gerekli.');
@@ -342,7 +345,7 @@ function EncounterView({ store,id,uid,name,back,start }: {
                 <td><div className="battle-combatant">
                   {selected && selected.id!==row.id && <button className="bt-relation" type="button" title={selected.name+' → '+row.name}
                     aria-label={row.name+' · '+(selected.relations?.[row.id]||'neutral')}
-                    disabled={busy||!uid||!(isDm||sheet.character?.userId===uid||sheet.character?.controlUserIds?.includes(uid))}
+                    disabled={busy||!canManage}
                     onClick={()=>setRelative(row.id)}>{selected.relations?.[row.id]==='ally'?'🟢':selected.relations?.[row.id]==='enemy'?'🔴':'🟡'}</button>}
                   <button className="battle-sheet-link" type="button"
                   aria-pressed={selectedId===row.id} aria-controls={selectedId===row.id ? 'battle-active-sheet' : undefined}

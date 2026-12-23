@@ -1,3 +1,4 @@
+import { useCharacterManager } from '../lib/useCharacterManager';
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Search, Star, UserRound } from 'lucide-react';
 import { CharacterData } from '../types/character';
@@ -53,6 +54,7 @@ const loadStoredFilters = (userId: string | null) => {
 
 export const HomebrewCharactersPage: React.FC<HomebrewCharactersPageProps> = ({ onBack }) => {
   const [userId, setUserId] = useState<string | null>(authProvider.getUid());
+  const manageAll = useCharacterManager(userId);
   const [characters, setCharacters] = useState<CharacterData[]>([]);
   const [searchTerm, setSearchTerm] = useState(() => loadStoredFilters(authProvider.getUid()).searchTerm);
   const [showOnlyFavorites, setShowOnlyFavorites] = useState(() => loadStoredFilters(authProvider.getUid()).showOnlyFavorites);
@@ -72,7 +74,7 @@ export const HomebrewCharactersPage: React.FC<HomebrewCharactersPageProps> = ({ 
     let isMounted = true;
     setIsLoading(true);
     setError(null);
-    loadCharacters(userId, false)
+    loadCharacters(userId, manageAll)
       .then((loaded) => {
         if (!isMounted) return;
         loaded.forEach(setCachedHomebrewCharacter);
@@ -88,7 +90,7 @@ export const HomebrewCharactersPage: React.FC<HomebrewCharactersPageProps> = ({ 
     return () => {
       isMounted = false;
     };
-  }, [userId]);
+  }, [userId, manageAll]);
 
   useEffect(() => {
     let isMounted = true;

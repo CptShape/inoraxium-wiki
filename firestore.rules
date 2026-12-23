@@ -11,6 +11,16 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/adminUsers/$(request.auth.uid));
     }
 
+    // Global character role. Campaign and encounter DMs have separate permissions.
+    function characterDm(uid) {
+      let path = /databases/$(database)/documents/userPermissions/$(uid);
+      return exists(path) && get(path).data.get('role', '') == 'dm';
+    }
+
+    function managesCharacters() {
+      return isAdmin() || (signedIn() && characterDm(request.auth.uid));
+    }
+
     function hasEditorRecord(path) {
       return signedIn()
         && exists(path)
@@ -32,7 +42,7 @@ service cloud.firestore {
     }
 
     function isEditor() {
-      return isAdmin()
+      return managesCharacters()
         || hasEditorRecord(/databases/$(database)/documents/editorPermissions/$(request.auth.uid))
         || hasEditorRecord(/databases/$(database)/documents/userPermissions/$(request.auth.uid))
         || hasEditorRecord(/databases/$(database)/documents/users/$(request.auth.uid));
@@ -77,7 +87,8 @@ service cloud.firestore {
     }
 
     function mayLink(sheet, uid) {
-      return sheet.userId == uid || uid in sheet.get('controlUserIds', []);
+      return sheet.userId == uid || uid in sheet.get('controlUserIds', []) || characterDm(uid)
+        || exists(/databases/$(database)/documents/adminUsers/$(uid));
     }
 
     match /characters/{characterId} {
@@ -98,7 +109,7 @@ service cloud.firestore {
       match /versions/{version} {
         function editor() {
           let sheet = get(/databases/$(database)/documents/characters/$(characterId)).data;
-          return signedIn() && (mayLink(sheet,request.auth.uid) || isAdmin());
+          return signedIn() && mayLink(sheet,request.auth.uid);
         }
         allow read: if editor();
         allow create: if signedIn() && getAfter(/databases/$(database)/documents/characters/$(characterId)).data
@@ -118,19 +129,19 @@ service cloud.firestore {
           'id','userId','ownerEmail','ownerTransferredAt','controlUserIds','viewUserIds','visibility','sendToSpreadsheet','createdAt'
         ]);
 
-      allow read: if isAdmin()
+      allow read: if managesCharacters()
         || ownsExistingCharacter()
         || controlsExistingCharacter()
         || viewsExistingCharacter()
         || resource.data.visibility == 'public';
 
-      allow create: if isAdmin() || ownsNewCharacter();
+      allow create: if managesCharacters() || ownsNewCharacter();
 
-      allow update: if isAdmin()
+      allow update: if managesCharacters()
         || ownsExistingCharacter()
         || controllerSafeUpdate();
 
-      allow delete: if isAdmin()
+      allow delete: if managesCharacters()
         || ownsExistingCharacter()
         || controlsExistingCharacter();
     }
@@ -433,7 +444,7 @@ service cloud.firestore {
       }
       function canLogCharacter(id) {
         let sheet = get(/databases/$(database)/documents/characters/$(id)).data;
-        return sheet.userId == request.auth.uid || request.auth.uid in sheet.get('controlUserIds', []) || isAdmin();
+        return mayLink(sheet, request.auth.uid);
       }
       function resolvesResult() {
         return battleDm(battleId) && battleIsOpen()
@@ -552,7 +563,7 @@ service cloud.firestore {
         match /details/{field} {
           function canViewSource(characterId) {
             let source = get(/databases/$(database)/documents/characters/$(characterId)).data;
-            return isAdmin() || source.get('visibility', '') == 'public' || (signedIn()
+            return managesCharacters() || source.get('visibility', '') == 'public' || (signedIn()
               && (source.get('userId', '') == request.auth.uid
                 || request.auth.uid in source.get('controlUserIds', [])
                 || request.auth.uid in source.get('viewUserIds', [])));

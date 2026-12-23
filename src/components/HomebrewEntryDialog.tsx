@@ -1,3 +1,4 @@
+import { useCharacterManager } from '../lib/useCharacterManager';
 import { useEffect, useRef, useState } from 'react';
 import { Package, Shield, Sparkles, SlidersHorizontal, Plus, Trash2, ClipboardPaste } from 'lucide-react';
 import type { CharacterData, CharacterBar, CustomAttribute, SkillAttribute } from '../types/character';
@@ -11,6 +12,7 @@ const attributeSections: Array<[HomebrewEntryField, string]> = [['mainAttributes
 interface Props { character: CharacterData; userId: string | null; original?: HomebrewObject; field?: HomebrewEntryField; onUpdated: (character: CharacterData) => void; onClose: () => void }
 
 export function HomebrewEntryDialog({ character, userId, original, field: initialField, onUpdated, onClose }: Props) {
+  const manageAll = useCharacterManager(userId);
   const [base] = useState(() => original ? structuredClone(original) : undefined);
   const [imported, setImported] = useState<HomebrewObject>();
   const [pendingImport, setPendingImport] = useState<ReturnType<typeof parseHomebrewObjectImport> | null>(null);
@@ -68,7 +70,7 @@ export function HomebrewEntryDialog({ character, userId, original, field: initia
   const save = async (draft: HomebrewEntry) => {
     if (locked.current || importing || pendingImport || pasteOpen) return;
     setError('');
-    if (!canControlHomebrew(character, userId)) { setError('Control permission required.'); return; }
+    if (!manageAll && !canControlHomebrew(character, userId)) { setError('Control permission required.'); return; }
     let entry: HomebrewEntry = { ...draft, name: draft.name.trim() };
     if (kind === 'attribute') {
       if (!/^[a-zA-Z][a-zA-Z0-9_-]*$/.test(entry.id)) { setError('Use an ID starting with a letter, followed by letters, numbers, underscores or hyphens.'); return; }

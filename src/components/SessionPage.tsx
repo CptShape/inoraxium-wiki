@@ -51,7 +51,7 @@ const parseStatusExport = (raw: string): CharacterStatus => {
 
 const SessionPage: React.FC = () => {
   const [authState, setAuthState] = useState<AuthState>({ uid: null, displayName: null, email: null });
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [manageAll, setManageAll] = useState(false);
   const [availableCharacters, setAvailableCharacters] = useState<CharacterData[]>([]);
   const [rosterIds, setRosterIds] = useState<string[]>([]);
   const [selectedCharacterId, setSelectedCharacterId] = useState<string | null>(null);
@@ -69,7 +69,7 @@ const SessionPage: React.FC = () => {
   useEffect(() => {
     let cancelled = false;
     loadAdminAccess(authState.uid, authState.email).then((access) => {
-      if (!cancelled) setIsAdmin(access.isAdmin);
+      if (!cancelled) setManageAll(access.isAdmin || !!access.isCharacterDm);
     });
     return () => {
       cancelled = true;
@@ -85,13 +85,13 @@ const SessionPage: React.FC = () => {
 
   useEffect(() => {
     if (!authState.uid) return;
-    loadCharacters(authState.uid, isAdmin)
+    loadCharacters(authState.uid, manageAll)
       .then(setAvailableCharacters)
       .catch((error) => {
         console.error('Failed to load DM Tools characters:', error);
         setStatusMessage('Could not load characters.');
       });
-  }, [authState.uid, isAdmin, sheetRefreshKey]);
+  }, [authState.uid, manageAll, sheetRefreshKey]);
 
   useEffect(() => {
     localStorage.setItem(getRosterStorageKey(authState.uid), JSON.stringify(rosterIds));
@@ -115,7 +115,7 @@ const SessionPage: React.FC = () => {
   const addableCharacters = availableCharacters.filter((character) => (
     !rosterIds.includes(character.id)
     && (
-      isAdmin
+      manageAll
       || character.userId === authState.uid
       || !character.userId
       || (!!authState.uid && (character.controlUserIds || []).includes(authState.uid))
@@ -326,7 +326,7 @@ const SessionPage: React.FC = () => {
             <div className="mb-4 flex items-center justify-between gap-3">
               <div>
                 <h3 className="text-xl font-bold text-sky-100" style={{ fontFamily: "'Cinzel', serif" }}>Add Character</h3>
-                <p className="text-sm text-sky-100/50">Choose a character you own or control{isAdmin ? ', or any admin-visible character' : ''}.</p>
+                <p className="text-sm text-sky-100/50">{manageAll ? 'Choose any character.' : 'Choose a character you own or control.'}</p>
               </div>
               <button onClick={() => setShowAddCharacter(false)} className="rounded-lg border border-sky-900/60 p-2 text-sky-100/70 hover:text-sky-100">
                 <X size={18} />

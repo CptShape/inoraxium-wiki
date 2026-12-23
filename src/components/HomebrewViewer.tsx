@@ -1,3 +1,4 @@
+import { useCharacterManager } from '../lib/useCharacterManager';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, AlertTriangle, BookOpen, Dices, FlaskConical, Shield, Sparkles } from 'lucide-react';
 import { CharacterAction, CharacterData, CharacterDiceMacro, CharacterGeneralItem, CharacterInventoryItem, CharacterLocalVariable, CharacterSpell, CharacterStatus, StatusEffect } from '../types/character';
@@ -266,6 +267,7 @@ export const HomebrewViewer: React.FC<HomebrewViewerProps> = ({
   onBack,
 }) => {
   const [userId, setUserId] = useState<string | null>(authProvider.getUid());
+  const manageAll = useCharacterManager(userId);
   const [character, setCharacter] = useState<CharacterData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -361,7 +363,7 @@ export const HomebrewViewer: React.FC<HomebrewViewerProps> = ({
 
   const meta = getEntityMeta(entityType);
   const canControlCharacter = !!character && (
-    !character.userId
+    manageAll || !character.userId
     || character.userId === 'guest'
     || (!!userId && (character.userId === userId || (character.controlUserIds || []).includes(userId)))
   );

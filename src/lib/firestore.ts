@@ -726,6 +726,7 @@ export interface UserProfile {
 }
 
 export interface AdminAccess {
+  isCharacterDm?: boolean;
   isAdmin: boolean;
   source: string | null;
 }
@@ -826,9 +827,10 @@ export const updateCharacterFields = async (
 };
 
 export const saveHomebrewEntry = async (characterId: string, userId: string | null, field: HomebrewEntryField, draft: HomebrewEntry, original?: HomebrewEntry): Promise<CharacterData> => {
+  const manageAll = await canManageAllCharacters(userId);
   const entry = stripUndefinedDeep(draft) as HomebrewEntry;
   const update = (character: CharacterData) => {
-    const next = changeHomebrewEntry(character, userId, field, entry, original);
+    const next = changeHomebrewEntry(character, userId, field, entry, original, manageAll);
     return next === character ? character : { ...next, updatedAt: Math.max(Date.now(), (character.updatedAt || 0) + 1) };
   };
   if (!userId || userId === 'guest') {
@@ -867,8 +869,8 @@ export const subscribeCharacterById = (
   let unsubscribe = () => {};
   let disposed = false;
 
-  getFirestore()
-    .then((fs) => {
+  Promise.all([getFirestore(), admin || canManageAllCharacters(userId)])
+    .then(([fs, manageAll]) => {
       if (!fs) {
         loadCharacterById(characterId, userId).then(onChange).catch(onError);
         return;
@@ -883,7 +885,7 @@ export const subscribeCharacterById = (
             return;
           }
           const data = { id: snapshot.id, ...snapshot.data() } as CharacterData;
-          const canRead = admin || data.userId === userId
+          const canRead = manageAll || data.userId === userId
             || data.visibility === 'public'
             || !data.userId
             || data.userId === 'guest'
@@ -975,6 +977,9 @@ export const loadAdminAccess = async (uid: string | null, email?: string | null)
 
     for (const [collectionName, docId] of candidates) {
       const snapshot = await fs.getDoc(fs.doc(fs.db, collectionName, docId));
+      if (collectionName === 'userPermissions' && snapshot.exists() && snapshot.data().role === 'dm') {
+        return { isAdmin: false, isCharacterDm: true, source: `${collectionName}/${docId}` };
+      }
       if (snapshot.exists() && hasAdminPermission(snapshot.data())) {
         return { isAdmin: true, source: `${collectionName}/${docId}` };
       }
@@ -985,6 +990,12 @@ export const loadAdminAccess = async (uid: string | null, email?: string | null)
 
   return { isAdmin: false, source: null };
 };
+
+export async function canManageAllCharacters(uid: string | null) {
+  if (!uid || uid === 'guest') return false;
+  const access = await loadAdminAccess(uid);
+  return access.isAdmin || !!access.isCharacterDm;
+}
 
 /** Load characters visible to `userId`:
  *  - Own characters (all visibilities)
@@ -1170,7 +1181,7 @@ export const reloadCharacterFromFirestore = async (
       || data.visibility === 'public'
       || (!!userId && (data.controlUserIds || []).includes(userId))
       || (!!userId && (data.viewUserIds || []).includes(userId));
-    if (!canRead) {
+    if (!canRead && !(await canManageAllCharacters(userId))) {
       return null;
     }
 
@@ -1262,7 +1273,7 @@ export const loadCharacterById = async (
           || data.userId === 'guest'
           || (!!userId && (data.controlUserIds || []).includes(userId))
           || (!!userId && (data.viewUserIds || []).includes(userId));
-        if (canRead) {
+        if (canRead || await canManageAllCharacters(userId)) {
           return data;
         }
       }

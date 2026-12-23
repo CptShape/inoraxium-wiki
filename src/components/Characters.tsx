@@ -823,7 +823,9 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
   const [userId, setUserId] = useState<string | null>(null);
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [userDisplayName, setUserDisplayName] = useState<string | null>(null);
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [characterAccess, setCharacterAccess] = useState<{ uid: string | null; admin: boolean; dm: boolean }>();
+  const isAdmin = !!characterAccess?.admin && characterAccess.uid === userId;
+  const manageAll = isAdmin || (!!characterAccess?.dm && characterAccess.uid === userId);
   const [userProfiles, setUserProfiles] = useState<UserProfile[]>([]);
   const [ownerTransferUid, setOwnerTransferUid] = useState('');
   const [ownerTransferStatus, setOwnerTransferStatus] = useState<string | null>(null);
@@ -1112,7 +1114,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     let cancelled = false;
     loadAdminAccess(userId, userEmail).then((access) => {
       if (cancelled) return;
-      setIsAdmin(access.isAdmin);
+      setCharacterAccess({ uid: userId, admin: access.isAdmin, dm: !!access.isCharacterDm });
     });
     return () => {
       cancelled = true;
@@ -1137,7 +1139,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
   const rosterRequest = useRef(0);
   const fetchAll = async () => {
     const request = ++rosterRequest.current;
-    const [chars, favs] = await Promise.all([loadCharacters(userId, isAdmin), loadFavorites(userId)]);
+    const [chars, favs] = await Promise.all([loadCharacters(userId, manageAll), loadFavorites(userId)]);
     if (request !== rosterRequest.current) return;
     const priority = (c: CharacterData) => c.userId === userId ? 0 : userId && c.controlUserIds?.includes(userId) ? 1 : 2;
     chars.sort((a,b) => priority(a) - priority(b));
@@ -1151,7 +1153,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     }
   };
 
-  useEffect(() => { if (!providedSheet) void fetchAll(); }, [userId, isAdmin, providedSheet]);
+  useEffect(() => { if (!providedSheet) void fetchAll(); }, [userId, manageAll, providedSheet]);
 
   useEffect(() => {
     if (!embeddedMode || providedSheet) return;
@@ -1955,10 +1957,10 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
   const isSelectedCharacterOwnedByUser = canOwnCharacter(selectedCharacter);
   const isSelectedCharacterControlledByUser = canControlCharacter(selectedCharacter);
   const isSelectedCharacterViewedByUser = canViewPrivateCharacter(selectedCharacter);
-  const canTransferCharacterOwner = !!selectedCharacter && (isAdmin || isSelectedCharacterOwnedByUser);
+  const canTransferCharacterOwner = !!selectedCharacter && (manageAll || isSelectedCharacterOwnedByUser);
   const canManageControlAccess = canTransferCharacterOwner;
-  const canManageViewAccess = !!selectedCharacter && (isAdmin || isSelectedCharacterOwnedByUser || isSelectedCharacterControlledByUser);
-  const isCharacterOwner = !!selectedCharacter && (temporary || embeddedBattleDm || isAdmin || isSelectedCharacterOwnedByUser || isSelectedCharacterControlledByUser);
+  const canManageViewAccess = !!selectedCharacter && (manageAll || isSelectedCharacterOwnedByUser || isSelectedCharacterControlledByUser);
+  const isCharacterOwner = !!selectedCharacter && (temporary || embeddedBattleDm || manageAll || isSelectedCharacterOwnedByUser || isSelectedCharacterControlledByUser);
   const canEditInventory = isCharacterOwner;
   const sources=rerollSources({features,inventory:charInventory,statuses:charStatuses,rerolls:bank,battleResources:battle} as CharacterData);
   const rerolls=sources.reduce((n,s)=>n+s.count,0);
@@ -1991,7 +1993,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
   ) : null;
   const selectedAccessRole = temporary ? 'Battle only' : isAdmin
     ? 'Admin'
-    : isSelectedCharacterOwnedByUser
+    : manageAll ? 'DM' : isSelectedCharacterOwnedByUser
       ? 'Owner'
       : isSelectedCharacterControlledByUser
         ? 'Control'
@@ -6898,7 +6900,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
 
   const spreadsheetTimers = useRef(new Map<string,number>());
   const live = useLiveSheet({
-    selected:selectedCharacter, uid:userId, editable:isCharacterOwner, admin:isAdmin,
+    selected:selectedCharacter, uid:userId, editable:isCharacterOwner, admin:manageAll,
     embedded:embeddedSheet, temporary:saveEmbeddedTemporary ?? saveBattleEdit,
     draft:selectedCharacter ? {
       name: editName.trim() || selectedCharacter.name,
@@ -14695,8 +14697,8 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
         <CharacterImport characters={characters} close={() => setCharacterImport(false)} create={createFromTemplate}/>}
       <Roster key={userId || 'guest'} characters={characters} favorites={favoriteIds} selected={selectedCharacter} choose={setSelectedCharacter}
         open={character => { setSelectedCharacter(character); setIsViewingSheet(true); }}
-        portrait={getCharacterPortraitDisplayUrl} canDelete={c => isAdmin || canOwnCharacter(c) || canControlCharacter(c)}
-        owned={canOwnCharacter} isAdmin={isAdmin} favorite={handleToggleFav} remove={handleDelete} battle={handleAddToBattleTracker}
+        portrait={getCharacterPortraitDisplayUrl} canDelete={c => manageAll || canOwnCharacter(c) || canControlCharacter(c)}
+        owned={canOwnCharacter} isAdmin={manageAll} favorite={handleToggleFav} remove={handleDelete} battle={handleAddToBattleTracker}
         create={userId && userId !== 'guest' ? handleCreate : undefined}
         importCharacter={userId && userId !== 'guest' ? () => setCharacterImport(true) : undefined}
         roster={roster} accountFolders={!!userId && userId !== 'guest'} folder={folder} chooseFolder={setFolder}

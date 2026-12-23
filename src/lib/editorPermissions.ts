@@ -71,7 +71,8 @@ export const loadEditorAccess = async (uid: string | null): Promise<EditorAccess
 
     for (const [collectionName, docId] of candidates) {
       const snapshot = await fs.getDoc(fs.doc(fs.db, collectionName, docId));
-      if (snapshot.exists() && hasEditPermission(snapshot.data())) {
+      if (snapshot.exists() && (hasEditPermission(snapshot.data())
+        || (collectionName === 'userPermissions' && snapshot.data().role === 'dm'))) {
         return { canEdit: true, source: `${collectionName}/${docId}` };
       }
     }

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CharacterData, CharacterInventoryItem, PartyData } from '../types/character';
 import { changeHomebrewEntry, copyHomebrewObject } from './homebrewEntries';
-import { addEntryToPartyInventory, saveHomebrewEntry } from './firestore';
+import { addEntryToPartyInventory, loadAdminAccess, saveHomebrewEntry } from './firestore';
 
 const db = vi.hoisted(() => ({ current: {} as Record<string, unknown>, update: vi.fn(), fail: false }));
 vi.mock('firebase/app', () => ({ getApps: () => [{}], getApp: () => ({}), initializeApp: () => ({}) }));
@@ -13,7 +13,10 @@ vi.mock('firebase/firestore', () => ({
     if (db.fail) throw new Error('Network unavailable');
     return callback({ get: async () => ({ exists: () => true, id: db.current.id, data: () => structuredClone(db.current) }), update: db.update });
   },
-  collection: vi.fn(), setDoc: vi.fn(), updateDoc: vi.fn(), getDocs: vi.fn(), getDoc: vi.fn(), deleteDoc: vi.fn(), query: vi.fn(), where: vi.fn(), or: vi.fn(), onSnapshot: vi.fn(),
+  collection: vi.fn(), setDoc: vi.fn(), updateDoc: vi.fn(), getDocs: vi.fn(), getDoc: async ([collection, uid]: string[]) => ({
+    exists: () => collection === 'userPermissions' && uid === 'manager',
+    data: () => ({ role: 'dm' }),
+  }), deleteDoc: vi.fn(), query: vi.fn(), where: vi.fn(), or: vi.fn(), onSnapshot: vi.fn(),
 }));
 
 const item = (id = 'item-1') => ({ id, name: id, quantity: 1, effects: [], actions: [] }) as unknown as CharacterInventoryItem;
@@ -62,6 +65,15 @@ describe('Homebrew entry changes', () => {
 });
 
 describe('Firestore entry transactions', () => {
+  it('lets a global DM edit a private sheet without administrator privileges', async () => {
+    db.current.visibility = 'private';
+    expect(await loadAdminAccess('manager')).toMatchObject({ isAdmin: false, isCharacterDm: true });
+    await expect(saveHomebrewEntry('char-1', 'stranger', 'inventory', item('new'))).rejects.toThrow('Control permission');
+    const saved = await saveHomebrewEntry('char-1', 'manager', 'inventory', { ...item(), name: 'Edited' }, item());
+    expect(saved.inventory?.[0].name).toBe('Edited');
+    expect(saved.userId).toBe('owner');
+    expect(db.update).toHaveBeenCalledTimes(1);
+  });
   it('adds only an atomic array union and timestamp', async () => {
     const added = item('new'); const next = await saveHomebrewEntry('char-1', 'owner', 'inventory', added);
     expect(db.update).toHaveBeenCalledWith(['characters', 'char-1'], { inventory: { union: added }, updatedAt: expect.any(Number) });

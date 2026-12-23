@@ -64,6 +64,7 @@ const isUidLikeLabel = (value?: string | null) => (
 const CampaignsPage: React.FC = () => {
   const [authState, setAuthState] = useState<AuthState>({ uid: null, displayName: null, email: null });
   const [isAdmin, setIsAdmin] = useState(false);
+  const [manageAll, setManageAll] = useState(false);
   const [campaigns, setCampaigns] = useState<CampaignData[]>([]);
   const [selectedCampaignId, setSelectedCampaignId] = useState<string | null>(null);
   const [parties, setParties] = useState<PartyData[]>([]);
@@ -82,7 +83,10 @@ const CampaignsPage: React.FC = () => {
   useEffect(() => {
     let cancelled = false;
     loadAdminAccess(authState.uid, authState.email).then((access) => {
-      if (!cancelled) setIsAdmin(access.isAdmin);
+      if (!cancelled) {
+        setIsAdmin(access.isAdmin);
+        setManageAll(access.isAdmin || !!access.isCharacterDm);
+      }
     });
     return () => {
       cancelled = true;
@@ -163,11 +167,11 @@ const CampaignsPage: React.FC = () => {
       setCharacters([]);
       return;
     }
-    loadCharacters(authState.uid, isAdmin).then(setCharacters).catch((error) => {
+    loadCharacters(authState.uid, manageAll).then(setCharacters).catch((error) => {
       console.error(error);
       setStatusMessage('Characters could not be loaded.');
     });
-  }, [authState.uid, isAdmin]);
+  }, [authState.uid, manageAll]);
 
   useEffect(() => {
     if (!authState.uid) {
@@ -184,7 +188,7 @@ const CampaignsPage: React.FC = () => {
     selectedParty
     && !selectedParty.characterIds.includes(character.id)
     && (
-      isAdmin
+      manageAll
       || character.userId === authState.uid
       || (!!authState.uid && (character.controlUserIds || []).includes(authState.uid))
     )
@@ -198,7 +202,7 @@ const CampaignsPage: React.FC = () => {
   );
 
   const controlledCharacters = characters.filter((character) => (
-    isAdmin
+    manageAll
     || character.userId === authState.uid
     || (!!authState.uid && (character.controlUserIds || []).includes(authState.uid))
   ));

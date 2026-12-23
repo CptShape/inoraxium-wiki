@@ -1,5 +1,7 @@
 # Characters ve Play otomasyonu
 
+**Karakter yetkileri.** Yönetici tarafından atanan `userPermissions/{uid}.role = "dm"` tüm karakterleri ve Homebrew kayıtlarını görüntüleme, düzenleme, devretme ve silme yetkisi verir. Karakterlerde `canManageAllCharacters` veya `useCharacterManager` kullan. Tek bir savaşın veya kampanyanın DM rolü bu yetkiyi vermez. Hesap ve genel galeri yönetimi için `isAdmin` kontrolünü koru. Karakterlerin sahiplik veya paylaşım listelerini rol atamak için değiştirme.
+
 Bu rehber, bir karakterin kurallarını oynanabilir aksiyonlara dönüştürmek ve eski statüleri taşımak için kullanılır. Julius Vane (NEW) örneklerindeki katsayılar, okullar ve süreler o karakterin oyun kurallarıdır. Başka karaktere yöntemi taşı, değerleri kendi kaynağından doğrula.
 
 Mevcut dört otomasyonu gözden geçirmek için [karakter test ve devir rehberini](character-qa.md) kullan. Battle Tracker davranışı için [savaş rehberi](../live-battles.md) geçerlidir.

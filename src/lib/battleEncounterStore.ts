@@ -95,6 +95,9 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
     tx.set(sheetRef(id,row),{character:stripUndefinedDeep(sheet)});
     writeStats(tx,id,row,combatSnapshot(sheet));
   };
+  const managesCharacters = async (tx: Transaction, uid: string) =>
+    (await tx.get(doc(db,'adminUsers',uid))).exists()
+    || (await tx.get(doc(db,'userPermissions',uid))).data()?.role === 'dm';
   const readSheet = async (tx: Transaction, id: string, row: BattleCombatant, uid: string) => {
     const linked = row.instance === null && !!row.characterId;
     if (!linked) return {character:(await tx.get(sheetRef(id,row.id))).data()?.character as CharacterData | undefined,linked};
@@ -106,7 +109,7 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
       const enrolled = row.addedOwner === character.userId && !!row.addedBy &&
         (row.addedBy === character.userId || character.controlUserIds?.includes(row.addedBy));
       const editable = enrolled || character.userId === uid || character.controlUserIds?.includes(uid)
-        || (await tx.get(doc(db,'adminUsers',uid))).exists();
+        || await managesCharacters(tx, uid);
       return {character:editable ? character : undefined, readable:character,linked};
     } catch (error) {
       if ((error as {code?:string}).code !== 'permission-denied') throw error;
@@ -944,7 +947,7 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
         const isDm = battle.dmId === uid;
         if (!isDm && count !== undefined) throw Error('Only the DM can add instances.');
         const source = (await tx.get(linkedRef(character.id))).data() as CharacterData | undefined;
-        if (!source || !(source.userId === uid || source.controlUserIds?.includes(uid)))
+        if (!source || !(source.userId === uid || source.controlUserIds?.includes(uid) || await managesCharacters(tx, uid)))
           throw Error('Sadece kendi karakterini veya kontrol yetkin olan bir karakteri ekleyebilirsin.');
         const current = {...source,id:character.id};
         const directRef = rowRef(id,'character-' + character.id);

@@ -131,8 +131,9 @@ export default function DemoGamePage() {
     setDialog({ kind: 'add' }); setLoadingCharacters(true); setSearch(''); setCharacters([]);
     try {
       const admin = await loadAdminAccess(auth.uid, auth.email);
-      const loaded = await loadCharacters(auth.uid, admin.isAdmin);
-      if (keyRef.current === key) setCharacters(loaded.filter(c => admin.isAdmin || c.userId === auth.uid || (!auth.uid && (!c.userId || c.userId === 'guest')) || (auth.uid && c.controlUserIds?.includes(auth.uid))));
+      const manageAll = admin.isAdmin || !!admin.isCharacterDm;
+      const loaded = await loadCharacters(auth.uid, manageAll);
+      if (keyRef.current === key) setCharacters(loaded.filter(c => manageAll || c.userId === auth.uid || (!auth.uid && (!c.userId || c.userId === 'guest')) || (auth.uid && c.controlUserIds?.includes(auth.uid))));
     } catch (e) { setError(String(e)); }
     finally { setLoadingCharacters(false); }
   };

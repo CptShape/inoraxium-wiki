@@ -1,3 +1,4 @@
+import { useCharacterManager } from '../lib/useCharacterManager';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Dices, UserRound } from 'lucide-react';
 import { CharacterBar, CharacterData, CharacterLocalVariable, CustomAttribute, SkillAttribute, StatusEffect } from '../types/character';
@@ -164,6 +165,7 @@ export const HomebrewCharacterSheetViewer: React.FC<HomebrewCharacterSheetViewer
   onBack,
 }) => {
   const [userId, setUserId] = useState<string | null>(authProvider.getUid());
+  const manageAll = useCharacterManager(userId);
   const [character, setCharacterState] = useState<CharacterData | null>(() => getCachedHomebrewCharacter(characterId));
   const [isLoading, setIsLoading] = useState(() => !getCachedHomebrewCharacter(characterId));
   const [error, setError] = useState<string | null>(null);
@@ -256,7 +258,7 @@ export const HomebrewCharacterSheetViewer: React.FC<HomebrewCharacterSheetViewer
 
   const overviewContext = character ? buildCharacterFormulaContext(character) : {};
   const canControlCharacter = !!character && (
-    !character.userId
+    manageAll || !character.userId
     || character.userId === 'guest'
     || (!!userId && (character.userId === userId || (character.controlUserIds || []).includes(userId)))
   );

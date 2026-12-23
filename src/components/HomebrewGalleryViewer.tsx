@@ -1,3 +1,4 @@
+import { useCharacterManager } from '../lib/useCharacterManager';
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ImageIcon, X } from 'lucide-react';
 import { CharacterData, CharacterGalleryImage, CharacterGalleryTagCategory } from '../types/character';
@@ -46,6 +47,7 @@ const getGalleryThumbUrl = (image: CharacterGalleryImage): string => (
 export const HomebrewGalleryViewer: React.FC<HomebrewGalleryViewerProps> = ({ characterId, onBack }) => {
   const globalGallery = useGallery(true);
   const [userId, setUserId] = useState<string | null>(authProvider.getUid());
+  const manageAll = useCharacterManager(userId);
   const [character, setCharacterState] = useState<CharacterData | null>(() => getCachedHomebrewCharacter(characterId));
   const [isLoading, setIsLoading] = useState(() => !getCachedHomebrewCharacter(characterId));
   const [error, setError] = useState<string | null>(null);
@@ -181,7 +183,7 @@ export const HomebrewGalleryViewer: React.FC<HomebrewGalleryViewerProps> = ({ ch
   }
 
   const canControlCharacter = (
-    !character.userId
+    manageAll || !character.userId
     || character.userId === 'guest'
     || (!!userId && (character.userId === userId || (character.controlUserIds || []).includes(userId)))
   );

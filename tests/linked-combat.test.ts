@@ -39,7 +39,7 @@ it.skipIf(process.env.BATTLE_TEST_EMULATOR!=='1')('links shields, Divert payment
  await apply(note.id,three);
  expect((await stats(three)).vitals.hp.current).toBe(950);
  expect((await stats(one)).ap.reaction.current).toBe(0);
- await expect(apply(damage,two,1,true)).rejects.toThrow(/Divert/);
+ await expect(apply(damage,two,1,true)).rejects.toThrow('Önce bağlı sohbet sonucunu geri al veya öneriyi reddet.');
  await apply(note.id,three,1,true);
  expect((await stats(one)).ap.reaction.current).toBe(1);
  await apply(note.id,one,2);
