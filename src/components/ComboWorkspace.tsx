@@ -1,4 +1,6 @@
-import { useEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
+import {planCombo,type PlayInput} from '../lib/play';
+import type {Sheet} from '../lib/actionBlueprint';
+import { createContext, useEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { ArrowDown, ArrowUp, Check, ChevronRight, Copy, GripVertical, ListOrdered, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { actionKey, grantedSteps, fold, moveStep, newStep, sourceLabels, stepTitle, type ActionCombo, type ActionRow, type ComboStep } from '../lib/actionCombos';
 import './actionCombos.css';
@@ -7,6 +9,7 @@ export type ComboDialog = {kind:'create'} | {kind:'quick'; key:string} |
   {kind:'pick'|'rename'|'delete'; id:string};
 export type SetCombos = Dispatch<SetStateAction<ActionCombo[]>>;
 type Props = {
+  sheet:Sheet;last?:{id:string;stepId?:string}|null;focus:string;done:()=>void;pins:string[];pin?:(key:string)=>void;
   combos:ActionCombo[];
   change?:SetCombos;
   rows:ActionRow[];
@@ -22,7 +25,16 @@ function comboMatches(query:string, names:string[]) {
   return fold(query).split(/\s+/).every(word=>text.includes(word));
 }
 
-export function ComboWorkspace({combos,change,rows,dialog,show,active,query,render}:Props) {
+export const StepInputs=createContext<{value:PlayInput;update:(v:PlayInput)=>void}|null>(null);
+export function ComboWorkspace({sheet,last,focus,done,pins,pin,combos,change,rows,dialog,show,active,query,render}:Props) {
+  const [inputs,setInputs]=useState<Record<string,PlayInput>>({});
+  const [run,setRun]=useState<{id:string;passed:string[];skipped:string[];seen?:string}>();
+  useEffect(()=>{if(active&&focus){open(focus);done()}},[focus,active]);
+  useEffect(()=>{
+   if(!last?.stepId||!run||run.seen===last.id)return;
+   const next=combos.find(x=>x.id===run.id)?.steps.find(s=>!run.passed.includes(s.id));
+   if(next?.id===last.stepId)setRun({...run,passed:[...run.passed,next.id],seen:last.id});
+  },[last?.id]);
   const [expanded,setExpanded] = useState<string[]>([]);
   const [editing,setEditing] = useState('');
   const [drag,setDrag] = useState<{combo:string; step:string; over?:string}>();
@@ -67,6 +79,9 @@ export function ComboWorkspace({combos,change,rows,dialog,show,active,query,rend
         const isOpen = expanded.includes(combo.id);
         const edit = !!change && editing===combo.id;
         const steps = combo.steps;
+        const guided=run?.id===combo.id?run:undefined;
+        const current=guided&&steps.find(s=>!guided.passed.includes(s.id));
+        const plan=isOpen?planCombo(combo,rows,sheet,guided?.passed,inputs):undefined;
         const reorder = (from:string,to:string)=>update(combo.id,c=>({...c,steps:moveStep(c.steps,from,to)}));
         return <article className="combo-card" key={combo.id} aria-label={combo.name}>
           <div className="combo-bar">
@@ -74,6 +89,7 @@ export function ComboWorkspace({combos,change,rows,dialog,show,active,query,rend
               <ChevronRight size={19}/><span>{combo.name}</span><small>{steps.length} adım</small>
             </button>
             {change && <div className="combo-tools">
+              {pin&&<button aria-label="Pin combo" aria-pressed={pins.includes('combo:'+combo.id)} onClick={()=>pin('combo:'+combo.id)}>★</button>}
               <button title="Adım ekle" onClick={()=>{open(combo.id);show({kind:'pick',id:combo.id})}}><Plus size={16}/>Adım</button>
               <button title={edit ? 'Düzenlemeyi bitir' : 'Sırala ve düzenle'} aria-pressed={edit}
                 onClick={()=>{open(combo.id);setEditing(edit ? '' : combo.id)}}>
@@ -83,6 +99,16 @@ export function ComboWorkspace({combos,change,rows,dialog,show,active,query,rend
           </div>
           {!isOpen && steps.length>0 && <p className="combo-preview">{steps.map(label).join(' → ')}</p>}
           {isOpen && <>
+            {plan&&steps.length>0&&!edit&&<div className="pp-combo">
+            <small>Kalan tahmini maliyet · {plan.total||'0 AP'}</small>
+            <small>Seçim yapılana kadar varsayılan değerler kullanılır. Zar ve hedef sonuçları dahil edilmez. Engellenen adımlar kaynak tüketmez.</small>
+            {!guided?<button onClick={()=>setRun({id:combo.id,passed:[],skipped:[],seen:last?.id})}>Start Combo</button>:<>
+             {current?<><b>Next · {label(current)}</b>
+             <button onClick={()=>document.getElementById('combo-'+current.id)?.scrollIntoView({block:'center'})}>Next Step ↓</button>
+             <button onClick={()=>setRun({...guided,passed:[...guided.passed,current.id],skipped:[...guided.skipped,current.id]})}>Skip Step</button></>:<b>Combo tamamlandı</b>}
+             <button onClick={()=>setRun(undefined)}>Reset Progress</button>
+            </>}
+            </div>}
             {edit && <div className="combo-edit">
               <span>Sürükle veya oklarla sırala</span>
               <button onClick={()=>show({kind:'rename',id:combo.id})}>Adı değiştir</button>
@@ -94,7 +120,7 @@ export function ComboWorkspace({combos,change,rows,dialog,show,active,query,rend
               const grant = row ? undefined : granted(step);
               const name = label(step);
               const dragging = drag?.combo===combo.id && drag.step!==step.id;
-              return <li key={step.id} className={dragging && drag.over===step.id ? 'combo-over' : ''}
+              return <li id={'combo-'+step.id} data-current={current?.id===step.id} key={step.id} className={dragging && drag.over===step.id ? 'combo-over' : ''}
                 onDragOver={e=>{if (edit && dragging) {e.preventDefault(); if (drag.over!==step.id) setDrag({...drag,over:step.id})}}}
                 onDrop={e=>{if (edit && dragging) {e.preventDefault();reorder(drag.step,step.id)} setDrag(undefined)}}>
                 <div className="combo-step">
@@ -112,13 +138,16 @@ export function ComboWorkspace({combos,change,rows,dialog,show,active,query,rend
                     <button title="Listeden çıkar" onClick={()=>update(combo.id,c=>({...c,steps:c.steps.filter(s=>s.id!==step.id)}))}><X size={16}/></button>
                   </div>}
                 </div>
-                {row ? !edit && render(row,step.id)
+                {!edit&&plan&&<div className="pp-line"><small>{guided?.passed.includes(step.id)?guided.skipped.includes(step.id)?'Atlandı':'✓ Kullanıldı':plan.steps[index].cost+' · '+plan.steps[index].note}</small><small className="pp-blocked">{plan.steps[index].reason&&'Sırayla kullanılırsa · '+plan.steps[index].reason}</small></div>}
+                <StepInputs.Provider value={{value:inputs[step.id]||{},update:v=>setInputs(prev=>({...prev,[step.id]:v}))}}>
+                {(!guided||edit||current?.id===step.id)&& (row ? !edit && render(row,step.id)
                   : !grant ? <p className="combo-danger">Aksiyon silinmiş veya gizlenmiş.</p>
                   : !grant.matches.length ? <p className="combo-hint">Önce {grant.provider} kullan.</p>
                   : !edit && grant.matches.map(match=><div key={match.action.id}>
                       {grant.matches.length>1&&<strong>{match.entry.name}</strong>}
                       {render(match,step.id)}
-                    </div>)}
+                    </div>))}
+                </StepInputs.Provider>
               </li>
             })}</ol>
           </>}

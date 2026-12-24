@@ -20,6 +20,10 @@ it.runIf(process.env.BATTLE_TEST_EMULATOR==='1')('tracks engineer rewards, movem
   const sheet=(r:typeof a)=>doc(r.ref,'details','sheet');
   const current=async(r:typeof a)=>(await getDoc(sheet(r))).data()!.character;
   const actor={...(await getDoc(a.ref)).data(),id:a.id} as BattleCombatant;
+  const operationId=crypto.randomUUID();
+  const retry=()=>store.post(id,uid,actor,{title:'Play',text:'Test duplicate delivery'},operationId);
+  expect(await Promise.all([retry(),retry()])).toEqual([operationId,operationId]);
+  expect((await getDocs(collection(battle,'results'))).docs.map(d=>d.id)).toEqual([operationId]);
   const post=async(effect:Operation)=>store.post(id,uid,actor,{title:'Test',text:'Hit',groups:[{label:'Hedef',limit:1,effects:[effect]}]});
   const all=async()=>(await getDocs(collection(battle,'results'))).docs.map(d=>({...d.data(),id:d.id,private:false} as BattleResult));
 

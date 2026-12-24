@@ -60,10 +60,23 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
   const vitalRef = (id:string,row:string,key:Vital) => doc(rowRef(id,row),'details',key);
   const results = (id:string, secret:boolean) => collection(battleRef(id),secret?'dmResults':'results');
   const receipts = (id:string)=>collection(battleRef(id),'receipts');
-  const log = (id:string,uid:string,row:BattleCombatant,message:BattleMessage,tx?:Transaction) => {
-    const ref = doc(results(id,row.status==='unknown'));
+  const log = (id:string,uid:string,row:BattleCombatant,message:BattleMessage,tx?:Transaction,operationId?:string) => {
+    if(operationId&&!/^[a-zA-Z0-9_-]{8,90}$/.test(operationId))throw Error('İşlem kimliği geçersiz.');
+    const channel=results(id,row.status==='unknown');
+    const ref = operationId?doc(channel,operationId):doc(channel);
     const data = {author:uid,row:row.id,sourceStamp:row.createdAt,name:row.name,title:message.title.slice(0,160),revision:0,
       ...(message.replay?{replay:stripUndefinedDeep(message.replay)}:{}),...(validGroups(message.groups)?{groups:stripUndefinedDeep(message.groups)}:{}),text:message.text.replace(/\s+/g,' ').trim().slice(0,240),time:serverTimestamp()};
+    if(operationId)return runTransaction(db,async transaction=>{
+      const earlier=await transaction.get(ref);
+      if(earlier.exists()){
+        const prior=earlier.data();
+        if(prior.author!==uid||prior.row!==row.id||prior.sourceStamp!==row.createdAt)throw Error('İşlem başka bir karaktere ait.');
+        return ref.id;
+      }
+      const active=(await transaction.get(rowRef(id,row.id))).data();
+      if(!active||active.createdAt!==row.createdAt||(active.status==='unknown')!==(row.status==='unknown'))throw Error('Karakter veya görünürlüğü değişti.');
+      transaction.set(ref,data);return ref.id;
+    });
     if (tx) tx.set(ref,data);
     else return setDoc(ref,data).then(()=>ref.id);
   };
@@ -940,7 +953,12 @@ const result=applySheetEdit(character,edit);
       if(!data?.replay||data.queued)throw Error('Sonuç artık kullanılabilir değil.');
       return {...data,id:key,private:secret} as BattleResult;
     },
-    post: (id:string,uid:string,row:BattleCombatant,message:BattleMessage) => log(id,uid,row,message)!,
+    post: (id:string,uid:string,row:BattleCombatant,message:BattleMessage,operationId?:string) => log(id,uid,row,message,undefined,operationId)!,
+    watchCast:(id:string,key:string,secret:boolean,receive:(event:BattleResult)=>void,fail:OnError)=>onSnapshot(doc(results(id,secret),key),{includeMetadataChanges:true},snap=>{
+      if(!snap.exists()||snap.metadata.hasPendingWrites)return;
+      const data=snap.data();
+      receive({...data,id:key,private:secret,time:data.time?.toMillis?.()||0} as BattleResult);
+    },fail),
     results: (id:string,secret:boolean,receive:(entries:BattleResult[])=>void,fail:OnError) =>
       onSnapshot(query(results(id,secret),orderBy('time','desc'),limit(60)),{includeMetadataChanges:true},snap=>{
         if (!snap.metadata.fromCache) receive(snap.docs.map(d=>{

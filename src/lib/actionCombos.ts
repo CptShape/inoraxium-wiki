@@ -53,6 +53,16 @@ export function copyPins(original:CharacterData,copy:CharacterData){
   const refs=actionMap(original,copy);
   return (original.favoriteActions||[]).flatMap(key=>refs.has(key)?[actionKey(refs.get(key)!)]:[]);
 }
+export function copyLayouts(original:CharacterData,copy:CharacterData):CharacterData['playLayouts']{
+  if(!original.playLayouts)return;
+  const map=actionMap(original,copy);
+  const ids=new Map([...map].map(([key,ref])=>[key,actionKey(ref)]));
+  original.combos?.forEach((combo,i)=>{
+    const next=copy.combos?.[i];
+    if(next)ids.set('combo:'+combo.id,'combo:'+next.id);
+  });
+  return Object.fromEntries(Object.entries(original.playLayouts).map(([mode,keys])=>[mode,keys.flatMap(k=>ids.has(k)?[ids.get(k)!]:[])]));
+}
 export function copyCombos(original:CharacterData, copy:CharacterData):ActionCombo[] {
   const refs=actionMap(original,copy);
   return (original.combos ?? []).map(combo=>({

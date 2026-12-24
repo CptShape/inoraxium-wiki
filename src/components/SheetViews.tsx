@@ -1,3 +1,4 @@
+import {MeterAdjust,ThresholdHint} from './PlayPanels';
 import {Heart,Shield,Footprints,Swords,Zap,Sparkles,Activity,Skull,HeartPulse,Minus,Plus,Search,X} from 'lucide-react';
 import {useState} from 'react';
 import {coreBars,coreIds,type CoreProfile} from '../lib/characterSystems';
@@ -18,27 +19,31 @@ const label=(id:string,attrs:CustomAttribute[])=>labels[id]||attrs.find(a=>a.id=
 const display=(id:string,v:Values)=>id==='armor_type'?armor[v[id]]??v[id]:v[id]??0;
 const barMax=(b:CharacterBar,v:Values)=>v[b.id+(b.mode==='resource'?'_reset':'_max')]??Number(b.maxValue);
 type View={bars:CharacterBar[];v:Values;attrs:CustomAttribute[];detail:(id:string)=>void;core:CoreProfile};
-export function Resources({bars,v,attrs,detail,core}:View){
+export function Resources({bars,v,attrs,detail,core,change,preview,pressureFloor,down}:View&{change?:ChangeBar;preview?:Map<string,number>;pressureFloor?:boolean;down?:boolean}){
  const blood=bloodState(core,bars);
  const meter=(b:CharacterBar)=>{
    const n=v[b.id+'_current']||0,m=barMax(b,v);
-   return <button className="desk-meter sv-meter" key={b.id} onClick={()=>detail(b.id)}>
-     <div><span>{b.name}</span><b>{n}{Number.isFinite(m)&&' / '+m}</b></div>
+   const after=preview?.get('bar:'+b.id);
+   return <div className="pp-meter" key={b.id}><button className="desk-meter sv-meter" onClick={()=>detail(b.id)}>
+     <div><span>{b.name}</span><b>{n}{after!==undefined&&after!==Number(b.currentValue)&&<em> → {after}</em>}{Number.isFinite(m)&&' / '+m}</b></div>
      {m>0&&<progress style={{'--fill':b.color||({bar_hp:"#e78383",bar_armor:"#7eb5e7"} as Record<string,string>)[b.id]||"#83d5c2"} as React.CSSProperties} max={m} value={Math.max(0,n)}/>}
      {blood&&b.id==='bar_blood'&&<small>{blood.label} · {blood.effects}</small>}
+   <ThresholdHint sheet={{core,bars}} id={b.id}/>
    </button>
+   {change&&Number.isFinite(Number(b.currentValue))&&<MeterAdjust bar={b} change={change} floor={pressureFloor&&b.id==='bar_pressure'?10:0}/>}</div>
  };
  const named=(ids:string[])=>ids.map(id=>bars.find(b=>b.id===id)).filter((b):b is CharacterBar=>!!b).map(meter);
  const specials=bars.filter(b=>!coreBars.has(b.id));
  return <div className="sv-resources">
-   {named(['bar_hp','bar_armor'])}
-   <div className="sv-inline">{['ac','armor_type','initiative_base','proficiency'].map(k=><button key={k} onClick={()=>detail(k)}><small>{label(k,attrs)}</small><b>{display(k,v)}</b></button>)}</div>
+   <div className="pp-vitals">{named(['bar_hp','bar_armor'])}</div>
+   <div className="sv-inline">{['ac','armor_type','initiative_base'].map(k=><button key={k} onClick={()=>detail(k)}><small>{label(k,attrs)}</small><b>{display(k,v)}</b></button>)}</div>
    <div className="sv-inline">{named(['bar_cap','bar_map','bar_rap'])}</div>
-   <div className="sv-inline sv-minor">{named(['bar_xp','bar_exhaustion'])}</div>
-   <div className="sv-inline sv-minor">{named(['bar_death_success','bar_death_fail'])}</div>
-   {!!specials.length&&<><h4>Special resources</h4>{specials.map(meter)}</>}
-   <div className="desk-attributes">{attrs.filter(a=>a.favorite&&!['ac','armor_type','initiative_base','proficiency','ap_combat','ap_movement','ap_reaction','hp_max','armor_max'].includes(a.id)).map(a=>
-     <button key={a.id} onClick={()=>detail(a.id)}>{a.name} <b>{v[a.id]}</b></button>)}</div>
+   {(down||v.bar_hp_current<=0)&&<div className="sv-inline sv-minor">{named(['bar_death_success','bar_death_fail'])}</div>}
+   {named(['bar_exhaustion'])}
+   {!!specials.length&&<div className="pp-special"><h4>Special resources</h4>{specials.map(meter)}</div>}
+   <details><summary>Additional resources</summary>{named(['bar_xp'])}
+   <div className="desk-attributes"><button onClick={()=>detail('proficiency')}>Proficiency <b>{v.proficiency}</b></button>{attrs.filter(a=>a.favorite&&!['ac','armor_type','initiative_base','proficiency','ap_combat','ap_movement','ap_reaction','hp_max','armor_max'].includes(a.id)).map(a=>
+     <button key={a.id} onClick={()=>detail(a.id)}>{a.name} <b>{v[a.id]}</b></button>)}</div></details>
  </div>
 }
 type ChangeBar=(id:string,value:string)=>void;

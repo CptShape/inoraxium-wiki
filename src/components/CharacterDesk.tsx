@@ -1,21 +1,28 @@
+import {inspectPlay,rowKey,type PlayInput} from '../lib/play';
+import {PlayConditions,PassiveList,LastAction,type PlayReceipt,type StatusControl} from './PlayPanels';
+import {assignedCategory} from '../lib/statusCategories';
+import {systemFor} from '../lib/characterSystems';
+import {warning} from '../lib/combatRules';
+import {thresholdsFor} from '../lib/personalRules';
+import './playBoard.css';
 import {Modal as SpellOptions} from './InventoryDesk';
 import {actionKind, matchesActionKind} from '../lib/actionKind';
 import {pathOf} from '../lib/inventoryFolders';
 import {ResourceTrack} from './CombatTags';
 import {thresholds} from '../lib/combatRules';
-import {weaponChoices} from '../lib/actionBlueprint';
-import { ComboWorkspace, type ComboDialog, type SetCombos } from './ComboWorkspace';
+
+import { StepInputs, ComboWorkspace, type ComboDialog, type SetCombos } from './ComboWorkspace';
 import { actionKey, actionTitle, fold, sourceLabels, sources, stepTitle, type ActionCombo, type ActionRef, type ActionRow } from '../lib/actionCombos';
 import React, { useState } from 'react';
 import {
-  ArrowRight, BookOpen, ChevronRight, CircleCheck, Dices, FlaskConical, HeartPulse, LayoutGrid,
-  List, ListPlus, ListOrdered, LockKeyhole, Pencil, Plus, RefreshCw, Search, Sparkles, Star, Swords, Trash2, Users, WandSparkles, X,
+  ArrowRight, BookOpen, ChevronRight, Dices, HeartPulse, LayoutGrid,
+  List,  LockKeyhole, Pencil, Plus, RefreshCw, Search, Sparkles, Star, Swords, Trash2, Users, WandSparkles, X,
 } from 'lucide-react';
 import { CHARACTER_CATEGORIES, type CharacterEntryFolder, type CharacterAction, type CharacterCategory, type CharacterData } from '../types/character';
 import { ALL_FOLDERS, dragCharacter, folderLabel, RosterFolders, type FolderScope } from './RosterFolders';
 import { type RosterChange, type RosterLayout } from '../lib/characterRoster';
 import { actionPreview } from '../lib/actionPreview';
-import { itemPlan, prepareAction, canResonate, type instrumentEffects, apType, reactionBar, castPlan, isAutomation, previewAction, resolve, type Entry, type Sheet, type Source, type Target } from '../lib/actionBlueprint';
+import { prepareAction, canResonate, type instrumentEffects, apType, reactionBar, castPlan, previewAction, resolve, type Entry, type Sheet, type Source, type Target } from '../lib/actionBlueprint';
 import './characterDesk.css';
 
 export { actionTitle, actionKey, type ActionRef };
@@ -167,6 +174,7 @@ export function Roster({ characters, favorites, selected, choose, open, portrait
 const actionKinds = ['Attack', 'Heal', 'Defense', 'Control', 'Utility'] as const;
 
 export interface CastReport {
+  phase?:string;
   stepId?: string;
   id: string;
   key: string;
@@ -237,24 +245,30 @@ function TargetDialog({ effects, entry, action, choices, inCombat, cancel, confi
   </dialog>;
 }
 
+const RowContext=React.createContext<{expanded:boolean;toggle:()=>void;editTools:React.ReactNode;inspection:ReturnType<typeof inspectPlay>;input:PlayInput;set:(v:PlayInput)=>void;sheet:Sheet}|null>(null);
 export function ActionButtons({ refillSpell, reroll, instrument, values, modifier, inCombat, action:base, entry, source, choices, editable, edit, cast, report, resend, busy }: {
   refillSpell?:()=>void; reroll?: React.ReactNode; instrument: ReturnType<typeof instrumentEffects>; values: Record<string, number>; modifier: number;
   inCombat: boolean; action: CharacterAction; entry: Entry; source: Source; choices: Target[]; editable: boolean;
-  edit: (ref: ActionRef & { option?:number }) => void; cast: (ref: ActionRef, count: number,index:number,units:number,ingredients:number[],text?:string) => void;
+  edit?: (ref: ActionRef & { option?:number }) => void; cast: (ref: ActionRef, count: number,index:number,units:number,ingredients:number[],text?:string) => void;
   report?: CastReport | null; resend: () => void; busy: boolean;
 }) {
-  base=weaponChoices(base,choices);
+  const row=React.useContext(RowContext);
+  const [local,setLocal]=useState<PlayInput>({});
+  const step=React.useContext(StepInputs);
+  const data=row?.input||step?.value||local;
+  const patch=(v:PlayInput)=>row?row.set({...data,...v}):(step?.update??setLocal)({...data,...v});
+  const pick=(index:number)=>patch({index});
+  const choose=(ingredients:number[])=>patch({ingredients});
+  const setText=(text:string)=>patch({text});
+  const change=(value:string)=>patch({units:value===''?NaN:Number(value)});
+  const customText=data.text||'',ingredients=data.ingredients||[];
+  const inspection=row?.inspection??inspectPlay(entry,base,choices,inCombat,data);
+  const {action,index,units,reason,plan,changes}=inspection;
+  base=inspection.base;
   const pool='magazine' in entry?entry.magazine:undefined;
-  const [selected,pick]=useState<number>();
-  const [ingredients,choose]=useState<number[]>([]);
-  const index=selected!==undefined && base.options?.[selected] ? selected : (base.mechanic==='sim'?Math.max(0,base.options?.findIndex(o=>choices.some(t=>t.potion&&t.id===o.liquidId&&t.base>0))??0):base.magazine==='fire'?Math.max(0,base.options?.findIndex(o=>o.doseId&&pool?.loaded[o.doseId])??0):0);
-  const [amount,change]=useState(String(base.spend?.min??0));
-  React.useEffect(()=>change(String(base.spend?.min??0)),[base.spend?.min]);
-  const [customText,setText]=useState('');
+  const amount=Number.isNaN(units)?'':String(units);
   const rayCharges=base.mechanic==='temptingRay'&&'loveHurts' in entry?entry.loveHurts?.charges:undefined;
-  React.useEffect(()=>{if(rayCharges!==undefined)change('0')},[rayCharges]);
-  const units=amount===''?NaN:Number(amount);
-  const action=prepareAction(base,choices,index,units);
+  React.useEffect(()=>{if(rayCharges!==undefined&&units>rayCharges)change('0')},[rayCharges]);
   const ref = { source, entryId: entry.id, actionId: action.id };
   const sprint=choices.some(t=>t.sprint);
   const display=sprint?{...action,macros:action.macros?.map(m=>/@int_mod\b/i.test(m.formula)&&/d20/i.test(m.formula)?
@@ -263,11 +277,28 @@ export function ActionButtons({ refillSpell, reroll, instrument, values, modifie
   if (instrument.resonance && canResonate(entry,action)) effects.unshift('Resonant Casting · ×2');
   const [browsing,browse]=useState(false),[query,searchModes]=useState('');
   const [selecting, setSelecting] = useState(false);
-  const plan = isAutomation(action.automation) ? castPlan(itemPlan(entry,action,choices)!, choices, inCombat) : undefined;
-  const { reason:blocked,changes } = previewAction(entry, action, choices, inCombat);
   const mixture=base.mixture;
-  const reason=blocked||(action.detailPrompt&&!customText.trim()?action.detailPrompt:'')||(base.mechanic==='mending'&&(!customText.trim()?'Nesneyi belirt.':base.triedObjects?.some(s=>fold(s)===fold(customText.trim()))?'Bu nesne bugün denendi.':''))||(base.mechanic==='loveAttack'&&(!Number.isSafeInteger(units)||units<0)?'Mesafe indirimini kontrol et.':'')||(base.mechanic==='blightForge'&&!customText.trim()?'Üretilecek eşyanın etkisini yaz.':'')||(mixture&&ingredients.length!==mixture.count?mixture.count+' farklı etki seç.':'');
+  const adjusted=row?.sheet.bars.map(b=>changes.has('bar:'+b.id)?{...b,currentValue:String(changes.get('bar:'+b.id))}:b);
+  const alerts=row&&adjusted?warning(row.sheet.bars,adjusted,row.sheet.core?.blood?thresholdsFor(row.sheet.core.blood):undefined):[];
+  const gated=!!(base.options?.length||base.spend||base.mixture||base.detailPrompt||['mending','blightForge','loveAttack','temptingRay'].includes(base.mechanic||''));
+  const invoke=()=>{if(!plan)return;if(plan.extraTargetAP){setSelecting(true);return}
+   if(base.mechanic==='sessionIncome'&&!window.confirm('Bu oturumun gelirini al? '+base.description)||base.mechanic==='freeBlade'&&!window.confirm(action.name+' · Koşul gerçekleşti mi?'))return;
+   cast(ref,1,index,units,ingredients,customText);
+  };
+  const useLabel=action.instrumentAction==='bonus-damage'?'Hesapla':source==='spells'&&action.isSpellCast!==false?'Cast':'Use';
   return <div className="action-controls">
+  {row&&<div className="pp-brief"><div className="pp-info">
+    {inspection.costs.map((c,i)=><span key={i} className="pp-cost">{c.amount} {c.name}</span>)}
+    {base.options?.length?<small>{base.options[index].label}</small>:effects.length>0&&<small>{effects.slice(0,3).join(' · ')}</small>}
+    {reason&&plan&&<small className="pp-blocked">{reason}</small>}
+    </div>
+    {editable&&plan&&!row.expanded&&<button className={gated?'pp-select':'hero-btn'} disabled={busy||!gated&&!!reason} onClick={gated?row.toggle:invoke}>{gated?'Select':useLabel}</button>}
+    <details className="pp-more" onClick={e=>{if((e.target as HTMLElement).closest('button'))e.currentTarget.open=false}}><summary aria-label={'Manage '+action.name}>•••</summary><div>{editable&&edit&&<button onClick={()=>edit({...ref,option:index})}>Edit</button>}{row.editTools}</div></details>
+  </div>}
+  <div className="pp-full" hidden={!!row&&!row.expanded}>
+  {row&&<><div className="pp-line"><small>{inspection.flags.join(' · ')}</small>{action.macros?.map(m=><code key={m.id}>{m.name} · {m.formula}</code>)}</div>
+  {action.battleEvent?.map((g,i)=><small key={i}>{g.label} · {g.limit||'∞'} · {g.effects.map(e=>e.status?.name||e.type||e.kind).join(', ')}</small>)}
+  {alerts.map(x=><strong className="pp-blocked" key={x}>{x}</strong>)}</>}
     {choices.filter(b=>thresholds[b.id]&&([...(action.automation?.costs||[]),...(action.automation?.gains||[])].some(r=>r.targetId===b.id)||base.mechanic==='gas'&&b.id==='bar_oxygen'||base.mechanic==='blood'&&b.id==='bar_blood')).map(b=><ResourceTrack key={b.id} bar={b}/>)}
     {'loveHurts' in entry&&entry.loveHurts&&['loveAttack','loveMode','temptingRay','lustCharge','curseSave'].includes(base.mechanic||'')&&
       <div className="action-summary"><span className="gain">Şehvet {entry.loveHurts.charges} / 10</span>
@@ -295,7 +326,7 @@ export function ActionButtons({ refillSpell, reroll, instrument, values, modifie
         <input type="checkbox" checked={ingredients.includes(i)} disabled={!ingredients.includes(i)&&ingredients.length>=mixture.count}
           onChange={e=>choose(e.target.checked?[...ingredients,i]:ingredients.filter(n=>n!==i))}/>{label}</label>)}
     </fieldset>}
-    {source==='spells'&&(base.options?.length||0)>6?<div className="cast-choice"><button onClick={()=>{browse(true);searchModes('')}}>{base.options?.[index]?.label} ▾</button><small>{base.options?.[index]?.description}</small>
+    {(base.options?.length||0)>6?<div className="cast-choice"><button onClick={()=>{browse(true);searchModes('')}}>{base.options?.[index]?.label} ▾</button><small>{base.options?.[index]?.description}</small>
     {browsing&&<SpellOptions name="Choose a mode" close={()=>browse(false)}><div className="iv-stack">
       <input type="search" placeholder="Search options" value={query} onChange={e=>searchModes(e.target.value)}/>
       {base.options?.map((o,i)=>{
@@ -329,7 +360,7 @@ export function ActionButtons({ refillSpell, reroll, instrument, values, modifie
         {!!action.storedBonus&&<span className="gain">Arcane Catcher +{action.storedBonus}</span>}
         {base.magazine==='load'&&!reason&&<span className="gain">+{units} doz</span>}
         {base.magazine==='fire'&&<span className="spend">−1 doz</span>}
-        {plan.gains.filter(r=>r.overflow==='clamp').map((r,i)=>{
+        {[...plan.costs,...plan.gains].map((r,i)=>{
           const t=resolve(r,choices);
           const v=t&&changes.get(t.kind+':'+t.id);
           return t&&v!==undefined?<span key={'cap'+i}>{t.name} {t.base} → {v}</span>:null;
@@ -345,13 +376,14 @@ export function ActionButtons({ refillSpell, reroll, instrument, values, modifie
       {action.automation && reason && <small><LockKeyhole size={13}/> {reason}</small>}
     </div>
     {editable && <div className="desk-tools">
-      <button title="Edit action" aria-label={'Edit action ' + action.name} onClick={() => edit({...ref, option:index})}><Pencil size={14}/>Edit</button>
-      {plan && <button className="hero-btn" disabled={!!reason || busy} onClick={() => plan.extraTargetAP ? setSelecting(true) : (base.mechanic!=='sessionIncome'||window.confirm('Bu oturumun gelirini al? '+base.description))&&(base.mechanic!=='freeBlade'||window.confirm(action.name+' · Koşul gerçekleşti mi? Lanet kaldırılacak.'))&&cast(ref, 1,index,units,ingredients,customText)}><Sparkles size={14}/>{action.instrumentAction === 'bonus-damage' ? 'Hesapla' : source === 'spells' && action.isSpellCast !== false ? 'Cast' : 'Use'}</button>}
+      {!row&&edit&&<button title="Edit action" aria-label={'Edit action ' + action.name} onClick={() => edit({...ref, option:index})}><Pencil size={14}/>Edit</button>}
+      {plan&&<button className="hero-btn" disabled={!!reason||busy} onClick={invoke}><Sparkles size={14}/>{useLabel}</button>}
     </div>}
     {editable&&base.mechanic==='infection'&&refillSpell&&'totalUsage' in entry&&entry.totalUsage&&<button type="button" disabled={busy||Number(entry.usageRemaining)>=Number(entry.totalUsage)} onClick={refillSpell}>Üretim hakkı +1</button>}
+    </div>
     {selecting && editable && plan?.extraTargetAP && <TargetDialog effects={effects} entry={entry} action={action} choices={choices} inCombat={inCombat}
-      cancel={() => setSelecting(false)} confirm={count => { setSelecting(false); cast(ref, count,index,units,ingredients); }}/>}
-    {report?.key === actionKey(ref) && <div className="cast-result" role="status">
+      cancel={() => setSelecting(false)} confirm={count => { setSelecting(false); cast(ref, count,index,units,ingredients,customText); }}/>}
+    {(!row||row.expanded)&&report?.key === actionKey(ref) && <div className="cast-result" role="status">
       <strong>{report.summary}</strong>
       {report.instructions && <p>{report.instructions}</p>}
       {report.details.length > 0 && <details><summary>Hesap ve kaynaklar</summary>
@@ -364,130 +396,153 @@ export function ActionButtons({ refillSpell, reroll, instrument, values, modifie
   </div>;
 }
 
-export function PlayDesk({ resources,inventoryFolders,testing,pins,pin,combos, changeCombos, resistanceList, reportKey, sheet, choices, renderAction, openImport, openTab, roll, visible, latest }: {
+export function PlayDesk({status,report,receipt,reroll,layouts,layout,hover,resources,inventoryFolders,testing,pins,pin,combos, changeCombos, resistanceList, sheet, choices, renderAction, openImport, openTab, roll, visible, latest }: {
+  status:StatusControl;
+  report?:CastReport|null;receipt?:PlayReceipt;reroll?:React.ReactNode;
+  layouts?:CharacterData['playLayouts'];layout?:(v:NonNullable<CharacterData['playLayouts']>)=>void;
+  hover:(v:Map<string,number>)=>void;
   resources?:React.ReactNode; inventoryFolders:CharacterEntryFolder[];
   testing:boolean; pins:string[]; pin?:(keys:string[])=>void;
   combos: ActionCombo[]; changeCombos?: SetCombos;
   resistanceList: React.ReactNode;
   latest: string;
-  reportKey?: string;
   sheet: Sheet; choices: Target[]; renderAction: (entry: Entry, action: CharacterAction, source: Source, stepId?:string) => React.ReactNode;
-  openImport?: () => void; openTab: (source: Source | 'attributes') => void;
+  openImport?: () => void; openTab: (source: Source | 'attributes',entry?:Entry) => void;
   roll: (entry: Entry, action: CharacterAction, source: Source, macroIndex: number) => void;
   visible: (entry: Entry, source: Source) => boolean;
 }) {
-  const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState('All');
-  const [kind, setKind] = useState('All');
-  const [comboSearch,setComboSearch] = useState('');
-  const [comboDialog,showComboDialog] = useState<ComboDialog>();
-  const isCombo = filter==='Combo';
-  const filters = ['All','Ready','Favorites',...Object.values(sourceLabels),'Combo'];
-  const passive=(sheet.features||[]).filter(f=>visible(f,'features')&&f.active!==false&&!f.actions?.length&&
-    (filter===sourceLabels.features||filter==='Favorites'&&f.favorite||filter==='All'&&search.trim())&&kind==='All'&&fold(f.name+' '+f.group+' '+f.description).includes(fold(search)));
-  const manualRolls = ({entry,action,source}:ActionRow) => !testing && !("locked" in entry&&entry.locked) && !action.automation && (action.macros || []).map((macro,i) =>
-    <button key={macro.id} onClick={()=>roll(entry,action,source,i)}><Dices size={15}/>{macro.name || macro.formula}</button>);
-  const entries:ActionRow[] = sources.flatMap(source => (sheet[source]||[]).filter(e => visible(e, source)).flatMap(entry =>
-    (entry.actions || []).filter(a=>!['inspiration','mist','sibbir','rearArmor'].includes(a.mechanic||'')).map(action => ({ source, entry, action, displaySource:source==='inventory'&&'folderId' in entry&&entry.folderId&&pathOf(inventoryFolders,entry.folderId)[0]?.name!=='Equipment'?'generalItems':source }))));
-  if (latest) entries.sort((a,b) => Number(b.entry.id === latest) - Number(a.entry.id === latest));
-  const pinned = ({source,entry,action}:ActionRow)=>pins.includes(actionKey({source,entryId:entry.id,actionId:action.id}));
-  if (filter==='All') entries.sort((a,b)=>Number(pinned(b))-Number(pinned(a)));
-  const shown = entries.filter(({ source, entry, action,displaySource }) =>
-    !('group' in entry&&entry.active===false) && (filter === 'All' || (filter==='Favorites' && pinned({source,entry,action})) || (filter === 'Ready'
-      ? reportKey === actionKey({source,entryId:entry.id,actionId:action.id}) || !previewAction(entry,weaponChoices(action,choices),choices,sheet.inCombat).reason : sourceLabels[displaySource??source] === filter))
-    && matchesActionKind(entry,action,kind)
-    && fold([entry.name,action.name,action.description,entry.description,...(action.options||[]).map(o=>o.label)].join(' ')).includes(fold(search)));
-  // One spell or equipment card, separate resource checks and reports for each mode.
-  const cards = new Map<string, typeof shown>();
-  for (const row of shown) {
-    const {source,entry,action} = row;
-    const group = source==='features'?'feature':source === 'spells' ? 'spell' : source === 'inventory' && ('groupActions' in entry&&entry.groupActions?'equipment':action.instrumentAction ? 'instrument' : actionKind(entry,action) === 'Attack' && 'attack');
-    const key = JSON.stringify([source,entry.id,group || null,group ? null : action.id]);
-    const card = cards.get(key);
-    if (card) card.push(row);
-    else cards.set(key, [row]);
-  }
-  return <div className="play-desk">
-    <aside>
-      <header><h3><HeartPulse/> Resources</h3><button aria-label="Edit resources" onClick={() => openTab('attributes')}><Pencil size={15}/></button></header>
-      {resources??<>{choices.filter(t => t.kind === 'bar').map((t,i) => <div className="desk-meter" key={i}>
-        <div><span>{t.name}</span><b>{t.value}{t.max !== undefined && ' / ' + t.max}</b></div>
-        {t.max !== undefined && t.max > 0 && <meter min={0} max={t.max} value={t.value}/>}
-      </div>)}
-      {!sheet.bars.length && <button onClick={() => openTab('attributes')}>Set up bars</button>}
-      <div className="desk-attributes">{sheet.attributes.filter(a => a.favorite).map((a,i) => <div key={i}>{a.name}<b>{sheet.values[a.id]}</b></div>)}</div>
-      </>}
-      <header><h3><FlaskConical/> Active statuses</h3><button aria-label="Open statuses" onClick={() => openTab('statuses')}><ChevronRight size={16}/></button></header>
-      {sheet.statuses.filter(s => s.active !== false && visible(s,'statuses')).map(s => <div className="desk-condition" key={s.id}><b>{s.name}</b><span>{s.durationType==='long-rest'&&s.duration==='1'?'Long Rest’e kadar':s.rollModifier ? (s.rollModifier > 0 ? '+' : '') + s.rollModifier + ' to dice rolls' : s.duration} {s.rollModifier||s.durationType==='long-rest'&&s.duration==='1' ? '' : s.durationType}{Number(s.duration) > 1 && ['minute','round','battle'].includes(s.durationType || '') ? 's' : ''}</span></div>)}
-      {!sheet.statuses.some(s => s.active !== false && visible(s,'statuses')) && <p>No active statuses</p>}
-      {resistanceList}
-    </aside>
-    <section>
-      <header><h3><WandSparkles/> Actions</h3>{isCombo ? changeCombos &&
-        <button className="hero-btn" onClick={()=>{setComboSearch('');showComboDialog({kind:'create'})}}><Plus size={16}/>Yeni combo</button> : openImport && <button className="hero-btn" onClick={openImport}><Plus size={16}/> Import JSON</button>}</header>
-      <label className={'desk-search'+(isCombo ? ' combo-search' : '')}><Search size={16}/>
-        <input type={isCombo ? 'search' : 'text'} placeholder={isCombo ? 'Combo, büyü veya aksiyon ara…' : 'Find a spell, item or action…'}
-          aria-label={isCombo ? 'Combo ara' : 'Search actions'} value={isCombo ? comboSearch : search}
-          onChange={e => isCombo ? setComboSearch(e.target.value) : setSearch(e.target.value)}/></label>
-      <select className="sheet-section-picker" aria-label="Filter actions" value={filter} onChange={e => setFilter(e.target.value)}>
-        {filters.map(label => <option key={label} value={label}>{label === 'All' ? 'All actions' : label}</option>)}
-      </select>
-      <div className="desk-tools desk-tabs">{filters.map(label => <button key={label} aria-pressed={filter === label} onClick={() => setFilter(label)}>{label==='Combo' && <ListOrdered size={15}/>}{label === 'Ready' && <CircleCheck size={14}/>}{label}</button>)}</div>
-      {filter===sourceLabels.features&&<div className="desk-tools mb-3"><button onClick={()=>openTab('features')}>Talent sayfasını aç <ChevronRight size={16}/></button></div>}
-      <ComboWorkspace active={isCombo} combos={combos} rows={entries} query={comboSearch} change={changeCombos}
-        dialog={comboDialog} show={showComboDialog} render={(row,stepId)=><>
-          {row.action.description && <details className="action-background"><summary>Detaylar</summary><p>{row.action.description}</p></details>}
-          {manualRolls(row)}
-          {renderAction(row.entry,row.action,row.source,stepId)}
-        </>}/>
-      {!isCombo && <>
-      <label className="action-kind-picker">Action type
-        <select aria-label="Action type" value={kind} onChange={e => setKind(e.target.value)}>
-          <option value="All">All types</option>
-          {actionKinds.map(type => <option key={type}>{type}</option>)}
-        </select>
-      </label>
-      {Array.from(cards, ([key,rows]) => {
-        const first = rows[0];
-        const multi = (first.source === 'spells'||first.source==='features'||'groupActions' in first.entry&&first.entry.groupActions) && rows.length > 1;
-        const line = first.action.description?.split('\n')[0];
-        const shared = multi && line && rows.every(r=>r.action.description?.startsWith(line+'\n')) ? line : '';
-        return <article className="play-action" key={key}>
-        {multi && <div className="spell-heading">
-          <small>{sourceLabels[first.source]} · {rows.length} seçenek</small><h4>{first.entry.name}</h4>
-          {shared && <p>{shared}</p>}
-          {first.entry.description && <details className="action-background"><summary>Detaylar</summary><p>{first.entry.description}</p></details>}
-        </div>}
-        {rows.map(({entry,action,source,displaySource}, index) => <div className="play-mode" key={action.id} role="group" aria-label={actionTitle(entry,action)}>
-        <div className="play-title"><div>
-          {!multi && index === 0 && <small>{sourceLabels[displaySource??source]} · {action.instrumentAction ? 'Instrument' : actionKind(entry,action)}</small>}
-          <h4>{!multi && index === 0 ? actionTitle(entry,action) : action.name}{!action.automation && <small> · Manual</small>}</h4>
-        </div>
-          {manualRolls({entry,action,source})}
-          {pin && <button className="combo-add play-favorite" title="Favorites" aria-label={'Favorite · '+actionTitle(entry,action)} aria-pressed={pinned({entry,action,source})}
-            onClick={()=>{const id=actionKey({source,entryId:entry.id,actionId:action.id});pin(pins.includes(id)?pins.filter(k=>k!==id):[...pins,id]);}}>
-            <Star size={16} fill={pinned({entry,action,source})?'currentColor':'none'}/></button>}
-          {changeCombos && <button className="combo-add" title="Combo’ya ekle"
-            aria-label={'Combo’ya ekle · '+stepTitle({entry,action,source})}
-            onClick={()=>{setComboSearch('');showComboDialog({kind:'quick',key:actionKey({source,entryId:entry.id,actionId:action.id})})}}>
-            <ListPlus size={16}/>Combo</button>}
-        </div>
-        {shared ? <details className="action-background"><summary>Etki ayrıntıları</summary>
-          <p>{action.description.slice(shared.length).trim()}</p></details>
-          : (action.description || (!multi && entry.description)) && <p>{action.description || entry.description}</p>}
-        {!multi && index === 0 && action.description && entry.description && !action.description.includes(entry.description) &&
-          <details className="action-background"><summary>Detaylar</summary><p>{entry.description}</p></details>}
-        {renderAction(entry,action,source)}
-        </div>)}
-      </article>})}
-      {passive.map(f=><article key={f.id} className="play-action">
-        <small>{f.group} · Pasif {f.experimentRetry&&' · Sınırsız deney reroll'}</small><h4>{f.name}</h4><p>{f.description}</p>
-      </article>)}
-      {!shown.length && !passive.length && <div className="desk-empty"><BookOpen/><h3>{entries.length ? 'No matching actions' : 'No actions yet'}</h3>
-        {entries.length ? <button onClick={() => { setFilter('All'); setKind('All'); setSearch(''); }}>Show all actions</button> :
-          <button onClick={() => openTab('spells')}>Open spell editor <ArrowRight size={15}/></button>}
-      </div>}
-      </>}
-    </section>
-  </div>;
+ const [search,setSearch]=useState(''),[filter,setFilter]=useState('All'),[kind,setKind]=useState('All'),[state,setState]=useState('All'),[sub,setSub]=useState(''),[only,stars]=useState(false);
+ const [comboSearch,setComboSearch]=useState(''),[comboDialog,showComboDialog]=useState<ComboDialog>();
+ const [expanded,expand]=useState<string[]>([]),[inputs,input]=useState<Record<string,PlayInput>>({});
+ const [focus,jump]=useState(''),[comboOpen,showCombo]=useState(''),[arrange,sort]=useState(false);
+ const isCombo=filter==='Combo';
+ const entries:ActionRow[]=sources.flatMap(source=>(sheet[source]||[]).filter(e=>visible(e,source)).flatMap(entry=>
+  (entry.actions||[]).filter(a=>!['inspiration','mist','sibbir','rearArmor'].includes(a.mechanic||'')).map(action=>({source,entry,action,displaySource:source==='inventory'&&'folderId' in entry&&entry.folderId&&pathOf(inventoryFolders,entry.folderId)[0]?.name!=='Equipment'?'generalItems':source}))));
+ const manualRolls=({entry,action,source}:ActionRow)=>!testing&&!('locked' in entry&&entry.locked)&&!action.automation&&(action.macros||[]).map((m,i)=><button key={m.id} onClick={()=>roll(entry,action,source,i)}><Dices size={15}/>{m.name||m.formula}</button>);
+ const key=sheet.inCombat?'combat':'peace';
+ const bar=layouts?.[key]??pins;
+ const save=(next:string[])=>layout?.({...layouts,[key]:next});
+ const pinIt=(id:string)=>{
+  const star=pins.includes(id);
+  pin?.(star?pins.filter(x=>x!==id):[...pins,id]);
+  const other=sheet.inCombat?'peace':'combat';
+  const next=star?bar.filter(x=>x!==id):[...bar.filter(x=>x!==id),id];
+  layout?.({...layouts,[key]:next,[other]:layouts?.[other]??pins});
+ };
+ const order=(from:string,to:string)=>{
+  if(!bar.includes(from)||!bar.includes(to))return;
+  const next=bar.filter(x=>x!==from);next.splice(bar.indexOf(to),0,from);save(next);
+ };
+ const quick=new Map([...entries.map(r=>[rowKey(r),stepTitle(r)] as const),...combos.map(c=>['combo:'+c.id,c.name] as const)]);
+ const slots=bar.filter(id=>quick.has(id)&&(!id.startsWith('combo:')?pins.includes(id):true));
+ const [keys,shortcut]=useState(false);
+ const [mobile,showMobile]=useState(false);
+ const [filtersOpen,filterMobile]=useState(false);
+ const clear=()=>{setSearch('');setKind('All');setSub('');setState('All');setFilter('All');stars(false)};
+ const openQuick=(id:string)=>{
+   clear();setComboSearch('');
+   if(id.startsWith('combo:')){setFilter('Combo');showCombo(id.slice(6));return}
+   expand(a=>[...new Set([...a,id])]);jump(id);
+ };
+ React.useEffect(()=>{if(focus){const box=Array.from(document.querySelectorAll<HTMLElement>('.play-mode[data-key]')).find(x=>x.dataset.key===focus);box?.scrollIntoView({block:'center'});box?.querySelector<HTMLButtonElement>('.pp-title')?.focus({preventScroll:true});jump('')}},[focus]);
+ React.useEffect(()=>{
+  if(!keys)return;
+  const listen=(e:KeyboardEvent)=>{
+   if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||e.repeat||e.defaultPrevented||!/^\d$/.test(e.key)||document.querySelector('dialog[open],.iv-overlay,[role=dialog]')||(e.target as HTMLElement)?.closest('input,select,textarea,[contenteditable]'))return;
+   const slot=slots[Number(e.key)-1];if(slot){e.preventDefault();openQuick(slot)}
+  };window.addEventListener('keydown',listen);return ()=>window.removeEventListener('keydown',listen);
+ });
+ const filters=['All',...Object.values(sourceLabels),'Combo'];
+ const reaction=(r:ActionRow)=>r.action.automation?.costs.some(c=>c.targetId==='bar_rap')||r.action.options?.some(o=>o.costs?.some(c=>c.targetId==='bar_rap'))||r.action.automation?.extraTargetAPType==='reaction';
+ const dimensions=(r:ActionRow):string[]=>{
+  const {entry:e,source}=r;
+  if(source==='spells'&&'level' in e)return [e.magicSchool||'',e.level||'',e.passive?'Passive':'',e.spellType||''].filter(Boolean);
+  if(source==='features'&&'group' in e)return e.group.split('/').map(x=>x.trim()).filter(Boolean);
+  if(source==='statuses'&&'duration' in e)return [assignedCategory(status.folders,e,systemFor(sheet)?.statusRules).name];
+  return 'folderId' in e&&e.folderId?[...pathOf(inventoryFolders,e.folderId).map(f=>f.name),...('equipped' in e&&e.equipped?['Equipped']:[])]:[];
+ };
+ const checks=new Map(entries.map(r=>[rowKey(r),inspectPlay(r.entry,r.action,choices,!!sheet.inCombat,inputs[rowKey(r)])]));
+ const category=(r:ActionRow)=>sourceLabels[r.displaySource??r.source];
+ const base=entries.filter(r=>{
+  const {entry:e,action:a}=r;
+  const terms=fold([e.name,e.description,a.name,a.description,a.cost,...dimensions(r),...('itemTags' in e?e.itemTags||[]:[]),...('tags' in e?e.tags||[]:[]),...('grantedTraits' in e?e.grantedTraits||[]:[]),...a.options?.map(o=>o.label)||[],...a.macros?.map(m=>m.name)||[],...a.battleEvent?.flatMap(g=>g.effects.map(v=>v.type||v.status?.name))||[],...checks.get(rowKey(r))!.costs.map(v=>v.name)].join(' '));
+  return (!only||pins.includes(rowKey(r)))&&fold(search).split(/\s+/).every(t=>terms.includes(t));
+ });
+ const from=base.filter(r=>filter==='All'||category(r)===filter);
+ const paths=[...new Set(from.flatMap(dimensions))];
+ const within=from.filter(r=>!sub||dimensions(r).includes(sub));
+ // Keep the row being edited mounted if its input changes its own availability.
+ const [editingInput,setEditingInput]=useState('');
+ React.useEffect(()=>setEditingInput(''),[state,filter,sub,kind,search,only,report?.id]);
+ const ready=(r:ActionRow,s:string)=>s==='All'||checks.get(rowKey(r))!.state===s||
+   (state===s&&editingInput===rowKey(r)&&expanded.includes(editingInput));
+ const typed=(r:ActionRow,k:string)=>k==='Reaction'?reaction(r):matchesActionKind(r.entry,r.action,k);
+ const shown=within.filter(r=>typed(r,kind)&&ready(r,state)).sort((a,b)=>Number(b.entry.id===latest)-Number(a.entry.id===latest)||Number(pins.includes(rowKey(b)))-Number(pins.includes(rowKey(a))));
+ const cards=new Map<string,ActionRow[]>();
+ for(const r of shown){const id=r.source+'/'+r.entry.id,group=cards.get(id)||[];group.push(r);cards.set(id,group)}
+ const passive=(sheet.features||[]).filter(f=>visible(f,'features')&&!f.actions?.length&&f.active!==false&&(!only||f.favorite)&&(filter==='Talent'||filter==='All'&&(only||search.trim()))&&kind==='All'&&state==='All'&&(!sub||f.group.includes(sub))&&fold(f.name+' '+f.description+' '+f.group).includes(fold(search)));
+ const toggle=(id:string)=>{setEditingInput("");expand(a=>a.includes(id)?a.filter(x=>x!==id):[...a,id])};
+ const side=<><PlayConditions sheet={sheet} control={status} visible={s=>visible(s,'statuses')} open={()=>openTab('statuses')}/><PassiveList sheet={sheet} visible={visible}/>{resistanceList}</>;
+ return <div className="play-desk pp-board">
+ <aside data-show={mobile}>
+ <button className="pp-mini" aria-expanded={mobile} onClick={()=>showMobile(!mobile)}>
+ {['bar_hp','bar_armor','ac','bar_cap','bar_map','bar_rap'].map((k,i)=><span key={k}><small>{['HP','Armor','AC','CAP','MAP','RAP'][i]}</small><b>{k==='ac'?sheet.values.ac:sheet.bars.find(b=>b.id===k)?.currentValue??'—'}</b></span>)}<b>{mobile?'▴':'▾'}</b>
+ </button>
+ <header><h3><HeartPulse/> Resources</h3><button aria-label="Edit resources" onClick={()=>openTab('attributes')}><Pencil size={15}/></button></header>
+ {resources??sheet.bars.map(b=><div key={b.id} className="desk-meter">{b.name} · {b.currentValue}</div>)}
+ <div className="pp-aside">{side}</div>
+ <details className="pp-mobile-side"><summary>Statuses · Passives · Resistances</summary>{side}</details>
+ </aside>
+ <section>
+ <div className="pp-between"><h3><WandSparkles/> Actions <small>{isCombo?combos.length:shown.length}</small></h3>
+ {isCombo?changeCombos&&<button onClick={()=>{setComboSearch('');showComboDialog({kind:'create'})}}>+ Yeni combo</button>:<div className="pp-line">
+ {layout&&<button aria-pressed={arrange} onClick={()=>sort(!arrange)}>Quick Actions</button>}{openImport&&<details className="pp-more"><summary>Manage</summary><div><button onClick={openImport}>Import JSON</button></div></details>}</div>}</div>
+ {arrange&&layout&&<div className="pp-line pp-config"><small>{sheet.inCombat?'Combat':'Outside combat'}</small><button onClick={()=>shortcut(!keys)} aria-pressed={keys}>1–9 {keys?'On':'Off'}</button>
+ <button onClick={()=>save(pins)}>Use favorites</button><button onClick={()=>save([])}>Hide all</button>
+ <select aria-label="Pin quick action" value="" onChange={e=>save([...bar,e.target.value])}><option value="" disabled>+ Quick action</option>{[...pins,...combos.map(c=>'combo:'+c.id)].filter(id=>quick.has(id)&&!bar.includes(id)).map(id=><option key={id} value={id}>{quick.get(id)}</option>)}</select></div>}
+ {!!slots.length&&<div className="pp-quick">{slots.map((id,i)=>{
+ const check=checks.get(id);
+ return <div key={id} draggable={!!layout} onDragStart={e=>e.dataTransfer.setData('text/plain',id)} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();order(e.dataTransfer.getData('text/plain'),id)}}>
+ <button onClick={()=>openQuick(id)}><b>{keys&&i<9?i+1+' · ':''}{id.startsWith('combo:')?'☷ ':'★ '}{quick.get(id)}</b>
+ <small>{check?.reason||check?.costs.map(x=>x.amount+' '+x.name).join(' + ')||check?.state||'Combo'} {check?.action.usageRemaining&&' · ×'+check.action.usageRemaining}</small></button>
+ {arrange&&<div className="pp-line"><button disabled={!i} onClick={()=>order(id,slots[i-1])}>←</button><button disabled={i===slots.length-1} onClick={()=>order(id,slots[i+1])}>→</button><button onClick={()=>save(bar.filter(v=>v!==id))}>×</button></div>}</div>
+ })}</div>}
+ <LastAction report={report} receipt={receipt} reroll={reroll}/>
+ <div className="pp-find" data-show={filtersOpen}><div className="pp-findrow"><label className="desk-search"><Search size={15}/><input type="search" placeholder={isCombo?'Combo ara…':'Ad, etiket, hasar türü veya kaynak…'} aria-label={isCombo?'Combo ara':'Search actions'} value={isCombo?comboSearch:search} onChange={e=>isCombo?setComboSearch(e.target.value):setSearch(e.target.value)}/></label>
+ <button className="pp-mobile-filter" aria-expanded={filtersOpen} onClick={()=>filterMobile(!filtersOpen)}>{filter!=='All'?filter:state!=='All'?state:'Filters'} {filtersOpen?'▴':'▾'}</button></div>
+ <div className="pp-line pp-tabs">{filters.map(f=><button key={f} aria-label={f} aria-pressed={filter===f} onClick={()=>{setSub('');setFilter(f)}}>{f} <small>{f==='Combo'?combos.length:base.filter(x=>f==='All'||category(x)===f).length}</small></button>)}</div>
+ {!isCombo&&<div className="pp-line pp-sorts">
+ <select aria-label="Availability" value={state} onChange={e=>setState(e.target.value)}>{['All','Ready','Input Required','Unavailable','Locked','Manual'].map(s=><option key={s} value={s}>{s==='All'?'Availability':s} ({within.filter(r=>typed(r,kind)&&ready(r,s)).length})</option>)}</select>
+ <select aria-label="Action type" value={kind} onChange={e=>setKind(e.target.value)}>{['All',...actionKinds,'Reaction'].map(k=><option key={k} value={k}>{k==='All'?'Action type':k} ({within.filter(r=>ready(r,state)&&typed(r,k)).length})</option>)}</select>
+ {filter!=='All'&&!!paths.length&&<select aria-label="Category" value={sub} onChange={e=>setSub(e.target.value)}><option value="">Category</option>{paths.map(v=><option key={v} value={v}>{v} ({from.filter(r=>dimensions(r).includes(v)).length})</option>)}</select>}
+ <button aria-pressed={only} onClick={()=>stars(!only)}>★ Favorites</button>
+ </div>}</div>
+ <ComboWorkspace active={isCombo} sheet={sheet} last={report} focus={comboOpen} done={()=>showCombo('')} pins={slots} pin={layout?id=>save(bar.includes(id)?bar.filter(x=>x!==id):[...bar,id]):undefined} combos={combos} rows={entries} query={comboSearch} change={changeCombos}
+ dialog={comboDialog} show={showComboDialog} render={(row,stepId)=><>{manualRolls(row)}{renderAction(row.entry,row.action,row.source,stepId)}</>}/>
+ {!isCombo&&<>
+ {Array.from(cards,([group,rows])=><article className="play-action" key={group}>
+ {rows.length>1&&<div className="pp-group"><b>{rows[0].entry.name}</b><small>{category(rows[0])} · {rows.length}</small></div>}
+ {rows.map(r=>{
+ const {entry,source,action}=r,id=rowKey(r),open=expanded.includes(id),check=checks.get(id)!;
+ return <div className="play-mode" role="group" aria-label={actionTitle(entry,action)} key={id} data-key={id} data-open={open}
+ onMouseEnter={()=>hover(check.changes)} onMouseLeave={()=>hover(new Map())}>
+ <div className="pp-head">
+ {pin&&<button className="pp-star" aria-label={'Favorite · '+actionTitle(entry,action)} aria-pressed={pins.includes(id)} onClick={()=>pinIt(id)}><Star size={16} fill={pins.includes(id)?'currentColor':'none'}/></button>}
+ <button className="pp-title" aria-expanded={open} onClick={()=>toggle(id)}>
+ <strong>{rows.length>1?action.name:actionTitle(entry,action)} {open?'▴':'▾'}</strong>
+ <small>{category(r)} · {actionKind(entry,action)} · {check.state}{check.action.usageRemaining?' · ×'+check.action.usageRemaining:''}</small></button>
+ </div>
+ {open&&<div className="pp-copy"><p>{action.description||entry.description}</p>{action.description&&entry.description&&!action.description.includes(entry.description)&&<details><summary>{entry.name}</summary><p>{entry.description}</p></details>}</div>}
+ {manualRolls(r)}
+ <RowContext.Provider value={{expanded:open,inspection:check,toggle:()=>toggle(id),input:inputs[id]||{},set:v=>{setEditingInput(id);input(old=>({...old,[id]:v}))},sheet,editTools:<>
+ {changeCombos&&<button onClick={()=>{setComboSearch('');showComboDialog({kind:'quick',key:id})}}>Add to Combo</button>}
+ <button onClick={()=>void navigator.clipboard.writeText(action.id)}>Copy ID</button>
+ <button onClick={()=>openTab(source,entry)}>Open {category(r)}</button></>}}>
+ {renderAction(entry,action,source)}</RowContext.Provider>
+ </div>
+ })}
+ </article>)}
+ {passive.map(f=><article key={f.id} className="play-action"><small>{f.group} · Passive</small><h4>{f.name}</h4><p>{f.description}</p></article>)}
+ {!shown.length&&!passive.length&&<div className="desk-empty"><button onClick={clear}>No matching actions · Reset filters</button></div>}</>}
+ </section></div>
 }

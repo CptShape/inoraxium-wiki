@@ -219,6 +219,16 @@ function EncounterView({ store,id,uid,name,back,start }: {
   const [operationError,setOperationError] = useState('');
   const [notice,setNotice] = useState('');
   const player=rows.find(r=>r.status!=='unknown'&&r.addedBy===uid)?.id;
+  const [deliveries,setDeliveries]=useState<Record<string,{key:string;row:BattleCombatant;message:BattleMessage;failed?:boolean;event?:BattleResult}>>({});
+  // Keep failed messages when a later action replaces the last-action card.
+  // Retry only in the same battle, with the original actor and visibility.
+  const [unsent,queue]=useState<Record<string,{battle:string;uid:string;row:BattleCombatant;message:BattleMessage}>>({});
+  const delivery=deliveries[selectedId];
+  useEffect(()=>{
+   if(!delivery||!uid)return;
+   const key=delivery.key;
+   return store.watchCast(id,key,delivery.row.status==='unknown',event=>setDeliveries(prev=>prev[selectedId]?.key===key?{...prev,[selectedId]:{...prev[selectedId],event,failed:false}}:prev),e=>setOperationError(errorText(e)));
+  },[id,selectedId,delivery?.key,uid,store]);
   const lastCast=useRef<{row:string;id:Promise<string>;private:boolean}|undefined>(undefined);
   const [reroll,setReroll]=useState<BattleResult>();
   const roller=useBattleSheet(store,id,reroll?rows.find(r=>r.id===reroll.row):undefined,uid,isDm);
@@ -263,11 +273,28 @@ function EncounterView({ store,id,uid,name,back,start }: {
     const plan=await store.initiative(id,uid!,row,mode,answers,message=>window.confirm(message));
     setSetup(plan?{plan,row,mode}:undefined);
   });
-  const post=(text:BattleMessage)=>{
+  const post=(text:BattleMessage,key?:string,retry=false)=>{
     if (!uid || !selected) return;
-    const saved=store.post(id,uid,selected,text);
-    if(text.replay)lastCast.current={row:selected.id,id:saved,private:selected.status==='unknown'};
-    void saved.catch(e=>setOperationError('Battle chat · '+errorText(e)));
+    const row=selected.id;
+    if(key){
+      queue(prev=>{if(!prev[key])return prev;const next={...prev};delete next[key];return next});
+      setDeliveries(prev=>retry&&prev[row]?.key!==key?prev:{...prev,[row]:{key,row:selected,message:text}});
+    }
+    const saved=store.post(id,uid,selected,text,key);
+    if(text.replay&&(!retry||delivery?.key===key))lastCast.current={row,id:saved,private:selected.status==='unknown'};
+    void saved.catch(e=>{
+      if(key)queue(prev=>({...prev,[key]:{battle:id,uid,row:selected,message:text}}));
+      if(key)setDeliveries(prev=>prev[row]?.key===key?{...prev,[row]:{...prev[row],failed:true}}:prev);
+      setOperationError('Battle chat · '+errorText(e));
+    });
+  };
+  const receipt=(key:string)=>{
+    if(!delivery||key!==delivery.key)return;
+    const {event,failed,message}=delivery;
+    const pending=event?.groups?.length&&!event.applied;
+    const label=failed?'Gönderilemedi · kaynaklar işlendi':!event?'Sohbete gönderiliyor':event.problem?'İşlem bekliyor · '+event.problem:event.intent||event.proposal?'DM onayı bekleniyor':event.applied?'Uygulandı':pending?(event.groups?.some(g=>g.effects.some(o=>o.save))?'Hedef ve kurtarma zarı bekleniyor':'Hedef seçimi bekleniyor'):'Tamamlandı';
+    return {label,retry:failed&&delivery.row.createdAt===selected?.createdAt&&delivery.row.status===selected.status?()=>post(message,key,true):undefined,
+     open:event?.groups?.length?()=>setEvent(event):event?()=>document.getElementById('play-chat')?.scrollIntoView({block:'center'}):undefined};
   };
   const deleteBattle = () => void run(async () => {
     setDialog(undefined);
@@ -381,7 +408,7 @@ function EncounterView({ store,id,uid,name,back,start }: {
             <button type="button" aria-label="Close character sheet" onClick={() => { setDialog(undefined); setSelectedId(''); }}><X size={16}/></button></header>
           {sheet.character ? <div className="battle-embedded-sheet">
             <Characters battleRound={battle.round} embeddedBattleDm={isDm && !!selected.addedBy && selected.addedOwner===sheet.character.userId &&
-              (selected.addedBy===sheet.character.userId || !!sheet.character.controlUserIds?.includes(selected.addedBy))} onBattleResult={post} onBattleReroll={()=>void run(async()=>{
+              (selected.addedBy===sheet.character.userId || !!sheet.character.controlUserIds?.includes(selected.addedBy))} playReceipt={receipt} downed={selected.status==='downed'} onBattleResult={post} onBattleReroll={()=>void run(async()=>{
                 const previous=lastCast.current;
                 if(!previous||previous.row!==selected.id)throw Error('Zarı sohbetten seç.');
                 setReroll(await store.readResult(id,await previous.id,previous.private));
@@ -400,7 +427,13 @@ function EncounterView({ store,id,uid,name,back,start }: {
           {!selected && <p>Select a character.</p>}
           {selected && <p>{selected.name}</p>}
         </div>
-        <BattleChat player={player} reroll={setReroll} open={setEvent} inspect={setSpellDetails} uid={uid} key={[id,isDm,uid].join('/')} store={store} id={id} isDm={isDm}/>
+        {selected&&sheet.character&&Object.entries(unsent).map(([key,x])=>
+          x.uid===uid&&x.battle===id&&x.row.id===selected.id&&x.row.createdAt===selected.createdAt&&x.row.status===selected.status&&
+          <div key={key} role="alert" className="battle-toolbox-inner">
+            <p>{x.message.title} · Sohbete gönderilemedi</p>
+            <button onClick={()=>post(x.message,key,true)}>Yeniden gönder · Kaynak harcanmaz</button>
+          </div>)}
+        <div id="play-chat"/><BattleChat player={player} reroll={setReroll} open={setEvent} inspect={setSpellDetails} uid={uid} key={[id,isDm,uid].join('/')} store={store} id={id} isDm={isDm}/>
         {selected&&sheet.character&&<section className="battle-toolbox-inner pending-effects">
           <h3>Koşullu etkiler · {selected.name}</h3>
           {shields.map(s=><div className="bt-shield" key={s.id}><b>{s.name}</b>

@@ -1,3 +1,5 @@
+import {applyEffects as previewEffects} from '../lib/battleEvents';
+import {combatSnapshot as previewVitals} from '../lib/battleEncounter';
 import {targets,previewAction} from '../lib/actionBlueprint';
 import {buildCharacterFormulaContext} from '../lib/characterContext';
 import {actionHealth} from '../lib/inventoryChecks';
@@ -54,6 +56,15 @@ import type {TargetDecision} from '../lib/battleEventSchema';
 import {ammunition,dispellable,incoming,isCandidate} from '../lib/battleLinks';
 import {sibbirItems} from '../lib/battleGear';
 type ShieldWatchProps={store:EncounterStore;battleId:string;uid:string;dm:boolean};
+function TargetEstimate({ops,row,store,battleId,uid,dm}:ShieldWatchProps&{ops:Operation[];row:BattleCombatant}){
+ const {character}=useBattleSheet(store,battleId,row,uid,dm);
+ if(!character||ops.some(o=>o.mechanic||o.save||o.status||o.kind!=='damage'&&o.kind!=='heal'))return null;
+ try{
+  const before=previewVitals(character).vitals;
+  const after=previewVitals(previewEffects(structuredClone(character),structuredClone(ops),()=>10).sheet).vitals;
+  return <small className="bt-shield">{row.name} · AC {before.ac} · HP {before.hp.current} → {after.hp.current} · Armor {before.armor.current} → {after.armor.current} · Tepki ve özel koşullar öncesi tahmin</small>
+ }catch{return null}
+}
 function AttackPreview({actor,ops,row,store,battleId,uid,dm}:ShieldWatchProps&{
   actor:CharacterData;ops:Operation[];row:BattleCombatant;
 }){
@@ -466,6 +477,11 @@ export function ResolvePanel({pause,rows,entry,dm,spectator,submit,cancel,reacti
         return rows.filter(row=>c.targets.includes(row.id)).map(row=>
           <ScorchTarget key={row.id} {...{row,damage,index:i,store,battleId,uid,dm}}
             choice={c.scorch?.find(s=>s.row===row.id)} choose={chooseScorch}/>);
+      })}
+      {!entry.applied&&choices.map((c,i)=>{
+        const ops=c.combo?groups[i].combo!:groups[i].effects;
+        if(group&&step!==i||!ops?.length)return null;
+        return rows.filter(r=>c.targets.includes(r.id)&&!c.shields?.some(s=>s.row===r.id&&s.decision==='spend')).map(row=><TargetEstimate key={row.id} {...{ops,row,store,battleId,uid,dm}}/>)
       })}
       {actor&&targetRules(actor).length>0&&choices.map((c,i)=>{
         const ops=c.combo?groups[i].combo!:groups[i].effects;

@@ -83,7 +83,7 @@ function session(options:Options & {status:(text:string)=>void}) {
     if(!sameField(defaults,folders)&&sameField(draft.inventoryFolders,defaults))initial.inventoryFolders=folders;
     // Save a legacy collection and its links as one edit, only after hydration.
     if(hydrateInventory&&current.generalItems?.length&&draft.generalItems?.length===0&&current.generalItems.every(i=>draft.inventory?.some(v=>v.id===i.id))){
-      for(const key of ['inventory','generalItems','combos','favoriteActions','scripts','statuses'] as const)
+      for(const key of ['inventory','generalItems','combos','favoriteActions','playLayouts','scripts','statuses'] as const)
         if(key==='inventory'||current[key]!==undefined)Object.assign(initial,{[key]:current[key]});
     }
     const base=hydrateInventory?initial:previous??draft;

@@ -496,6 +496,7 @@ export interface CharacterData {
   systemId?: string;
   core?: import('../lib/characterSystems').CoreProfile;
   favoriteActions?: string[];
+  playLayouts?:{combat?:string[];peace?:string[]};
   combos?: import('../lib/actionCombos').ActionCombo[];
   inCombat?: boolean;
   battleResources?: import('../lib/battleStart').BattleResources;

@@ -81,6 +81,7 @@ export function unifiedInventory(c:CharacterData):CharacterData {
  }catch{/* legacy pin */}return s};
  return {...c,inventoryFolders:folders,inventory:[...items,...old.map(i=>({...i,folderId:destination(folders,i.equipped?'Misc':'Unimportant')}))],generalItems:[],
    favoriteActions:c.favoriteActions?.map(remap),
+   ...(c.playLayouts?{playLayouts:Object.fromEntries(Object.entries(c.playLayouts).map(([k,v])=>[k,v.map(remap)]))}:{}),
    combos:c.combos?.map(combo=>({...combo,steps:combo.steps.map(s=>s.source==='generalItems'&&migrated.has(s.entryId)?{...s,source:'inventory' as const}:s)})),
    statuses:c.statuses?.map(s=>s.linkedStatusSourceType==='general-item'&&migrated.has(s.linkedStatusSourceId||'')?{...s,linkedStatusSourceType:'inventory-item' as const}:s),
    scripts:c.scripts?.map(s=>s.linkedScriptSourceType==='general-item'&&migrated.has(s.linkedScriptSourceId||'')?{...s,linkedScriptSourceType:'inventory-item' as const}:s)};

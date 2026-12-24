@@ -443,7 +443,7 @@ export function SpellDesk(p: Props) {
           const limit = s.totalUsage || single?.maxUsage,
             remaining = s.totalUsage ? s.usageRemaining : single?.usageRemaining;
           return (
-            <article className="sp-card" key={s.id} style={{ borderLeftColor: accent }}>
+            <article id={'spell-'+s.id} className="sp-card" key={s.id} style={{ borderLeftColor: accent }}>
               <div className="sp-row">
                 {selected ? (
                   <input

@@ -1,3 +1,7 @@
+import {practice,advancePractice,simulate,type Practice} from '../lib/playTest';
+import {nextSheet} from '../lib/play';
+import {PracticePanel} from './PracticePanel';
+import type {PlayReceipt} from './PlayPanels';
 import {catchUp,runTalents,syncTalents,sessionFor,experimentResult,type TalentState} from '../lib/talents';
 import {sameField} from '../lib/sheetEdit';
 import {runPassives} from '../lib/spellTriggers';
@@ -25,7 +29,7 @@ import {CombatTags} from './CombatTags';
 import {expireNotes,has,movementPenalty,spellLevel,mentalMode,tagsOf,bestStat,warning} from '../lib/combatRules';
 import {formulaRange} from '../lib/actionPreview';
 import {DeathRuleEditor} from './EventEditor';
-import { copyCombos, copyPins, type ActionCombo } from '../lib/actionCombos';
+import { copyCombos, copyLayouts, copyPins, type ActionCombo } from '../lib/actionCombos';
 import { useLiveSheet } from '../lib/useLiveSheet';
 import type { SheetEdit } from '../lib/sheetEdit';
 import {AttributeCard} from './AttributeCard';
@@ -832,7 +836,8 @@ interface CharactersProps {
   battleRound?:number;
   embeddedCharacterId?: string | null;
   onBattleReroll?:()=>void;
-  onBattleResult?:(message:BattleMessage)=>void;
+  onBattleResult?:(message:BattleMessage,operationId?:string)=>void;
+  playReceipt?:(id:string)=>PlayReceipt|undefined;downed?:boolean;
   embeddedMode?: boolean;
   embeddedSheet?: CharacterData;
   embeddedBattleDm?: boolean;
@@ -840,7 +845,7 @@ interface CharactersProps {
   saveEmbeddedTemporary?: (edit: SheetEdit) => Promise<CharacterData>;
 }
 
-export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleReroll,onBattleResult, embeddedCharacterId = null, embeddedMode = false, embeddedSheet, embeddedBattleDm = false, saveBattleEdit, saveEmbeddedTemporary }) => {
+export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleReroll,onBattleResult,playReceipt,downed, embeddedCharacterId = null, embeddedMode = false, embeddedSheet, embeddedBattleDm = false, saveBattleEdit, saveEmbeddedTemporary }) => {
   const temporary = !!saveEmbeddedTemporary;
   const providedSheet = !!embeddedSheet;
   const [userId, setUserId] = useState<string | null>(null);
@@ -1024,7 +1029,18 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
   const [collapsedSheetQuickRoll, setCollapsedSheetQuickRoll] = useState(false);
   const [pins,setPins] = useState<string[]>([]);
   const [testing,setTesting] = useState(false);
-  useEffect(()=>{setTesting(false); setCastReport(null);},[selectedCharacter?.id]);
+  const [practiceState,testSheet]=useState<Practice>();
+  const [practiceId,restartPractice]=useState(0);
+  const [playLayouts,layout]=useState<CharacterData['playLayouts']>();
+  const [meterPreview,hoverMeter]=useState<Map<string,number>>(new Map());
+  useEffect(()=>{hoverMeter(prev=>prev.size?new Map():prev)},[castReport?.id,activeSheetTab,activeBioSubTab,testing,practiceState?.round,selectedCharacter?.id]);
+  useEffect(()=>{
+    if(testing&&(activeSheetTab!=='bio'||activeBioSubTab!=='play')){
+      setTesting(false);testSheet(undefined);setCastReport(null);setActionNotice('');
+    }
+  },[activeSheetTab,activeBioSubTab,testing]);
+  const hoverPlay=(v:Map<string,number>)=>hoverMeter(last=>last.size===v.size&&[...v].every(([id,n])=>last.get(id)===n)?last:v);
+  useEffect(()=>{setTesting(false);testSheet(undefined); setCastReport(null);},[selectedCharacter?.id]);
   const [combos,setCombos] = useState<ActionCombo[]>([]);
   const [charSpells, setCharSpells] = useState<CharacterSpell[]>([]);
   const [spellFolders, setSpellFolders] = useState<CharacterEntryFolder[]>([]);
@@ -1306,6 +1322,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     if (!fields || fields.has('battleResources')) setBattle(selectedCharacter.battleResources);
     if (!fields || fields.has('rerolls')) setBank(selectedCharacter.rerolls ?? 0);
     if (!fields || fields.has('inCombat')) setInCombat(selectedCharacter.inCombat ?? !!embeddedSheet);
+    if(!fields||fields.has('playLayouts'))layout(selectedCharacter.playLayouts);
     if (!fields || fields.has('favoriteActions')) setPins(selectedCharacter.favoriteActions ?? []);
     if (!fields || fields.has('combos')) setCombos(selectedCharacter.combos ?? []);
     if (!fields || fields.has('spells')) setCharSpells(selectedCharacter.spells || []);
@@ -1618,31 +1635,33 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
       otherAttributes:otherAttrs,skills,resistances,bars,features,tags:charTags,statuses:charStatuses,
       inventory:charInventory,generalItems:charGeneralItems,spells:charSpells,modifierFormula:modFormula} as CharacterData,immunities);
 
-  const rollModifier = charStatuses.reduce((sum, status) =>
+  const sumRollModifiers = (list:CharacterStatus[])=>list.reduce((sum, status) =>
     sum + (status.active !== false && Number.isFinite(status.rollModifier) ? status.rollModifier! : 0), 0);
+  const rollModifier=sumRollModifiers(charStatuses);
   const spentRolls=useRef(new Set<string>());
   useEffect(()=>{spentRolls.current.clear()},[charStatuses]);
   const executeCharacterMacro = (
     macro: CharacterDiceMacro, context: Record<string, number>, ids: Set<string>, local?: Record<string, number>,
+    sandbox?:{sheet:Sheet;spent:Set<string>},
   ) => {
     const stat=macro.formula.match(/@(str|dex|con|wis|int|cha)_mod/i)?.[1]?.toLowerCase()||'';
     const dice=/\b\d*d\d+(?:k[hl]\d+)?\b/i;
     const die=/\b(?:1?d20|2d20k[hl]1)\b/i;
-    const active=charStatuses.filter(s=>s.active!==false&&!spentRolls.current.has(s.id));
+    const active=(sandbox?.sheet.statuses??charStatuses).filter(s=>s.active!==false&&!(sandbox?.spent??spentRolls.current).has(s.id));
     const exchange=active.find(s=>tagsOf(s).includes('Stat Exchange'));
     const armed=active.filter(s=>s.armedBonus||s.armedMode);
     const prepare=(formula:string,key:string)=>{
       const initial=/2d20kh1/i.test(formula)?'adv':/2d20kl1/i.test(formula)?'disadv':'normal';
       const attack=/^(attack|saldırı|saldiri)\b/i.test(macro.name);
       const perception=/perception/i.test(macro.name+' '+macro.formula);
-      const rule=mentalMode(active,key||(perception?'perception':''),bars,initial,attack);
+      const rule=mentalMode(active,key||(perception?'perception':''),sandbox?.sheet.bars??bars,initial,attack);
       if(attack&&inCombat&&key==='int'&&has(active,'Sandevistan'))rule.bonus-=2;
       if(perception&&key&&has(active,'Blurred Vision'))rule.bonus--;
       formula=formula.replace(die,()=>{
         const roll=rule.mode==='adv'?'2d20kh1':rule.mode==='disadv'?'2d20kl1':'1d20';
         return rule.sides?'('+roll+(rule.sides>0?'+':'-')+'1d4)':roll;
       });
-      const modifier=rollModifier+(dice.test(formula)?rule.bonus:0);
+      const modifier=(sandbox?sumRollModifiers(active):rollModifier)+(dice.test(formula)?rule.bonus:0);
       return {formula,modifier,cancelled:rule.cancelled,range:formulaRange(formula,context,local||{},modifier)?.join('–')||formula};
     };
     let proposed=prepare(macro.formula,stat);
@@ -1655,7 +1674,8 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
         proposed=alt;spent.push(exchange.id);
       }
     }
-    if(!testing&&spent.length){
+    if(sandbox)spent.forEach(id=>sandbox.spent.add(id));
+    else if(!testing&&spent.length){
       spent.forEach(id=>spentRolls.current.add(id));
       setCharStatuses(old=>old.filter(s=>!spent.includes(s.id)));
     }
@@ -5701,6 +5721,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     };
     if(template.favoriteActions?.length)newChar.favoriteActions=copyPins(template,newChar);
     if (template.combos?.length) newChar.combos = copyCombos(template,newChar);
+    if(template.playLayouts)newChar.playLayouts=copyLayouts(template,newChar);
     // Item IDs change on character duplication. Rebind costs and requirements together.
     const itemIds = new Map<string,string>();
     for (const group of ['inventory','generalItems'] as const) {
@@ -5812,7 +5833,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
       inventoryFolders,
       collapsedInventoryFolderIds: collapsedInventoryFolders,
       collapsedSheetQuickRoll,
-      inCombat, battleResources:battle, rerolls:bank, combos, favoriteActions:pins,
+      inCombat, battleResources:battle, rerolls:bank, combos, favoriteActions:pins,...(playLayouts?{playLayouts}:{}),
       spells: charSpells,
       spellFolders,
       collapsedSpellFolderIds: collapsedSpellFolders,
@@ -6510,22 +6531,25 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
 
     if (isViewingSheet && selectedCharacter) {
       const immunities = new Set<string>();
-      const finalContext = getCharacterContext(immunities);
+      const liveContext = getCharacterContext(immunities);
+      const finalContext=testing&&practiceState?practiceState.sheet.values:liveContext;
       const curseImmune=!!matchingImmunities({resistances,statuses:charStatuses,inventory:charInventory,tags:charTags},immunities,['Curse']).length;
       const attrs=[...mainAttrs,...secondaryAttrs,...skills,...otherAttrs,...resistances.map(r=>({...r,favorite:false}))];
       const matchOverview=(...parts:(string|undefined)[])=>{
         const text=parts.join(' ').toLowerCase();
         return homebrewSearch.trim().toLowerCase().split(/\s+/).every(word=>text.includes(word));
       };
-      const view=core?{bars,v:finalContext,attrs,detail:inspect,core}:null;
-      const sheet: Sheet = {
+      const liveBook: Sheet = {
         sessionId:sessionFor(system,selectedCharacter.id)?.id,talentState,
         tags:charTags,curseImmune,core,systemId:selectedCharacter.systemId,
-        inCombat,bars,values:finalContext,attributes:core?[...attrs,{id:'gold',name:'Gold',value:String(gold)}]:attrs,
+        inCombat,bars,values:liveContext,attributes:core?[...attrs,{id:'gold',name:'Gold',value:String(gold)}]:attrs,
         features, inventoryFolders, spells: charSpells, inventory: charInventory, generalItems: charGeneralItems, statuses: charStatuses,
       };
+      const sheet=testing&&practiceState?practiceState.sheet:liveBook;
+      const view=core?{bars:sheet.bars,v:finalContext,attrs,detail:inspect,core}:null;
+      const testActor={...talentInput(),secondaryAttributes:secondaryAttrs,otherAttributes:otherAttrs,skills,resistances,modifierFormula:modFormula,inCombat};
       const choices = targets(sheet);
-      const instrument = instrumentEffects(sheet.inventory.filter(i=>!gearDisabled(i,charStatuses)));
+      const instrument = instrumentEffects(sheet.inventory.filter(i=>!gearDisabled(i,sheet.statuses)));
       const prompts = battlePrompts(sheet.inventory);
       const editingEntry = studio && studio !== 'import'
         ? sheet[studio.source]?.find(entry => entry.id === studio.entryId)
@@ -6684,6 +6708,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
             let summary = used.resultText?.trim() || '';
             let instructions = actionText || entryText;
             const outcomes: string[] = [];
+            const sandbox=testing?{sheet,spent:new Set<string>()}:undefined;
             const details: string[] = [];
             for (const cost of next.paidCosts) {
               const target = choices.find(choice => choice.kind === cost.kind && choice.id === cost.targetId);
@@ -6702,7 +6727,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
               if (!ids.has(resolution.modifierId)) throw Error('The roll modifier is missing from this character.');
               rolled = executeCharacterMacro({
                 id: used.id, name: entry.name + ' · ' + used.name, formula: '1d20 + @' + resolution.modifierId,
-              }, finalContext, ids);
+              }, finalContext, ids,undefined,sandbox);
               const outcome = resolution.outcomes.find(branch => branch.max === undefined || rolled!.total <= branch.max);
               if (!outcome) throw Error('This roll has no matching outcome.');
               const description = outcome.healBase === undefined ? outcome.description
@@ -6744,7 +6769,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
               for (const [index,macro] of formulas.entries()) {
                 const sequence = next.resonating && /\d*d\d+/i.test(macro.formula)
                   ? (index < rolledFormulas.length ? '1. ' : '2. ') : '';
-                const result = ['naturalCheck','focusDie','evolution','staminaCheck'].includes(used.mechanic||'')?evaluateCharacterMacro(macro,finalContext,ids,calculationContext,0):executeCharacterMacro(macro, finalContext, ids, calculationContext);
+                const result = ['naturalCheck','focusDie','evolution','staminaCheck'].includes(used.mechanic||'')?evaluateCharacterMacro(macro,finalContext,ids,calculationContext,0):executeCharacterMacro(macro, finalContext, ids, calculationContext,sandbox);
                 eventRolls.push(castRoll(entry,macro,result,instrument.bonus));
                 const value = result.dc!==undefined ? result.total+' / DC '+result.dc+' · '+(result.total>=result.dc?'Başarılı':'Başarısız')
                   : macro.resultFormat === 'percent' ? '%' + result.total : String(result.total);
@@ -6770,8 +6795,8 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
             }
             const failure=equipmentFailure(used.mechanic,eventRolls[0]);
             if(failure.length){
-              outcomes.push(failure.map(op=>op.status?.name??(op.type==='Health loss'?'−%10 HP':op.amount+' hasar')).join(' · ')+(onBattleResult?' · Sohbetten uygula':''));
-              if(!onBattleResult){
+              outcomes.push(failure.map(op=>op.status?.name??(op.type==='Health loss'?'−%10 HP':op.amount+' hasar')).join(' · ')+(onBattleResult&&!testing?' · Sohbetten uygula':''));
+              if(!onBattleResult||testing){
                 const consequence=applyEffects({...selectedCharacter,...sheet,bars:next.bars,statuses:next.statuses,inventory:next.inventory},failure);
                 next.statuses=consequence.sheet.statuses||[];
                 next.bars=consequence.sheet.bars||[];
@@ -6806,7 +6831,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
             }
             const inventoryAfterRoll = natural20 ? replenishNatural20(next.inventory) : next.inventory;
             if (!testing) setCharInventory(inventoryAfterRoll);
-            const remaining=next.statuses.filter(s=>!spentRolls.current.has(s.id));
+            const remaining=next.statuses.filter(s=>!(sandbox?.spent??spentRolls.current).has(s.id));
             const statusesAfterRoll = natural20 ? replenishNatural20(remaining) : remaining;
             if (statusesAfterRoll !== remaining || inventoryAfterRoll !== next.inventory) details.push('Natural 20 · eligible uses restored');
             if (!testing) setCharStatuses(statusesAfterRoll.filter(s=>!spentRolls.current.has(s.id)));
@@ -6844,14 +6869,17 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
               id: crypto.randomUUID(), stepId, key: actionKey(ref), title: actionTitle(entry, used), instructions, details, discord: '',
             };
             if (testing) {
-              setCastReport({...report,summary:'Test · '+summary,discord:'Test Mode · Kaynak harcanmadı, sonuç paylaşılmadı.'});
+              if(practiceState){
+                const sample=nextSheet(sheet,{...next,inventory:inventoryAfterRoll,statuses:statusesAfterRoll},testActor);
+                testSheet(simulate(practiceState,sample,castMessage(entry,used,eventRolls,count,summary,again,!!next.resonating)));
+              }
+              setCastReport({...report,phase:'Test Mode',summary:'Test · '+summary,discord:'Test Mode · Kaynak harcanmadı, sonuç paylaşılmadı.'});
               return;
             }
             setLastRoll(rolls.some(r=>replayRoll.has(r)) ? {
               experiment:used.experiment,passed:experimentResult(used,eventRolls[0]?.value), reportId: report.id, snapshot: JSON.stringify([inventoryAfterRoll,statusesAfterRoll]), repeat: () => finishCast(true),
             } : undefined);
             dismissRollPopup();
-            setCastReport(report);
             if(!again&&source==='spells'&&used.isSpellCast!==false&&has(sheet.statuses,'Anti Magic')){
               onBattleResult?.({title:'Vos Can Magicae · '+entry.name,text:'Alanda büyü denemesi · Alan sahibinin INT MOD değeriyle hasar',
                 groups:[{label:'Büyü yapan',limit:1,effects:[{kind:'damage',mechanic:'fieldHit',type:'Magic',amount:0}]}]});
@@ -6862,7 +6890,9 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
             message.replay=castReplay(entry,used,eventRolls,count,!!next.resonating,resolution?finalContext[resolution.modifierId]:undefined);
             if(message.replay)message.replay.state={...(used.mechanic==='curseSave'?{blade:{id:entry.id,bound:eventRolls[0].value<31}}:{}),restored:rememberRefresh([...next.inventory,...remaining],[...inventoryAfterRoll,...statusesAfterRoll]),curse:appliedCurse};
             for(const reason of blockedStatuses)if(!message.text.includes(reason))message.text+=' · '+reason;
-            onBattleResult?.(message);
+            report.phase=message.groups?.length?(onBattleResult?'Hedef seçimi bekleniyor':'Hedef için Battle Tracker gerekli'):'dmPrompt' in entry&&entry.dmPrompt?'DM kararı gerekiyor':'Tamamlandı';
+            setCastReport(report);
+            onBattleResult?.(message,report.id);
             if(!again&&!testing){
               for(const note of events)onBattleResult?.(note);
               const names=next.statuses.filter(s=>!s.hidden&&!sheet.statuses.some(old=>old.id===s.id)).map(s=>s.name);
@@ -6880,9 +6910,9 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
         finally { pendingCast.current = false; setCastBusy(false); }
       };
       const actionButtons = (entry: Entry, action: CharacterAction, source: Source, stepId?:string) => (
-        <ActionButtons refillSpell={source==='spells'&&!testing&&action.mechanic==='infection'?()=>updateSpell(entry.id,current=>({...current,usageRemaining:String(Math.min(Number(current.totalUsage)||3,(Number(current.usageRemaining)||0)+1))})):undefined} instrument={instrument} values={finalContext} modifier={rollModifier} inCombat={inCombat} entry={entry} action={action} source={source} choices={choices} editable={isCharacterOwner}
+        <ActionButtons refillSpell={source==='spells'&&!testing&&action.mechanic==='infection'?()=>updateSpell(entry.id,current=>({...current,usageRemaining:String(Math.min(Number(current.totalUsage)||3,(Number(current.usageRemaining)||0)+1))})):undefined} instrument={instrument} values={finalContext} modifier={testing?sumRollModifiers(sheet.statuses):rollModifier} inCombat={inCombat} entry={entry} action={action} source={source} choices={choices} editable={isCharacterOwner}
           reroll={lastRoll?.reportId === castReport?.id && castReport ? rerollButton : null}
-          edit={setStudio} cast={(ref, count,index,units,ingredients,text) => void cast(ref, count, stepId,index,units,ingredients,text)} report={!stepId || castReport?.stepId===stepId ? castReport : null} busy={castBusy}
+          edit={testing?undefined:setStudio} cast={(ref, count,index,units,ingredients,text) => void cast(ref, count, stepId,index,units,ingredients,text)} report={!stepId || castReport?.stepId===stepId ? castReport : null} busy={castBusy}
           resend={() => { if (castReport) void publishCast(castReport); }}/>
       );
 
@@ -8027,7 +8057,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     return (
       <StatusChoices.Provider value={statusChoices}>
       <div ref={sheetRoot} data-page={activeSheetTab==='bio'?activeBioSubTab:activeSheetTab==='attributes'?activeAttributeSubTab:activeSheetTab} className={`folio sheet-workspace w-full text-[15px] ${activeSheetTab === 'bio' && activeBioSubTab === 'sprites' ? 'character-sheet--sprites' : ''}`}>
-        {view&&detail&&<StatDialog {...view} id={detail} change={isCharacterOwner&&!castBusy?changeBar:undefined} pressureFloor={has(charStatuses,'Sandevistan')} close={()=>inspect('')} formula={modFormula} history={attributeEffectHistory}/>}
+        {view&&detail&&<StatDialog {...view} id={detail} change={isCharacterOwner&&!castBusy&&!testing?changeBar:undefined} pressureFloor={has(charStatuses,'Sandevistan')} close={()=>inspect('')} formula={modFormula} history={attributeEffectHistory}/>}
         {settings&&<div className="cs-overlay" onKeyDown={e=>{if(e.key==='Escape')openSettings(false)}} onMouseDown={e=>{if(e.currentTarget===e.target)openSettings(false)}}>
           <section className="cs-core cs-picker" role="dialog" aria-label="Sheet Settings">
             <div className="cs-between"><h2>Sheet Settings</h2><button autoFocus onClick={()=>openSettings(false)}>Kapat</button></div>
@@ -8571,8 +8601,8 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
           {activeSheetTab==='bio'&&activeBioSubTab==='tags'&&<CombatTags identity={[bound?.race??editRace,...core&&system?core.classes.map(c=>system.classes.find(v=>v.id===c.id)?.name||''):[editClass]].filter(Boolean)} features={features} folders={inventoryFolders} tags={charTags} change={setCharTags} inventory={charInventory} gear={setCharInventory} statuses={charStatuses} update={setCharStatuses} editable={isCharacterOwner}/>}
           {activeSheetTab === 'bio' && activeBioSubTab === 'play' && (
             <>
-            <PlayUtilities quick={()=>renderDicePanel('sheet',{showDiscordQuick:true,showMacros:true,showResults:true,showMacroFolders:false})} key={selectedCharacter.id} character={selectedCharacter} sheet={sheet} choices={choices}
-              testing={testing} toggle={()=>{setTesting(!testing);setCastReport(null);setActionNotice('');}}
+            <PlayUtilities quick={()=>renderDicePanel('sheet',{showDiscordQuick:true,showMacros:true,showResults:true,showMacroFolders:false})} key={selectedCharacter.id+String(testing)} character={selectedCharacter} sheet={sheet} choices={choices}
+              edit={isCharacterOwner&&!testing?setStudio:undefined} testing={testing} toggle={()=>{testSheet(testing?undefined:practice(liveBook));setTesting(!testing);setCastReport(null);setActionNotice('');}}
               editable={isCharacterOwner} temporary={temporary||selectedAccessRole==='Battle DM'} sync={live.status} restore={(data,keys)=>{
                 const snapshot={...data,systemId:selectedCharacter.systemId,core:data.core??core};
                 try{
@@ -8581,12 +8611,20 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
               }}
               combos={combos} values={finalContext} history={attributeEffectHistory} immune={immunities}
               attributes={[...mainAttrs,...mainAttrs.map(a=>({...a,id:a.id+'_mod',name:a.name+' MOD'})),...secondaryAttrs,...skills,...otherAttrs,...resistances]}/>
-            <PlayDesk inventoryFolders={inventoryFolders} testing={testing} pins={pins} pin={isCharacterOwner ? setPins : undefined} combos={combos} changeCombos={isCharacterOwner ? setCombos : undefined} resistanceList={<ResistanceList rows={resistances.map(({id,name})=>({
+            {testing&&practiceState&&<PracticePanel state={practiceState} update={testSheet} reset={()=>{testSheet(practice(liveBook,practiceState.config));setCastReport(null);restartPractice(v=>v+1);setActionNotice("")}} turn={()=>testSheet(advancePractice(practiceState,testActor))}/>}
+            <PlayDesk hover={hoverPlay} status={{folders:statusFolders,add:isCharacterOwner&&!testing?()=>{chooseStatusCategory(null);setAddingStatus(true)}:undefined,update:isCharacterOwner&&!testing?(s,id)=>s?updateStatus(id,()=>s):removeStatus(id):undefined}} layouts={playLayouts} layout={isCharacterOwner&&!testing?layout:undefined}
+              report={castReport} receipt={castReport&&!testing?playReceipt?.(castReport.id):undefined}
+              reroll={!testing&&lastRoll?.reportId===castReport?.id&&castReport?rerollButton:null}
+              inventoryFolders={inventoryFolders} testing={testing} pins={pins} pin={isCharacterOwner&&!testing ? setPins : undefined} combos={combos} changeCombos={isCharacterOwner&&!testing ? setCombos : undefined} resistanceList={<ResistanceList rows={resistances.map(({id,name})=>({
               id,name,value:finalContext[id] ?? 0,immunity:immunities.has(id)
-            }))}/>} reportKey={castReport?.key} key={selectedCharacter.id + lastImport} latest={lastImport} sheet={sheet} choices={choices} renderAction={actionButtons}
-              openImport={isCharacterOwner ? () => setStudio('import') : undefined}
-              resources={view?<Resources {...view}/>:undefined}
-              openTab={source=>{if(source==='statuses')chooseStatusCategory(null);if(source==='attributes')setActiveAttributeSubTab('bars');setActiveSheetTab(source==='generalItems'?'inventory':source)}}
+            }))}/>} key={selectedCharacter.id + lastImport+String(testing)+practiceId} latest={lastImport} sheet={sheet} choices={choices} renderAction={actionButtons}
+              openImport={isCharacterOwner&&!testing ? () => setStudio('import') : undefined}
+              resources={view?<Resources {...view} preview={meterPreview} down={downed} pressureFloor={has(sheet.statuses,'Sandevistan')} change={isCharacterOwner&&!testing&&!castBusy?changeBar:undefined}/>:undefined}
+              openTab={(source,entry)=>{if(source==='statuses'){chooseStatusCategory(null);if(entry)setOpenStatusId(entry.id)}
+              if(entry&&source==='inventory')setActiveInventoryCategoryId(null);
+              if(entry&&source==='spells')setActiveSpellCategoryId(null);
+              if(entry)window.requestAnimationFrame(()=>{const el=document.getElementById((source==='features'?'talent':source==='spells'?'spell':source==='inventory'?'inventory-item':'status')+'-'+entry.id);el?.scrollIntoView({block:'center'})});
+              if(source==='attributes')setActiveAttributeSubTab('bars');setActiveSheetTab(source==='generalItems'?'inventory':source)}}
               // Editors can collapse an entry in its tab without losing its Play actions.
               visible={(entry,source) => (!entry.hidden || (isCharacterOwner && !!entry.actions?.length)) && isFolderVisible(
                 source === 'spells' ? spellFolders : source === 'statuses' ? statusFolders : inventoryFolders,
@@ -10084,15 +10122,15 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
                 kind=>patch({localVariables:[...t.localVariables||[],createLocalVariable(kind)]}),
                 (i,update)=>patch({localVariables:t.localVariables?.map((v,j)=>i===j?update(v):v)}),
                 i=>patch({localVariables:t.localVariables?.filter((_,j)=>i!==j)}),isCharacterOwner)}/>}
-            {activeSheetTab === 'statuses' && <>
-              {isCharacterOwner&&addingStatus&&<StatusAdder folder={activeStatusCategory}
-                close={()=>setAddingStatus(false)} blank={()=>addStatus()}
+            {isCharacterOwner&&addingStatus&&<StatusAdder folder={activeStatusCategory}
+                close={()=>setAddingStatus(false)} blank={()=>{addStatus();setActiveSheetTab("statuses")}}
                 importText={async raw=>{
                   let payload:CharacterEntryExportPayload;
                   try{payload=JSON.parse(raw)}catch{throw Error('Geçersiz JSON. Bir statü dışa aktarımını yapıştır.')}
                   await importSharedEntryPayload(payload,'status');
                 }}
                 apply={s=>insertStatus({...s,appliedBy:{action:"Library"},folderId:statusTarget})}/>}
+            {activeSheetTab === 'statuses' && <>
               <div className="st-sheet">
                 <header className="st-title">
                   <h3>Statuses &amp; Effects <small>{availableStatuses.length}</small></h3>

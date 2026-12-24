@@ -27,7 +27,7 @@ export function checkSheet(sheet:Sheet,choices:Target[],values:Record<string,num
     if(a.automation) {
       const error=validatePlan(a.automation,choices,!!(a.maxUsage||a.usageRemaining),!!(a.manualOutcome||a.options?.length||a.macros?.length||a.effects?.length||a.rollResolution||a.battleEvent?.length||a.resultText));
       if(error) issue(error);
-    } else if(a.cost?.trim()) issue('Manuel maliyet · '+a.cost);
+    } else if(a.cost?.trim()&&Number(a.cost)!==0)issue('Manuel maliyet · '+a.cost);else if(!a.macros?.length)issue('Manuel işlem · bağlı zar yok');
     if(a.battleEvent && !validTemplate(a.battleEvent,a.macros?.length||0)) issue('Hedef veya zar bağlantısını kontrol et');
     if(a.spend&&a.mechanic!=='craftAmmo'&&!a.magazine&&!sheet.bars.some(b=>b.id===a.spend?.bar))issue('Harcama kaynağı eksik');
     if(a.rechargeActionId&&!entry.actions?.some(s=>s.id===a.rechargeActionId&&s.id!==a.id&&Number(s.maxUsage)>0))issue('Yenilenecek hak eksik');
@@ -48,6 +48,7 @@ export function checkSheet(sheet:Sheet,choices:Target[],values:Record<string,num
 }
 
 export function PlayUtilities(p:{
+  edit?:(ref:import('../lib/actionCombos').ActionRef)=>void;
   quick?:()=>React.ReactNode; sheet:Sheet;choices:Target[];values:Record<string,number>;combos:ActionCombo[];immune:Set<string>;
   history:Record<string,{label:string;value:number}[]>;attributes:{name:string;id:string}[];
   character:CharacterData;testing:boolean;toggle:()=>void;editable:boolean;temporary:boolean;sync:string;
@@ -58,7 +59,10 @@ export function PlayUtilities(p:{
   const [status,setStatus]=useState('');
   const [query,search]=useState('');
   const [chosen,choose]=useState<Version>();
-  const issues=tab==='Sheet Health Check'?checkSheet(p.sheet,p.choices,p.values,p.combos):[];
+  const issues=checkSheet(p.sheet,p.choices,p.values,p.combos);
+  const problems=issues.filter(x=>!x.includes('Manuel '));
+  const jump=(message:string)=>{for(const source of sources)for(const entry of p.sheet[source]||[])for(const a of entry.actions||[])if(message.startsWith(actionTitle(entry,a)+' · '))return {source,entryId:entry.id,actionId:a.id}};
+  const [tools,showTools]=useState(false);
   const open=(name:string)=>{
     setTab(tab===name?'':name);
     if(name==='Version History'){
@@ -70,15 +74,17 @@ export function PlayUtilities(p:{
   return <section className="play-utilities">
     <div className="desk-tools utility-row">
       {p.editable&&<button aria-pressed={p.testing} onClick={p.toggle}><FlaskConical size={16}/>Test Mode{p.testing?' · Açık':''}</button>}
-      {p.quick&&<button aria-pressed={tab==='Quick Roll'} onClick={()=>open('Quick Roll')}>Quick Roll</button>}
+      {!p.testing&&p.quick&&<button aria-pressed={tab==='Quick Roll'} onClick={()=>open('Quick Roll')}>Quick Roll</button>}
+      <button aria-expanded={tools} onClick={()=>showTools(!tools)}>Tools · {problems.length} {tools?'▴':'▾'}</button></div>
+    {tools&&<div className="desk-tools utility-row">
       <button aria-pressed={tab==='Sheet Health Check'} onClick={()=>open('Sheet Health Check')}><Stethoscope size={16}/>Sheet Health Check</button>
       <button aria-pressed={tab==='Modifier Breakdown'} onClick={()=>open('Modifier Breakdown')}><ListTree size={16}/>Modifier Breakdown</button>
-      {p.editable&&!p.temporary&&<button aria-pressed={tab==='Version History'} onClick={()=>open('Version History')}><History size={16}/>Version History</button>}
-    </div>
-    {p.testing&&<p role="status" className="text-amber-300 py-2">Test Mode · Play Cast / Use yalnızca sonucu gösterir. AP, stok, statü, sohbet ve Discord etkilenmez. Diğer düzenlemeler canlıdır.</p>}
+      {p.editable&&!p.testing&&!p.temporary&&<button aria-pressed={tab==='Version History'} onClick={()=>open('Version History')}><History size={16}/>Version History</button>}
+    </div>}
+    {p.testing&&<p role="status" className="text-amber-300 py-2">Test Mode · Play kullanımları test kopyasında kalır. Sohbet ve Discord kapalı. Play’den çıkınca test sıfırlanır. Tur için Next turn kullan. Üst menü canlı karakteri yönetir.</p>}
     {tab&&<div className="play-action my-2 max-h-80 overflow-auto">
       {tab==='Quick Roll'&&p.quick?.()}
-      {tab==='Sheet Health Check'&&(issues.length?issues.map(t=><p key={t}>{t}</p>):<p>Kaynak, kullanım, zar referansı ve combo kontrollerinde sorun bulunmadı.</p>)}
+      {tab==='Sheet Health Check'&&(issues.length?issues.map(t=>{const ref=jump(t);return <div key={t} className="pp-line"><small>{t.includes('Manuel ')?'Manual':'Check'}</small>{t}{p.edit&&ref&&<button onClick={()=>p.edit!(ref)}>Edit ↗</button>}</div>}):<p>Kaynak, kullanım, zar referansı ve combo kontrollerinde sorun bulunmadı.</p>)}
       {tab==='Modifier Breakdown'&&<>
         <input type="search" placeholder="AC, CHA MOD…" aria-label="Modifier ara" value={query} onChange={e=>search(e.target.value)}/>
         {p.attributes.filter(a=>a.name?.toLowerCase().includes(query.toLowerCase())).map(a=>{

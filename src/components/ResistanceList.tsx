@@ -3,13 +3,14 @@ import { Shield } from 'lucide-react';
 import { afterResistance, resistanceLabel } from '../lib/resistance';
 
 export function ResistanceList({ rows }: {rows: {id:string; name:string; value:number; immunity:boolean}[]}) {
+  const [all,show]=useState(false);
   const [selected, select] = useState('');
   const [amount, change] = useState('');
   const damage = Number(amount);
   if (!rows.length) return null;
   return <section className="resistance-list">
-    <h3><Shield/> Resistances</h3>
-    {rows.slice().sort((a,b)=>Number(b.immunity)-Number(a.immunity) || b.value-a.value || a.name.localeCompare(b.name)).map(row=>{
+    <button aria-expanded={all} onClick={()=>show(!all)}><Shield/> Resistances <span>{all?'Hide zero':'Show all'}</span></button>
+    {rows.filter(r=>all||r.immunity||r.value!==0).sort((a,b)=>Number(b.immunity)-Number(a.immunity) || b.value-a.value || a.name.localeCompare(b.name)).map(row=>{
       const open = !!selected && selected === row.id;
       return <div key={row.id}>
         <button type="button" aria-expanded={open} onClick={()=>select(open ? '' : row.id)}>
