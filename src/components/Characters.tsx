@@ -1,5 +1,6 @@
-import {StatusAdd,StatusChoices,choicesFor} from './StatusLibrary';
-import {catalogOf} from '../lib/statusCatalog';
+import {LifeDates,emptyDates,sectionIcons} from './SheetIdentity';
+import './sheetFolio.css';
+import {StatusAdd,StatusChoices,useSheetStatuses} from './StatusLibrary';
 import {instanceParams,withStatus,classifyStatus,policyFor} from '../lib/statusCatalog';
 import {Resources,Overview,CoreBarList,PersonalRules,StatDialog} from './SheetViews';
 import {bloodCheck,thresholdsFor} from '../lib/personalRules';
@@ -892,6 +893,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
   const [editRace, setEditRace] = useState('');
   const [editClass, setEditClass] = useState('');
   const [editCategory, setEditCategory] = useState<CharacterCategory | ''>('');
+  const [lifeDates,setLifeDates]=useState(emptyDates);
   const [editAge, setEditAge] = useState('');
   const [editBodyAge, setEditBodyAge] = useState('');
   const [editMentalAge, setEditMentalAge] = useState('');
@@ -930,6 +932,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
   const [batchImgurImporting, setBatchImgurImporting] = useState(false);
   const [displayStats, setDisplayStats] = useState<CharacterDisplayStat[]>([]);
   const [displaySlotStates, setDisplaySlotStates] = useState<Record<string, 'unlocked' | 'locked' | 'blocked'>>({});
+  const [homebrewSearch,setHomebrewSearch]=useState('');
   const [overviewSettings, setOverviewSettings] = useState<CharacterOverviewSettings>({ mainAttributeIds: [], valueBoxes: [] });
   const [attributeSectionModes, setAttributeSectionModes] = useState<Required<CharacterAttributeSectionModes>>(DEFAULT_ATTRIBUTE_SECTION_MODES);
   const [attributeSectionColumns, setAttributeSectionColumns] = useState<Required<CharacterAttributeSectionColumns>>(DEFAULT_ATTRIBUTE_SECTION_COLUMNS);
@@ -1027,7 +1030,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
   const [activeMacroCategoryId, setActiveMacroCategoryId] = useState<MacroSheetSubTab>('main');
   const [collapsedDiceMacroFolders, setCollapsedDiceMacroFolders] = useState<string[]>([]);
   const system=systems.find(s=>s.id===selectedCharacter?.systemId);
-  const statusChoices=React.useMemo(()=>choicesFor(catalogOf(selectedCharacter?[selectedCharacter]:[],false,true),system),[selectedCharacter,system]);
+  const statusChoices=useSheetStatuses(selectedCharacter,characters,system,managed.some(s=>s.id===system?.id),userId,manageAll);
   const bound=React.useMemo(()=>selectedCharacter&&core&&system?bindCore({...selectedCharacter,
     mainAttributes:mainAttrs,secondaryAttributes:storedSecondary,otherAttributes:storedOther},system,core):undefined,
     [selectedCharacter,core,system,mainAttrs,storedSecondary,storedOther]);
@@ -1219,6 +1222,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     if (!fields || fields.has('race')) setEditRace(selectedCharacter.race);
     if (!fields || fields.has('className')) setEditClass(selectedCharacter.className);
     if (!fields || fields.has('category')) setEditCategory(selectedCharacter.category || '');
+    if(!fields||fields.has('lifeDates'))setLifeDates(selectedCharacter.lifeDates??emptyDates());
     if (!fields || fields.has('age')) setEditAge(selectedCharacter.age || '');
     if (!fields || fields.has('bodyAge')) setEditBodyAge(selectedCharacter.bodyAge || '');
     if (!fields || fields.has('mentalAge')) setEditMentalAge(selectedCharacter.mentalAge || '');
@@ -1337,7 +1341,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
 
     if (!selectedCharacter || previousCharacterId === currentCharacterId) return;
     setActiveBioSubTab(embeddedMode?'play':'main');
-    setActiveAttributeSubTab('main');inspect('');openSettings(false);
+    setActiveAttributeSubTab('main');inspect('');openSettings(false);setHomebrewSearch('');
     pickImages([]);filterGallery('');filterFavorites(false);tagText('');groupSkills('');setFullscreenGalleryImage(null);
     setStudio(null);
     setActionNotice('');
@@ -5474,7 +5478,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     if (!selectedCharacter) {
       return (
         <div className="border border-amber-800/30 bg-black/20 p-6 rounded-xl relative overflow-hidden">
-          <div className="absolute inset-0 opacity-10 bg-[url('https://www.transparenttextures.com/patterns/parchment.png')] pointer-events-none"></div>
+
           <div className="relative z-10 text-stone-500 text-center py-8 italic">
             Select a character to use Quick Roll and Dice Macros.
           </div>
@@ -5495,7 +5499,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
 
     return (
       <div className="border border-amber-800/30 bg-black/20 p-6 rounded-xl relative overflow-hidden">
-        <div className="absolute inset-0 opacity-10 bg-[url('https://www.transparenttextures.com/patterns/parchment.png')] pointer-events-none"></div>
+
         <div className="relative z-10">
           {diceError && (
             <div className="mb-4 p-3 bg-red-900/30 border border-red-700/40 rounded-lg flex items-center gap-2 text-red-300 text-sm">
@@ -6319,7 +6323,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
       race: bound?.race??(editRace.trim() || selectedCharacter.race),
       className: bound?.className??(editClass.trim() || selectedCharacter.className),
       category: editCategory || undefined,
-      age: editAge,
+      lifeDates,age: editAge,
       bodyAge: editBodyAge,
       mentalAge: editMentalAge,
       spiritualAge: editSpiritualAge,
@@ -6537,12 +6541,8 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
           {nodes.map((folder) => (
             <div
               key={folder.id}
-              className="rounded-lg border p-3"
-              style={{
-                marginLeft: `${depth * 20}px`,
-                borderColor: `${folder.color || '#b45309'}55`,
-                background: `linear-gradient(135deg, ${folder.color || '#b45309'}18, rgba(12, 10, 9, 0.42))`,
-              }}
+              className="rounded-lg border p-3 folio-folder"
+              style={{marginLeft: Math.min(depth,4)*12, '--folder':folder.color || '#b45309'} as React.CSSProperties}
             >
               <div className="flex flex-wrap items-center gap-2">
                 <input
@@ -7043,6 +7043,10 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
       const finalContext = getCharacterContext(immunities);
       const curseImmune=!!matchingImmunities({resistances,statuses:charStatuses,inventory:charInventory,tags:charTags},immunities,['Curse']).length;
       const attrs=[...mainAttrs,...secondaryAttrs,...skills,...otherAttrs,...resistances.map(r=>({...r,favorite:false}))];
+      const matchOverview=(...parts:(string|undefined)[])=>{
+        const text=parts.join(' ').toLowerCase();
+        return homebrewSearch.trim().toLowerCase().split(/\s+/).every(word=>text.includes(word));
+      };
       const view=core?{bars,v:finalContext,attrs,detail:inspect,core}:null;
       const sheet: Sheet = {
         tags:charTags,curseImmune,core,systemId:selectedCharacter.systemId,
@@ -8462,7 +8466,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
       idPrefix: string,
       options?: { skillMode?: boolean; sectionKey: keyof CharacterAttributeSectionModes; subTab: AttributeSheetSubTab; resistanceMode?: boolean }
     ) => (
-      <div className="mb-8">
+      <div className="folio-attributes mb-8">
         <div className="flex items-center justify-between border-b border-amber-800/30 pb-2 mb-4">
           <h3 className="text-xl font-bold text-amber-300" style={{ fontFamily: "'Cinzel', serif" }}>{title}</h3>
           <div className="flex items-center gap-2">
@@ -8703,7 +8707,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
 
     return (
       <StatusChoices.Provider value={statusChoices}>
-      <div ref={sheetRoot} className={`sheet-workspace w-full text-[15px] ${activeSheetTab === 'bio' && activeBioSubTab === 'sprites' ? 'character-sheet--sprites' : ''}`}>
+      <div ref={sheetRoot} data-page={activeSheetTab==='bio'?activeBioSubTab:activeSheetTab==='attributes'?activeAttributeSubTab:activeSheetTab} className={`folio sheet-workspace w-full text-[15px] ${activeSheetTab === 'bio' && activeBioSubTab === 'sprites' ? 'character-sheet--sprites' : ''}`}>
         {view&&detail&&<StatDialog {...view} id={detail} close={()=>inspect('')} formula={modFormula} history={attributeEffectHistory}/>}
         {settings&&<div className="cs-overlay" onKeyDown={e=>{if(e.key==='Escape')openSettings(false)}} onMouseDown={e=>{if(e.currentTarget===e.target)openSettings(false)}}>
           <section className="cs-core cs-picker" role="dialog" aria-label="Sheet Settings">
@@ -9064,11 +9068,10 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
             )}
                 {core&&<div className="sv-glance"><button onClick={()=>inspect('bar_hp')}>HP {finalContext.bar_hp_current}/{finalContext.hp_max}</button><button onClick={()=>inspect('ac')}>AC {finalContext.ac}</button><button onClick={()=>inspect('bar_cap')}>CAP {finalContext.bar_cap_current}</button></div>}
                 <button title="Sheet Settings" aria-label="Sheet Settings" onClick={()=>openSettings(true)}><Settings size={16}/> Settings</button>
+            <RollCounters battle={battle} bank={bank} setBank={setBank} setBattle={setBattle} disabled={!isCharacterOwner||castBusy}/>
             {syncIndicator}
           </div>
         </div>
-        <RollCounters battle={battle} bank={bank} setBank={setBank} setBattle={setBattle}
-          disabled={!isCharacterOwner || castBusy}/>
         {actionNotice && <div className="action-notice" role="status">{actionNotice}<button aria-label="Dismiss message" onClick={() => setActionNotice('')}><X size={15}/></button></div>}
         <div className="sheet-navigation">
           <div className="sheet-nav-row">
@@ -9098,6 +9101,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                 {key:'scripts',label:'Scripts',hint:'Karakter otomasyonları'},
               ].map((tab) => {
                 const isActive = activeSheetTab === tab.key;
+                const Icon=sectionIcons[tab.key];
                 return (
                   <button
                     key={tab.key}
@@ -9111,7 +9115,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                     }`}
                     style={{ fontFamily: "'Cinzel', serif" }}
                   >
-                    {tab.label}
+                    <Icon size={16}/>{tab.label}
                   </button>
                 );
               })}
@@ -9189,7 +9193,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                 return (
                   <button
                     key={tab.key}
-                    onClick={() => setActiveBioSubTab(tab.key as BioSheetSubTab)}
+                    aria-pressed={isActive} onClick={() => setActiveBioSubTab(tab.key as BioSheetSubTab)}
                     className={`shrink-0 rounded-xl border px-4 py-2 text-xs font-bold uppercase tracking-[0.14em] transition-all cursor-pointer ${
                       isActive
                         ? 'border-amber-400/60 bg-amber-900/42 text-amber-100 shadow-[0_0_18px_rgba(251,191,36,0.16)]'
@@ -9209,7 +9213,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
           <div className="sticky top-[9.6rem] z-20 mb-4 rounded-2xl border border-amber-800/30 bg-stone-950/86 px-3 py-3 shadow-[0_12px_28px_rgba(0,0,0,0.24)] backdrop-blur-md overflow-visible">
             <div className="flex gap-2 overflow-x-auto overflow-y-visible py-0.5">
               {[
-                {key:'main',label:'Main'},{key:'secondary',label:'Secondary'},{key:'bars',label:'Bars'},
+                {key:'main',label:'Main'},{key:'bars',label:'Bars'},
                 { key: 'skills', label: 'Skills' },
                 { key: 'other', label: 'Other' },
                 { key: 'resistances', label: 'Resistances' },
@@ -9219,7 +9223,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                 return (
                   <button
                     key={tab.key}
-                    onClick={() => setActiveAttributeSubTab(tab.key as AttributeSheetSubTab)}
+                    aria-pressed={isActive} onClick={() => setActiveAttributeSubTab(tab.key as AttributeSheetSubTab)}
                     className={`shrink-0 rounded-xl border px-4 py-2 text-xs font-bold uppercase tracking-[0.14em] transition-all cursor-pointer ${
                       isActive
                         ? 'border-amber-400/60 bg-amber-900/42 text-amber-100 shadow-[0_0_18px_rgba(251,191,36,0.16)]'
@@ -9240,7 +9244,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
           <div className="flex items-center justify-between gap-3 overflow-visible">
           <div className="flex gap-2 overflow-x-auto overflow-y-visible py-0.5">
             <button
-              onClick={() => setActiveInventoryCategoryId(null)}
+              aria-pressed={activeInventoryCategoryId===null} onClick={() => setActiveInventoryCategoryId(null)}
               className={`shrink-0 rounded-xl border px-4 py-2 text-sm font-bold leading-none transition-all cursor-pointer ${
                 !activeInventoryCategoryId
                   ? 'border-sky-300/60 bg-sky-900/45 text-sky-100 shadow-[0_0_16px_rgba(56,189,248,0.16)]'
@@ -9254,7 +9258,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
             {inventoryRootCategories.map((folder) => (
               <button
                 key={folder.id}
-                onClick={() => setActiveInventoryCategoryId(folder.id)}
+                aria-pressed={activeInventoryCategoryId===folder.id} onClick={() => setActiveInventoryCategoryId(folder.id)}
                 className={`shrink-0 rounded-xl border px-4 py-2 text-sm font-bold leading-none transition-all cursor-pointer ${
                   activeInventoryCategoryId === folder.id
                     ? 'text-sky-50 shadow-[0_0_16px_rgba(56,189,248,0.16)]'
@@ -9290,7 +9294,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
           <div className="flex items-center justify-between gap-3 overflow-visible">
           <div className="flex gap-2 overflow-x-auto overflow-y-visible py-0.5">
             <button
-              onClick={() => setActiveSpellCategoryId(null)}
+              aria-pressed={activeSpellCategoryId===null} onClick={() => setActiveSpellCategoryId(null)}
               className={`shrink-0 rounded-xl border px-4 py-2 text-sm font-bold leading-none transition-all cursor-pointer ${
                 !activeSpellCategoryId
                   ? 'border-violet-300/60 bg-violet-900/45 text-violet-100 shadow-[0_0_16px_rgba(167,139,250,0.16)]'
@@ -9303,7 +9307,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
             {spellRootCategories.map((folder) => (
               <button
                 key={folder.id}
-                onClick={() => setActiveSpellCategoryId(folder.id)}
+                aria-pressed={activeSpellCategoryId===folder.id} onClick={() => setActiveSpellCategoryId(folder.id)}
                 className={`shrink-0 rounded-xl border px-4 py-2 text-sm font-bold leading-none transition-all cursor-pointer ${
                   activeSpellCategoryId === folder.id
                     ? 'text-violet-50 shadow-[0_0_16px_rgba(167,139,250,0.16)]'
@@ -9339,7 +9343,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
           <div className="flex items-center justify-between gap-3 overflow-visible">
           <div className="flex gap-2 overflow-x-auto overflow-y-visible py-0.5">
             <button
-              onClick={() => setActiveStatusCategoryId(null)}
+              aria-pressed={activeStatusCategoryId===null} onClick={() => setActiveStatusCategoryId(null)}
               className={`shrink-0 rounded-xl border px-4 py-2 text-sm font-bold leading-none transition-all cursor-pointer ${
                 !activeStatusCategoryId
                   ? 'border-orange-300/60 bg-orange-900/45 text-orange-100 shadow-[0_0_16px_rgba(251,146,60,0.16)]'
@@ -9352,7 +9356,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
             {statusRootCategories.map((folder) => (
               <button
                 key={folder.id}
-                onClick={() => setActiveStatusCategoryId(folder.id)}
+                aria-pressed={activeStatusCategoryId===folder.id} onClick={() => setActiveStatusCategoryId(folder.id)}
                 className={`shrink-0 rounded-xl border px-4 py-2 text-sm font-bold leading-none transition-all cursor-pointer ${
                   activeStatusCategoryId === folder.id
                     ? 'text-orange-50 shadow-[0_0_16px_rgba(251,146,60,0.16)]'
@@ -9384,7 +9388,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
         )}
 
 
-        <div className="space-y-8">
+        <div className="folio-body space-y-8">
           {activeSheetTab==='bio'&&activeBioSubTab==='tags'&&<CombatTags identity={[bound?.race??editRace,...core&&system?core.classes.map(c=>system.classes.find(v=>v.id===c.id)?.name||''):[editClass]].filter(Boolean)} features={features} folders={inventoryFolders} tags={charTags} change={setCharTags} inventory={charInventory} gear={setCharInventory} statuses={charStatuses} update={setCharStatuses} editable={isCharacterOwner}/>}
           {activeSheetTab === 'bio' && activeBioSubTab === 'play' && (
             <>
@@ -9416,13 +9420,12 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                 if (source === 'generalItems') void rollGeneralActionMacro(entry as CharacterGeneralItem, action, macro);
               }}/></>
           )}
-          {isCharacterOwner && (activeSheetTab === 'spells' || activeSheetTab === 'inventory') &&
-            <div className="desk-tools sheet-import"><button onClick={() => setStudio('import')}><Upload size={15}/> Import JSON</button></div>}
           {activeSheetTab === 'bio' && activeBioSubTab === 'main' && (
           <div className="border border-amber-800/30 bg-black/20 p-6 rounded-xl relative overflow-hidden">
-            <div className="absolute inset-0 opacity-10 bg-[url('https://www.transparenttextures.com/patterns/dark-leather.png')] pointer-events-none"></div>
+
             <div className="relative z-10">
-              <div
+              <div className="folio-profile">
+              <div role={isCharacterOwner?'button':undefined} tabIndex={isCharacterOwner?0:undefined} onKeyDown={e=>{if(isCharacterOwner&&(e.key==='Enter'||e.key===' ')){e.preventDefault();setShowPortraitPicker(v=>!v)}}}
                 onClick={() => isCharacterOwner && setShowPortraitPicker(prev => !prev)}
                 className={`w-28 h-28 rounded-2xl border-2 border-amber-500/50 bg-amber-950/40 mx-auto flex items-center justify-center text-5xl mb-4 shadow-xl overflow-hidden ${isCharacterOwner ? 'cursor-pointer hover:border-amber-300/80' : ''}`}
                 title={isCharacterOwner ? 'Click to choose portrait' : undefined}
@@ -9458,6 +9461,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                 </button>
               </div>
 
+              </div>
               {showPortraitPicker && isCharacterOwner && (
                 <div className="mb-6 border border-amber-800/20 bg-stone-950/60 rounded-xl p-4">
                   <div className="flex items-center justify-between mb-3">
@@ -9531,16 +9535,16 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
               )}
 
               {system&&core&&<div className="sv-profile cs-core"><h3>{system.name} · Level {bound?.level}</h3><Lineage part="race" profile={core} system={system} disabled={!isCharacterOwner} change={setCore}/></div>}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+              <div className="folio-life">
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-amber-500 mb-2">Ages</label>
-                  <div className="rounded-xl border border-amber-800/20 bg-black/20 p-2">
+                  <h3>Ages</h3>
+                  <div className="pt-2">
                     <div className="grid grid-cols-4 gap-2 min-h-[118px]">
                       <div className="flex flex-col">
                         <label className="text-[11px] font-bold uppercase tracking-[0.16em] text-amber-400 mb-2">Age</label>
                         <input
                           type="text"
-                          value={editAge}
+                          disabled={!isCharacterOwner} value={editAge}
                           onChange={(e) => setEditAge(e.target.value)}
                           placeholder="27"
                           className="flex-1 min-h-[78px] bg-stone-900 border border-stone-800 rounded-lg px-3 py-3 text-xl text-amber-100 focus:outline-none focus:border-amber-500/40"
@@ -9550,7 +9554,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                         <label className="text-[11px] font-bold uppercase tracking-[0.16em] text-amber-400 mb-2">Body</label>
                         <input
                           type="text"
-                          value={editBodyAge}
+                          disabled={!isCharacterOwner} value={editBodyAge}
                           onChange={(e) => setEditBodyAge(e.target.value)}
                           placeholder="27"
                           className="flex-1 min-h-[78px] bg-stone-900 border border-stone-800 rounded-lg px-3 py-3 text-xl text-amber-100 focus:outline-none focus:border-amber-500/40"
@@ -9560,7 +9564,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                         <label className="text-[11px] font-bold uppercase tracking-[0.16em] text-amber-400 mb-2">Mental</label>
                         <input
                           type="text"
-                          value={editMentalAge}
+                          disabled={!isCharacterOwner} value={editMentalAge}
                           onChange={(e) => setEditMentalAge(e.target.value)}
                           placeholder="27"
                           className="flex-1 min-h-[78px] bg-stone-900 border border-stone-800 rounded-lg px-3 py-3 text-xl text-amber-100 focus:outline-none focus:border-amber-500/40"
@@ -9570,7 +9574,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                         <label className="text-[11px] font-bold uppercase tracking-[0.16em] text-amber-400 mb-2">Spiritual</label>
                         <input
                           type="text"
-                          value={editSpiritualAge}
+                          disabled={!isCharacterOwner} value={editSpiritualAge}
                           onChange={(e) => setEditSpiritualAge(e.target.value)}
                           placeholder="27"
                           className="flex-1 min-h-[78px] bg-stone-900 border border-stone-800 rounded-lg px-3 py-3 text-xl text-amber-100 focus:outline-none focus:border-amber-500/40"
@@ -9578,15 +9582,16 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                       </div>
                     </div>
                   </div>
+                  <LifeDates value={lifeDates} disabled={!isCharacterOwner} change={setLifeDates}/>
                 </div>
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-amber-500 mb-2">Alignment</label>
-                  <div className="rounded-xl border border-amber-800/20 bg-black/20 p-2">
+                  <h3>Alignment</h3>
+                  <div className="pt-2">
                     <div className="grid grid-cols-3 gap-2">
                       {ALIGNMENT_OPTIONS.map((alignment) => (
                         <button
                           key={alignment}
-                          onClick={() => setEditAlignment(alignment)}
+                          disabled={!isCharacterOwner} aria-pressed={editAlignment===alignment} onClick={() => setEditAlignment(alignment)}
                           className={`px-2 py-2 rounded text-xs font-bold transition-all cursor-pointer border ${editAlignment === alignment ? 'bg-amber-900/40 border-amber-400/50 text-amber-100 shadow-[0_0_12px_rgba(251,191,36,0.2)]' : 'bg-stone-900/50 border-stone-800 text-stone-400 hover:text-amber-200 hover:border-amber-700/40'}`}
                         >
                           {alignment}
@@ -9597,7 +9602,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
+              <div className="folio-story grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
                 <div>
                   <label className="block text-base font-bold uppercase tracking-wider text-amber-400 mb-2">Backstory</label>
                   <textarea
@@ -9671,7 +9676,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
           {activeSheetTab === 'bio' && activeBioSubTab === 'model3d' && <CharacterModelEditor key={selectedCharacter.id} value={model3dPath} name={editName || selectedCharacter.name} disabled={!isCharacterOwner} onChange={setModel3dPath} />}
           {!temporary && activeSheetTab === 'bio' && activeBioSubTab === 'gallery' && (
           <div className="border border-cyan-800/30 bg-black/20 p-6 rounded-xl relative overflow-hidden">
-            <div className="absolute inset-0 opacity-10 bg-[url('https://www.transparenttextures.com/patterns/dark-leather.png')] pointer-events-none"></div>
+
             <div className="relative z-10 space-y-5">
               <div className="flex flex-wrap items-start justify-between gap-3 border-b border-cyan-800/25 pb-4">
                 <div>
@@ -9865,7 +9870,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
           {activeSheetTab === 'bio' && activeBioSubTab === 'overview' && (
           <>{view&&<Overview {...view} skills={skills} resistances={resistances}/>}<details className="sv-rolls" open={!view||undefined}><summary>Customize · Homebrew Overview</summary>
           <div className="border border-cyan-800/30 bg-black/20 p-6 rounded-xl relative overflow-hidden">
-            <div className="absolute inset-0 opacity-10 bg-[url('https://www.transparenttextures.com/patterns/dark-leather.png')] pointer-events-none"></div>
+
             <div className="relative z-10 space-y-6">
               <div>
                 <p className="text-xs font-bold uppercase tracking-[0.24em] text-cyan-300" style={{ fontFamily: "'Cinzel', serif" }}>
@@ -9880,6 +9885,10 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                 </p>
               </div>
 
+              <div className="folio-lookup"><Search size={17}/>
+                <input type="search" value={homebrewSearch} onChange={e=>setHomebrewSearch(e.target.value)}
+                  aria-label={view?'Search homebrew settings':'Search overview'} placeholder="Search attributes and overview boxes…"/>
+              </div>
               <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
                 <section className="rounded-2xl border border-amber-800/25 bg-stone-950/45 p-4">
                   <div className="mb-4">
@@ -9889,7 +9898,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                   <div className="space-y-2">
                     {mainAttrs.length === 0 ? (
                       <p className="rounded-xl border border-dashed border-stone-700/60 p-4 text-center text-sm italic text-stone-500">No main attributes yet.</p>
-                    ) : mainAttrs.map((attr) => {
+                    ) : mainAttrs.filter(attr=>matchOverview(attr.name,attr.id)).map((attr) => {
                       const selectedIds = overviewSettings.mainAttributeIds || [];
                       const isSelected = selectedIds.includes(attr.id);
                       const orderIndex = selectedIds.indexOf(attr.id);
@@ -9950,6 +9959,10 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                       const boxMode = box.mode || 'default';
                       const targetOptions = getEffectTargetOptions();
                       const overviewBoxCount = (overviewSettings.valueBoxes || []).length;
+                      const ids=[box.valueId,box.secondaryValueId,box.barId,box.secondaryBarId];
+                      if(homebrewSearch&&!matchOverview(box.label,box.mode,...ids,
+                        ...targetOptions.filter(t=>ids.includes(t.id)).map(t=>t.label),
+                        ...bars.filter(b=>ids.includes(b.id)).map(b=>b.name)))return null;
                       return (
                         <div key={box.id} className="grid gap-3 rounded-xl border border-cyan-900/35 bg-black/25 p-3 lg:grid-cols-6">
                           <label className="block">
@@ -10252,7 +10265,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
           <>
           <div className="flex flex-col gap-6">
             <div className="border border-amber-800/30 bg-black/20 p-6 rounded-xl relative overflow-hidden">
-              <div className="absolute inset-0 opacity-10 bg-[url('https://www.transparenttextures.com/patterns/parchment.png')] pointer-events-none"></div>
+
               <div className="relative z-10">
               {activeAttributeSubTab === 'main' && (
               <>
@@ -10445,8 +10458,8 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
               </>
               )}
 
-                {activeAttributeSubTab==='secondary'&&(core?<div className="cs-core sv-profile">
-                  <h3>Base Values</h3><p>Karakterin doğal zırhı. Ekipman ve bonuslar ayrıca hesaplanır.</p>
+                {activeAttributeSubTab==='other'&&(core?<div className="cs-core sv-profile">
+                  <h3>Natural Armor</h3><p>Karakterin doğal zırhı. Ekipman ve bonuslar ayrıca hesaplanır.</p>
                   <fieldset className="cs-fields" disabled={!isCharacterOwner}>
                   {['armor_max','armor_type'].map(id=>{
                     const row=attrs.find(a=>a.id===id);
@@ -10454,22 +10467,24 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                     return id==='armor_type'?<label key={id}>Natural Armor Type<select value={row?.value} onChange={e=>assign(e.target.value)}>{['No Armor','Light','Medium','Heavy','Encumbered'].map((t,i)=><option key={i} value={i}>{t}</option>)}</select></label>:
                     <label key={id}>Natural Armor<input type="number" min="0" value={row?.value} onChange={e=>assign(String(Math.max(0,Number(e.target.value))))}/></label>
                   })}</fieldset><button onClick={()=>{setActiveSheetTab('bio');setActiveBioSubTab('overview')}}>Character Overview →</button>
-                </div>:renderAttributeSection('✦ Secondary Attributes', secondaryAttrs, setSecondaryAttrs, 'sec', { sectionKey:'secondary',subTab:'secondary'}))}
+                </div>:renderAttributeSection('Additional attributes', secondaryAttrs, setSecondaryAttrs, 'sec', { sectionKey:'secondary',subTab:'secondary'}))}
                 {activeAttributeSubTab==='skills'&&core&&<div className="cs-core"><button onClick={()=>inspect('proficiency')}>Proficiency · {finalContext.proficiency}</button>
                 <select aria-label="Skill grubu" value={skillGroup} onChange={e=>groupSkills(e.target.value)}><option value="">Tüm yetenekler</option>{mainAttrs.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}<option value="none">Bağımsız</option></select></div>}
                 {activeAttributeSubTab === 'skills' && renderAttributeSection('✦ Skills', skills, setSkills, 'skill', { skillMode: true, sectionKey: 'skills', subTab: 'skills' })}
+                {activeAttributeSubTab==='other'&&core&&secondaryAttrs.some(a=>!protectedId(a.id))&&renderAttributeSection('Additional attributes',secondaryAttrs,setSecondaryAttrs,'sec',{sectionKey:'secondary',subTab:'other'})}
                 {activeAttributeSubTab === 'other' && renderAttributeSection('✦ Other Attributes', otherAttrs, setOtherAttrs, 'other', { sectionKey: 'other', subTab: 'other' })}
                 {activeAttributeSubTab === 'resistances' && renderAttributeSection('✦ Resistances', resistances, setResistances, 'resistance', { sectionKey: 'resistances', subTab: 'resistances', resistanceMode: true })}
 
                 {activeAttributeSubTab === 'bars' && (
-                <div className="mb-4">
-                  {core&&<CoreBarList bars={bars} v={finalContext} detail={inspect} change={changeBar} disabled={!isCharacterOwner}/>}
+                <div className="folio-bars">
+                  <div className="folio-title"><h3>Resources</h3>{renderAttributeSearch('bars','Search bars…')}</div>
+                  {attributeSearches.bars&&!bars.some(b=>matchesAttributeSearch(b,'bars'))&&<p role="status">No matching resources.</p>}
+                  {core&&<CoreBarList query={attributeSearches.bars} bars={bars} v={finalContext} detail={inspect} change={changeBar} disabled={!isCharacterOwner}/>}
                   <div className="flex items-center justify-between border-b border-amber-800/30 pb-2 mb-4">
                     <h3 className="text-xl font-bold text-amber-300" style={{ fontFamily: "'Cinzel', serif" }}>
-                      {core?'Special Resources':'Bars'}
+                      {core?'Special resources':'Bars'}
                     </h3>
                     <div className="flex items-center gap-2">
-                      {renderAttributeSearch('bars', 'Search bars...')}
                       <div className="flex items-center gap-2">
                         <label className="text-[11px] text-stone-400 uppercase tracking-[0.18em]">Cols</label>
                         <input
@@ -10507,7 +10522,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
 
                   {attributeSectionModes.bars !== 'hidden' && (
                   <div
-                    className="grid gap-4"
+                    className="folio-custom grid gap-4"
                     style={{ gridTemplateColumns: `repeat(${attributeSectionColumns.bars}, minmax(0, 1fr))` }}
                   >
                     {bars
@@ -10531,11 +10546,11 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                       const overflowColor = (bar.useDefaultOverflowColor ?? true) ? (bar.color || '#f59e0b') : (bar.overflowColor || '#f97316');
 
                       return (
-                        <div id={`sheet-bar-${bar.id}`} key={idx} className="bg-amber-950/20 border border-amber-800/20 rounded-xl p-4 flex flex-col gap-3 shadow-lg">
+                        <div id={`sheet-bar-${bar.id}`} key={bar.id} style={{'--meter':bar.color||'#d0ad7a'} as React.CSSProperties} className="bg-amber-950/20 border border-amber-800/20 rounded-xl p-4 flex flex-col gap-3 shadow-lg">
                           <div className="flex items-center justify-between gap-2">
                             <input
                               type="text"
-                              value={bar.name}
+                              value={bar.name} disabled={!isCharacterOwner} aria-label="Resource name"
                               onChange={(e) => {
                                 const next = [...bars];
                                 next[actualIndex].name = e.target.value;
@@ -10577,20 +10592,24 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                               <Settings size={14} />
                             </button>
                             <button
-                              onClick={() => setBars(moveListItem(bars, bar.id, 'up'))}
+                              aria-label={bar.name+' up'} onClick={() => {
+                                const copy=[...bars],other=bars.indexOf(filteredBars[idx-1]);[copy[actualIndex],copy[other]]=[copy[other],copy[actualIndex]];setBars(copy)
+                              }}
                               disabled={idx === 0}
                               className="p-1 text-stone-500 hover:text-amber-300 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
                             >
                               <ArrowUp size={14} />
                             </button>
                             <button
-                              onClick={() => setBars(moveListItem(bars, bar.id, 'down'))}
+                              aria-label={bar.name+' down'} onClick={() => {
+                                const copy=[...bars],other=bars.indexOf(filteredBars[idx+1]);[copy[actualIndex],copy[other]]=[copy[other],copy[actualIndex]];setBars(copy)
+                              }}
                               disabled={idx === filteredBars.length - 1}
                               className="p-1 text-stone-500 hover:text-amber-300 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
                             >
                               <ArrowDown size={14} />
                             </button>
-                            <button disabled={protectedBar(bar.id)} hidden={protectedBar(bar.id)}
+                            <button aria-label={'Remove '+bar.name} disabled={!isCharacterOwner||protectedBar(bar.id)} hidden={protectedBar(bar.id)}
                               onClick={() => {
                                 setBars(bars.filter(item => item.id !== bar.id));
                                 syncDisplayStatFavorite(bar.id, false);
@@ -10690,7 +10709,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                               <label className="block text-[11px] font-bold uppercase tracking-wider text-amber-500 mb-1">Current Value</label>
                               <input
                                 type="text"
-                                aria-label={'Current ' + bar.name}
+                                disabled={!isCharacterOwner} aria-label={'Current ' + bar.name}
                                 onBlur={()=>{
                                   if(bar.id==='bar_pressure'&&has(charStatuses,'Sandevistan')&&!(Number(bar.currentValue)>=10)){
                                     setBars(ss=>ss.map(b=>b.id===bar.id?{...b,currentValue:'10'}:b));
@@ -10711,7 +10730,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                               <label className="block text-[11px] font-bold uppercase tracking-wider text-amber-500 mb-1">{barMode === 'resource' ? 'Reset Value' : 'Max Value'}</label>
                               <input
                                 type="text"
-                                value={barMode === 'resource' ? (bar.resetValue ?? '') : bar.maxValue} readOnly={protectedBar(bar.id)}
+                                value={barMode === 'resource' ? (bar.resetValue ?? '') : bar.maxValue} readOnly={!isCharacterOwner||protectedBar(bar.id)}
                                 onChange={(e) => {
                                   const next = [...bars];
                                   if (barMode === 'resource') {
@@ -10726,7 +10745,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                             </div>
                           </div>
 
-                          <div className="space-y-2">
+                          <div className="folio-custom-track space-y-2">
                             <div className="flex items-center justify-between text-xs text-amber-400 font-mono">
                               <span>{displayedCurrent} / {referenceValue}</span>
                               <span>{barMode === 'resource' ? 'Resource' : `%${percent}`}</span>
@@ -10819,7 +10838,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                                 <div className="flex flex-wrap gap-2">
                                   {[
                                     { key: 'main', label: 'Main' },
-                                    { key: 'secondary', label: 'Secondary' },
+
                                     { key: 'skills', label: 'Skills' },
                                     { key: 'other', label: 'Other' },
                                     { key: 'resistances', label: 'Resistances' },
@@ -10888,20 +10907,16 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                 i=>patch({localVariables:t.localVariables?.filter((_,j)=>i!==j)}),isCharacterOwner)}/>}
             {activeSheetTab === 'statuses' && (
             <div className="border border-orange-700/35 bg-gradient-to-br from-orange-950/30 via-black/25 to-amber-950/20 p-6 rounded-2xl relative overflow-hidden shadow-[0_18px_50px_rgba(120,53,15,0.18)]">
-              <div className="absolute inset-0 opacity-10 bg-[url('https://www.transparenttextures.com/patterns/parchment.png')] pointer-events-none"></div>
-              <div className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-orange-400/80 via-amber-500/50 to-transparent"></div>
+
+
               <div className="relative z-10">
                 <div className="flex items-center justify-between border-b border-orange-700/30 pb-3 mb-4">
                   <div>
-                    <div className="inline-flex items-center rounded-full border border-orange-500/30 bg-orange-500/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.24em] text-orange-200 mb-2">
-                      Conditions
-                    </div>
+
                     <h3 className="text-xl font-bold text-orange-200" style={{ fontFamily: "'Cinzel', serif" }}>
                       ✦ Statuses & Effects
                     </h3>
-                    <p className="text-xs text-orange-100/55 mt-1">Temporary conditions, active modifiers, and encounter-state effects.</p>
                   </div>
-                    {isCharacterOwner&&system&&<StatusAdd add={s=>setCharStatuses(prev=>withStatus(prev,{...s,folderId:activeStatusCategoryId},system.statusRules?.bleed))}/>}
                   <div className="flex items-center gap-2">
                     <button
                       onClick={() => openHomebrewLibrary('statuses')}
@@ -10920,6 +10935,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                   </div>
                 </div>
 
+                {isCharacterOwner&&system&&<StatusAdd key={selectedCharacter.id} add={s=>setCharStatuses(prev=>withStatus(prev,{...s,folderId:activeStatusCategoryId},system.statusRules?.bleed))}/>}
                 {!activeStatusCategoryId && renderFolderTree(statusFolders, {
                   editable: isCharacterOwner,
                   emptyLabel: 'No status categories yet. Add a folder here and it will become a status tab.',
@@ -11370,20 +11386,16 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                   <small>Bonuslarla birlikte {finalContext.gold??gold} Gold</small></div>}
                 {activeSheetTab==='inventory'&&activeInventoryCategoryId!=='__economy'&&(
                 <div className="rounded-2xl border border-sky-800/30 bg-gradient-to-br from-sky-950/28 via-black/20 to-cyan-950/18 p-6 relative overflow-hidden shadow-[0_18px_50px_rgba(8,47,73,0.16)]">
-                  <div className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-sky-400/80 via-cyan-500/45 to-transparent"></div>
+
                   <div className="flex items-center justify-between border-b border-sky-800/30 pb-3 mb-4 relative z-10">
                     <div>
-                      <div className="inline-flex items-center rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.24em] text-sky-200 mb-2">
-                        Gear
-                      </div>
+
                       <h3 className="text-xl font-bold text-sky-100" style={{ fontFamily: "'Cinzel', serif" }}>
                         ✦ Inventory
                       </h3>
-                      <p className="text-xs text-sky-100/55 mt-1">
-                        Weapons, armor, trinkets, and item actions. Folder groups show loadout structure at a glance.
-                      </p>
                     </div>
                     <div className="flex items-center gap-2">
+                      {isCharacterOwner&&<button className="sheet-import" onClick={() => setStudio('import')}><Upload size={14}/> Import JSON</button>}
                       <button
                         onClick={() => openHomebrewLibrary('inventory')}
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-indigo-900/30 border border-indigo-800/40 rounded text-xs text-indigo-200 hover:bg-indigo-900/50 cursor-pointer"
@@ -12443,20 +12455,16 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
 
                 {activeSheetTab === 'spells' && (
                 <div className="rounded-2xl border border-violet-800/30 bg-gradient-to-br from-violet-950/30 via-black/22 to-fuchsia-950/16 p-6 relative overflow-hidden shadow-[0_18px_50px_rgba(76,29,149,0.18)]">
-                  <div className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-violet-400/85 via-fuchsia-500/45 to-transparent"></div>
+
                   <div className="flex items-center justify-between border-b border-violet-800/30 pb-3 mb-4 relative z-10">
                     <div>
-                      <div className="inline-flex items-center rounded-full border border-violet-500/30 bg-violet-500/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.24em] text-violet-200 mb-2">
-                        Arcana
-                      </div>
+
                       <h3 className="text-xl font-bold text-violet-100" style={{ fontFamily: "'Cinzel', serif" }}>
                         ✦ Spells & Abilities
                       </h3>
-                      <p className="text-xs text-violet-100/55 mt-1">
-                        Magic, techniques, and powers. Folder groups help separate schools, loadouts, or situational kits.
-                      </p>
                     </div>
                     <div className="flex items-center gap-2">
+                      {isCharacterOwner&&<button className="sheet-import" onClick={() => setStudio('import')}><Upload size={14}/> Import JSON</button>}
                       <button
                         onClick={() => openHomebrewLibrary('spells')}
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-indigo-900/30 border border-indigo-800/40 rounded text-xs text-indigo-200 hover:bg-indigo-900/50 cursor-pointer"

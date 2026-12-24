@@ -1,7 +1,7 @@
 import type {CharacterData} from '../types/character';
 import type {Transaction,DocumentReference} from 'firebase/firestore';
 
-export const versionFields = ('name race className core economy level category age bodyAge mentalAge spiritualAge alignment bio backstory notes portraitUrl tags displayStats displaySlotStates overviewSettings attributeSectionModes attributeSectionColumns mainAttributes secondaryAttributes skills otherAttributes resistances bars diceMacros diceMacroFolders scripts scriptFolders features statuses statusFolders inventory generalItems inventoryFolders inCombat battleResources rerolls combos favoriteActions spells spellFolders modifierFormula').split(' ') as (keyof CharacterData)[];
+export const versionFields = ('name race className core economy level category age lifeDates bodyAge mentalAge spiritualAge alignment bio backstory notes portraitUrl tags displayStats displaySlotStates overviewSettings attributeSectionModes attributeSectionColumns mainAttributes secondaryAttributes skills otherAttributes resistances bars diceMacros diceMacroFolders scripts scriptFolders features statuses statusFolders inventory generalItems inventoryFolders inCombat battleResources rerolls combos favoriteActions spells spellFolders modifierFormula').split(' ') as (keyof CharacterData)[];
 export type Version = {time:number; fields:string[]; data:CharacterData};
 export function snapshot(before:CharacterData,fields:string[]):Version {
   return {time:Date.now(),fields,data:Object.fromEntries(versionFields.map(k=>[k,before[k]])) as unknown as CharacterData};

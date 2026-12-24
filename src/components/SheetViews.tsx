@@ -1,3 +1,4 @@
+import {Heart,Shield,Footprints,Swords,Zap,Sparkles,Activity,Skull,HeartPulse,Minus,Plus,Search,X} from 'lucide-react';
 import {useState} from 'react';
 import {coreBars,coreIds,type CoreProfile} from '../lib/characterSystems';
 import {bloodDefaults,bloodState,validBlood,type BloodConfig} from '../lib/personalRules';
@@ -6,10 +7,11 @@ import type {CharacterBar,CustomAttribute} from '../types/character';
 import './sheetViews.css';
 
 type Values=Record<string,number>;
-const groups=[
- ['Vitality','bar_hp','bar_armor'],['Action Points','bar_cap','bar_map','bar_rap'],
- ['Progression','bar_xp'],['Conditions','bar_exhaustion','bar_death_success','bar_death_fail']
-];
+const resources=[
+ ['bar_hp',Heart,'#e78383'],['bar_armor',Shield,'#7eb5e7'],['bar_xp',Sparkles,'#e2b774'],
+ ['bar_cap',Swords,'#e59b76'],['bar_map',Footprints,'#76d3b2'],['bar_rap',Zap,'#b4a0f2'],
+ ['bar_exhaustion',Activity,'#e7b266'],['bar_death_success',HeartPulse,'#73d5ae'],['bar_death_fail',Skull,'#e47885']
+] as const;
 const armor=['No Armor','Light','Medium','Heavy','Encumbered'];
 const labels:Record<string,string>={hp_class_multiplier:'Class HP ×',initiative_base:'Initiative',ap_combat:'Combat AP',ap_movement:'Movement AP',ap_reaction:'Reaction AP',armor_type:'Armor Type',armor_max:'Max Armor',hp_max:'Max HP',hp_base:'Base HP',level_mod:'Level MOD',bonus_points:'Bonus points'};
 const label=(id:string,attrs:CustomAttribute[])=>labels[id]||attrs.find(a=>a.id===id)?.name||id.replace(/_/g,' ').toUpperCase();
@@ -22,7 +24,7 @@ export function Resources({bars,v,attrs,detail,core}:View){
    const n=v[b.id+'_current']||0,m=barMax(b,v);
    return <button className="desk-meter sv-meter" key={b.id} onClick={()=>detail(b.id)}>
      <div><span>{b.name}</span><b>{n}{Number.isFinite(m)&&' / '+m}</b></div>
-     {m>0&&<progress style={{accentColor:b.color}} max={m} value={Math.max(0,n)}/>}
+     {m>0&&<progress style={{'--fill':b.color||({bar_hp:"#e78383",bar_armor:"#7eb5e7"} as Record<string,string>)[b.id]||"#83d5c2"} as React.CSSProperties} max={m} value={Math.max(0,n)}/>}
      {blood&&b.id==='bar_blood'&&<small>{blood.label} · {blood.effects}</small>}
    </button>
  };
@@ -65,27 +67,42 @@ export function StatDialog({id,bars,v,attrs,detail,history,close,formula,core}:V
  </div>
 }
 export function Overview({bars,v,attrs,detail,skills,resistances}:View&{skills:CustomAttribute[];resistances:CustomAttribute[]}){
+ const [query,search]=useState('');
+ const fold=(s:string)=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/ı/g,'i').replace(/[_.-]/g,' ');
  const secondary=new Set([...skills,...resistances].map(a=>a.id));
  const main=['str','dex','con','int','wis','cha'];
  const list=[['Main Attributes',...main.flatMap(k=>[k,k+'_mod'])],['Progression','level','level_mod','bonus_points','bar_xp'],['Vitality','hp_base','hp_class_multiplier','hp_max','bar_hp','bar_exhaustion','bar_death_success','bar_death_fail'],['Defence','ac','armor_type','armor_max','armor_base','bar_armor'],['Combat','initiative_base','bar_cap','bar_map','bar_rap','proficiency'],['Special resources',...bars.filter(b=>!coreBars.has(b.id)).map(b=>b.id)],['Skills',...skills.map(a=>a.id)],['Resistances',...resistances.map(a=>a.id)],['Other',...attrs.filter(a=>!coreIds.has(a.id)&&!secondary.has(a.id)).map(a=>a.id)]];
- return <div className="cs-core sv-overview">{list.filter(a=>a.length>1).map(([name,...keys])=><section key={name}><h3>{name}</h3><div className="sv-grid">{keys.map(id=>{
+ const filtered=list.map(([section,...keys])=>[section,...keys.filter(id=>{
+   const text=fold([section,id,label(id,attrs),bars.find(b=>b.id===id)?.name,attrs.find(a=>a.id===id)?.name].join(' '));
+   return fold(query).split(/\s+/).every(word=>text.includes(word));
+ })]).filter(a=>a.length>1);
+ return <div className="cs-core sv-overview folio-overview">
+  <div className="folio-lookup"><Search size={17}/><input type="search" aria-label="Search overview" placeholder="Search stats, resources, skills…" value={query} onChange={e=>search(e.target.value)}/>
+    {query&&<button aria-label="Clear search" onClick={()=>search('')}><X size={15}/></button>}
+    <span>{filtered.reduce((n,row)=>n+row.length-1,0)} results</span></div>
+  {!filtered.length&&<p role="status">No matching stats or resources.</p>}
+  {filtered.map(([name,...keys])=><section key={name}><h3>{name}</h3><div className="sv-grid">{keys.map(id=>{
    const b=bars.find(a=>a.id===id);
    return <button className="cs-between" key={id} onClick={()=>detail(id)}><span>{b?.name||label(id,attrs)}</span><b>{b?v[id+'_current']+' / '+barMax(b,v):display(id,v)}</b></button>
  })}</div></section>)}</div>
 }
-export function CoreBarList({bars,v,detail,change,disabled}:{bars:CharacterBar[];v:Values;detail:(id:string)=>void;change:(id:string,value:string)=>void;disabled:boolean}){
- return <div className="cs-core sv-overview">{groups.map(([name,...ids])=><section key={name}><h3>{name}</h3><div className="sv-grid">{ids.map(id=>{
-   const b=bars.find(b=>b.id===id);
-   if(!b)return null;
-   const m=barMax(b,v);
-   return <div className="sv-bar" key={id}>
-     <div className="cs-between"><label htmlFor={'v-'+id}>{b.name}</label>
-     <input id={'v-'+id} disabled={disabled} type="number" min={0} value={b.currentValue} onFocus={e=>e.target.select()} onChange={e=>change(id,String(Math.max(0,Math.min(id==='bar_exhaustion'?4:id.startsWith('bar_death')?3:Infinity,Math.floor(Number(e.target.value))))))}/>
-     <button onClick={()=>detail(id)}>/ {m}</button></div>
-     {m>0&&<progress max={m} style={{accentColor:b.color}} value={v[id+'_current']||0}/>}
-     {id==='bar_exhaustion'&&<small>{fatigueText[Number(b.currentValue)]}</small>}
-   </div>
- })}</div></section>)}</div>
+export function CoreBarList({bars,v,detail,change,disabled,query}:{bars:CharacterBar[];v:Values;detail:(id:string)=>void;change:(id:string,value:string)=>void;disabled:boolean;query:string}){
+ return <div className="folio-meters">{resources.map(([id,Icon,color])=>{
+   const b=bars.find(item=>item.id===id);
+   if(!b||!(b.name+' '+id).toLowerCase().includes(query.trim().toLowerCase()))return null;
+   const m=barMax(b,v),current=v[id+'_current']??Number(b.currentValue),limit=id==='bar_exhaustion'?4:id.startsWith('bar_death')?3:Infinity;
+   const set=(n:number)=>{if(Number.isFinite(n))change(id,String(Math.max(0,Math.min(limit,Math.floor(n)))))};
+   const pieces=Number.isInteger(m)&&m>0&&m<=12?m:1;
+   return <section className="sv-bar" key={id} style={{'--meter':color} as React.CSSProperties}>
+     <div className="folio-meter-head"><Icon size={17}/><label htmlFor={'v-'+id}>{b.name}</label>
+       <button onClick={()=>detail(id)} title="Bonus dökümü">{current} / {m}</button></div>
+     <div className="folio-track">{Array.from({length:pieces},(_,i)=><span key={i}><i style={{width:Math.max(0,Math.min(100,m?(current/m*pieces-i)*100:0))+'%'}}/></span>)}</div>
+     <div className="folio-step"><button aria-label={b.name+' azalt'} disabled={disabled||Number(b.currentValue)<=0} onClick={()=>set(Number(b.currentValue)-1)}><Minus size={15}/></button>
+     <input id={'v-'+id} disabled={disabled} type="number" min={0} value={b.currentValue} onFocus={e=>e.target.select()} onChange={e=>set(Number(e.target.value))}/>
+     <button aria-label={b.name+' artır'} disabled={disabled||Number(b.currentValue)>=limit} onClick={()=>set(Number(b.currentValue)+1)}><Plus size={15}/></button>
+     <small>{current!==Number(b.currentValue)?'Effective '+current:id==='bar_exhaustion'?fatigueText[current]:id==='bar_xp'?'Level progress':b.mode==='resource'?b.resetTrigger==='battle-end'?'Battle end':'Turn end':current>m?'+'+(current-m)+' overflow':m?Math.round(100*current/m)+'%':'—'}</small></div>
+   </section>
+ })}</div>
 }
 const bloodFields={weak:'Hafif zayıflık eşiği',dizzy:'Baş dönmesi eşiği',extreme:'Aşırı zayıflık eşiği',critical:'Organ yetmezliği eşiği',weakMod:'Hafif MOD kaybı',strongMod:'Ağır MOD kaybı',firstAP:'İlk C.AP kaybı',secondAP:'İkinci C.AP kaybı',firstMove:'İlk M.AP kaybı (%)',secondMove:'İkinci M.AP kaybı (%)',dc:'Bayılma DC tabanı'};
 export function PersonalRules({core,bars,change,disabled,setBars,level}:{core:CoreProfile;bars:CharacterBar[];change:(p:CoreProfile)=>void;disabled:boolean;setBars:(b:CharacterBar[])=>void;level:number}){

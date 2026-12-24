@@ -175,7 +175,8 @@ test('system DM preview, creation, attribute overspend, progression, multiclass 
   await expect(page.locator('.sv-glance')).toContainText('HP 100/300');
   const saved=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('roster-test-characters')!).find((c:{name:string})=>c.name==='New Hero'));
   await expect.poll(saved).toMatchObject({systemId:'test',level:2,race:'Test race',core:{classes:[{id:'wizard',level:2},{id:'fighter',level:1}]}});
-  await button('Secondary').click();
+  await expect(button('Secondary')).toHaveCount(0);
+  await button('Other').click();
   await expect(page.getByLabel('Natural Armor',{exact:true})).toBeVisible();
   await button('Bars').click();
   await expect(page.locator('.sv-bar')).toHaveCount(9);
@@ -196,6 +197,67 @@ test('system DM preview, creation, attribute overspend, progression, multiclass 
   await page.setViewportSize({width:390,height:844});
   expect(await section.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThan(3);
 });
+test('life dates survive reload, overview narrows results and core bars can be adjusted',async({page})=>{
+ await page.evaluate(()=>{
+   localStorage.setItem('roster-test-uid','player-test');
+   const cs=JSON.parse(localStorage.getItem('roster-test-characters')!);
+   Object.assign(cs[0],{systemId:'test',core:{raceId:'human',classes:[],customName:'',customHP:100,bonusPoints:0},sendToSpreadsheet:false});
+   Object.assign(cs[1],{systemId:'test',statuses:[{id:'wind',name:'Frost Wind',tags:['Buff']},{id:'secret',name:'Hidden Wind',hidden:true}]});
+   Object.assign(cs[2],{systemId:'test',visibility:'private',statuses:[{id:'cold',name:'Private Wind'}]});
+   localStorage.setItem('roster-test-characters',JSON.stringify(cs));
+ });
+ await page.reload();
+ const button=(name:string)=>page.getByRole('button',{name,exact:true});
+ const field=(name:string)=>page.getByLabel(name,{exact:true});
+ await button('Load Character Sheet').click();
+ await expect(field('Ölüm tarihi Gün')).toBeDisabled();
+ await field('Doğum tarihi Gün').fill('23');
+ await field('Doğum tarihi Ay').fill('Ayaz');
+ await field('Doğum tarihi Yıl').fill('118');
+ await field('Henüz ölmedi').uncheck();
+ await field('Ölüm tarihi Yıl').fill('230');
+ await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('roster-test-characters')!).find((c:{id:string})=>c.id==='base').lifeDates))
+  .toMatchObject({birth:{day:'23',month:'Ayaz',year:'118'},alive:false,death:{year:'230'}});
+ await page.reload();
+ await page.locator('.roster-select').filter({hasText:'Base Character'}).click();
+ await button('Load Character Sheet').click();
+ await expect(field('Ölüm tarihi Yıl')).toHaveValue('230');
+ await field('Henüz ölmedi').check();
+ await expect(field('Ölüm tarihi Yıl')).toBeDisabled();
+ await button('Character Overview').click();
+ await field('Search overview').fill('main dex_mod');
+ await expect(page.locator('.folio-overview section button')).toHaveCount(1);
+ await expect(page.locator('.folio-overview section')).toContainText('DEX MOD');
+ await button('Clear search').click();
+ await expect(page.locator('.folio-overview')).toContainText('Progression');
+ await page.getByText('Customize · Homebrew Overview').click();
+ await field('Search homebrew settings').fill('DEX');
+ await expect(page.locator('.sv-rolls section').first()).toContainText(/dex/i);
+ await expect(page.locator('.sv-rolls section').first()).not.toContainText(/str(ength)?\b/i);
+ await button('Attributes').click();
+ await button('Bars').click();
+ const hp=page.locator('#v-bar_hp');
+ const before=Number(await hp.inputValue());
+ await button('HP artır').click();
+ await expect(hp).toHaveValue(String(before+1));
+ await button('HP azalt').click();
+ await expect(hp).toHaveValue(String(before));
+ await button('Statuses').click();
+ const search=field('Statü kütüphanesi').first();
+ await search.fill('Wind');
+ await expect(button('Frost Wind')).toBeVisible();
+ await expect(button('Hidden Wind')).toHaveCount(0);
+ await expect(button('Private Wind')).toHaveCount(0);
+ await field('Uygulama türü').selectOption('auto');
+ await search.fill('Atrophy');
+ await button('Atrophy').click();
+ await expect(page.getByText(/özel tetikleyici/)).toBeVisible();
+ await expect(button('Uygula')).toHaveCount(0);
+ await page.setViewportSize({width:390,height:844});
+ await expect(field('Sheet section')).toBeVisible();
+ expect(await field('Sheet section').evaluate(e=>e.clientWidth)).toBeGreaterThan(140);
+});
+
 test('system sheet shows compact resources, personal rules, status inputs and no script creation',async({page})=>{
  await page.evaluate(()=>{
    localStorage.setItem('roster-test-uid','player-test');
@@ -224,7 +286,8 @@ test('system sheet shows compact resources, personal rules, status inputs and no
  await button('Edit resources').click();
  await expect(page.locator('.sv-bar')).toHaveCount(9);
  await button('Statuses').click();
- await page.getByLabel('Statü kütüphanesi',{exact:true}).first().selectOption('bleed');
+ await page.getByLabel('Statü kütüphanesi',{exact:true}).first().fill('kanama');
+ await button('Kanama').click();
  await page.getByLabel('Tur başına hasar',{exact:true}).first().fill('17');
  await button('Uygula').click();
  await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('roster-test-characters')!).find((s:{id:string})=>s.id==='base').statuses)).toMatchObject([{name:'Kanama',ruleId:'bleed',turnDamage:17,duration:'2'}]);

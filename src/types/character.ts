@@ -372,6 +372,7 @@ export interface CharacterFeature extends Pick<CharacterStatus,'id'|'name'|'desc
   experimentRetry?:boolean;
   rewards?:{start?:string;end?:string};
 }
+export type WorldDate={day:string;month:string;year:string};
 export interface CharacterStatus {
   ruleId?:string;
   contestWins?:number;contestLosses?:number;attackPenalty?:number;pool?:number;
@@ -455,6 +456,7 @@ export interface CharacterData {
   bodyAge?: string;
   mentalAge?: string;
   spiritualAge?: string;
+  lifeDates?: {birth:WorldDate;death:WorldDate;alive:boolean};
   alignment?: string;
   visibility?: 'private' | 'public';
   sendToSpreadsheet?: boolean;

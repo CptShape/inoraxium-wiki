@@ -23,19 +23,81 @@ export function StatusSelect({id,choose}:{id?:string;choose:(item:Item)=>void}){
    {entries.filter(r=>!r.locked||r.id===id).map(r=><option key={r.id} value={r.id} disabled={r.locked}>{r.name}{r.locked?' · Özel':''}</option>)}
  </select>
 }
+export function useSheetStatuses(sheet:CharacterData|null,characters:CharacterData[],system:CharacterSystem|undefined,manager:boolean,uid:string|null,manageAll:boolean){
+ const [archive,save]=useState<{id:string;rows:Catalog}>();
+ useEffect(()=>{
+   let stale=false;
+   if(manager&&system)void getFirestore().then(async f=>{
+     if(!f)return;
+     const doc=await f.getDoc(f.doc(f.db,'characterSystems',system.id,'catalog','index'));
+     if(!stale)save({id:system.id,rows:doc.data()?.entries||{}});
+   }).catch(()=>{if(!stale)save(undefined)});
+   return ()=>{stale=true};
+ },[system?.id,manager,uid]);
+ return useMemo(()=>{
+   if(!sheet||!system)return choicesFor(catalogOf(sheet?[sheet]:[],false,true),system);
+   // Only index readable cards from the same rule set. Never reveal another player's hidden entries.
+   const eligible=characters.filter(c=>c.systemId===system.id&&c.id!==sheet.id).flatMap(c=>{
+     if(manageAll||uid&&c.userId===uid)return [c];
+     if(c.visibility!=='public'&&!c.controlUserIds?.includes(uid||'')&&!c.viewUserIds?.includes(uid||''))return [];
+     const visible=(entry:{hidden?:boolean;folderId?:string|null},folders?:{id:string;hidden?:boolean;parentId?:string|null}[])=>{
+       if(entry.hidden)return false;
+       let key=entry.folderId;
+       const found=new Set<string>();
+       while(key){
+         if(found.has(key))return false;
+         found.add(key);const folder=folders?.find(f=>f.id===key);
+         if(!folder||folder.hidden)return false;
+         key=folder.parentId;
+       }
+       return true;
+     };
+     return [{...c,inventory:c.inventory?.filter(e=>visible(e,c.inventoryFolders)),spells:c.spells?.filter(e=>visible(e,c.spellFolders)),
+       statuses:c.statuses?.filter(e=>visible(e,c.statusFolders)),generalItems:c.generalItems?.filter(e=>!e.hidden),scripts:[],features:c.features?.filter(e=>!e.hidden)}];
+   });
+   const local=catalogOf([sheet,...eligible],false,true);
+   const index=manager&&archive?.id===system.id?{...local,...archive.rows}:local;
+   return choicesFor(index,system);
+ },[sheet,characters,system,manager,archive,uid,manageAll]);
+}
 export function StatusAdd({add}:{add:(s:CharacterStatus)=>void}){
- const [selected,set]=useState<Item>(),[rounds,time]=useState(2),[damage,hit]=useState(0);
- return <div className="cs-core cs-fields">
-   <StatusSelect id={selected?.id} choose={entry=>{set(entry);time(entry.policy.rounds??entry.defaults?.rounds??(entry.id==='bleed'?2:1));hit(entry.policy.damage??entry.defaults?.damage??0)}}/>
-   {selected&&<>
+ const entries=useContext(StatusChoices);
+ const [id,select]=useState(''),[rounds,time]=useState(2),[damage,hit]=useState(0),[query,search]=useState(''),[filter,show]=useState('all');
+ const [expanded,expand]=useState(false);
+ const selected=entries.find(e=>e.id===id);
+ const choose=(entry:Item)=>{
+   select(entry.id);time(entry.policy.rounds??entry.defaults?.rounds??(entry.id==='bleed'?2:1));hit(entry.policy.damage??entry.defaults?.damage??0);
+   expand(false);
+ };
+ const manual=entries.filter(e=>!e.locked).length;
+ const results=entries.filter(e=>(filter==='all'||(filter==='manual'?!e.locked:e.locked))&&
+    fold(query).split(/\s+/).every(word=>fold([e.name,...e.tags,source(e),levelText(e)].join(' ')).includes(word)));
+ return <div className="folio-catalog">
+   <div className="folio-catalog-title"><h4><Hexagon size={16}/>Statü kütüphanesi</h4><small>{manual} elle uygulanabilir · {entries.length-manual} otomasyon</small></div>
+   <div className="folio-catalog-lookup">
+    <div className="folio-lookup"><Search size={16}/><input aria-label="Statü kütüphanesi" placeholder="Ad veya etiketle statü ara" value={query} onFocus={()=>expand(true)} onClick={()=>expand(true)} onChange={e=>{search(e.target.value);expand(true)}} onKeyDown={e=>{if(e.key==='Escape')expand(false);if(e.key==='Enter'&&results[0])choose(results[0])}}/>
+    {query&&<button aria-label="Aramayı temizle" onClick={()=>{search('');expand(true)}}><X size={16}/></button>}</div>
+    <select aria-label="Uygulama türü" value={filter} onChange={e=>{show(e.target.value);expand(true)}}><option value="all">Tümü ({entries.length})</option><option value="manual">Elle uygula ({manual})</option><option value="auto">Otomasyon ({entries.length-manual})</option></select>
+    <button onClick={()=>expand(!expanded)} aria-expanded={expanded}>{expanded?'Kapat':'Listele'}</button>
+   </div>
+   {expanded&&<div className="folio-choices">
+    {!results.length&&<small>Sonuç bulunamadı.</small>}
+    {results.map(r=><button key={r.id} aria-label={r.name} aria-pressed={selected===r} onClick={()=>choose(r)}>
+     <Emblem row={r}/><span>{r.name}<small>{[levelText(r),...r.tags].join(' · ')}</small></span>
+     {r.locked?<LockKeyhole size={15}/>:<Plus size={16}/>}</button>)}
+   </div>}
+   {selected&&!expanded&&<div className="folio-apply">
+     <div><h4>{selected.name}</h4><small>{[source(selected),levelText(selected),...selected.tags].join(' · ')}</small></div>
+     {selected.locked?<small>Bu statü özel tetikleyici veya kaynak bilgisi gerektirir. İlgili aksiyon ya da karakter kuralı üzerinden uygulanır.</small>:<>
      <label>Tur<input type="number" min={1} value={rounds} onChange={e=>time(Number(e.target.value))}/></label>
      <label>Tur başına hasar<input type="number" min={0} value={damage} onChange={e=>hit(Number(e.target.value))}/></label>
-     <button disabled={rounds<1||damage<0||rounds>1000000||damage>1000000||!Number.isSafeInteger(rounds)||!Number.isSafeInteger(damage)} onClick={()=>{
+     <button className="hero-btn" disabled={rounds<1||damage<0||rounds>1000000||damage>1000000||!Number.isSafeInteger(rounds)||!Number.isSafeInteger(damage)} onClick={()=>{
        const level=selected.levels?.length===1?selected.levels[0]:undefined;
        const base=instanceParams({...(typeof level==='number'?{spellLevel:level}:{}),id:crypto.randomUUID(),ruleId:selected.id,name:selected.name,tags:selected.tags,durationType:'round',durationEndBehavior:'delete',duration:String(rounds),description:'',effects:[],active:true},{[selected.id]:{...selected.defaults,...selected.policy}});
-       add({...base,duration:String(rounds),maxDuration:String(rounds),turnDamage:damage});set(undefined)
+       add({...base,duration:String(rounds),maxDuration:String(rounds),turnDamage:damage});select('');search('');
      }}>Uygula</button>
-   </>}
+     </>}
+   </div>}
  </div>
 }
 const names:Record<string,string>={inventory:'Ekipman',spells:'Büyü',features:'Yetenek',generalItems:'Eşya',statuses:'Statü',scripts:'Eski script',Kod:'Otomasyon'};
