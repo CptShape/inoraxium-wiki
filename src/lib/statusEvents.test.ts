@@ -1,7 +1,7 @@
 import {it,afterEach,expect} from 'vitest';
 import {applyEffects,makeReceipt,reverseEffects} from './battleEvents';
 import {newSystem,setSystems,bindCore} from './characterSystems';
-import {statusKey,checkPolicies,type StatusPolicy} from './statusCatalog';
+import {catalogOf,statusKey,checkPolicies,type StatusPolicy} from './statusCatalog';
 import {assignedCategory,statusCategories} from './statusCategories';
 import {applyCharacterTimeProgression} from './characterTime';
 import {runStatusEvent} from './statusEvents';
@@ -68,6 +68,26 @@ it('fires personal turn and rest once and ignores other events',()=>{
    expect(hp(runStatusEvent(c,'turn-start'))).toBe(100);
    expect(hp(runStatusEvent(c,trigger))).toBe(94);
  }
+});
+it('matches generated instances to stable rules without publishing the name of the target',()=>{
+ const name='Spell Shield · Local Hero';
+ const catalog=catalogOf([{...base,statuses:[{name,id:'owner',effects:[],description:'',duration:'1'}]}],false,true);
+ const row=catalog[statusKey('Spell Shield · Kaynak')];
+ expect(row).toMatchObject({name:'Spell Shield · Kaynak',count:1,locked:true});
+ expect(statusKey('Spell Shield')).not.toBe(row.id);
+ expect(statusKey('Vordigor · Klon (30)')).toBe(statusKey('Vordigor · Klon'));
+ expect(statusKey('Age Manipulation · 40')).toBe(statusKey('Age Manipulation'));
+ expect(statusKey('Forced Therianthropy · Bağ ×2')).toBe(statusKey('Dönüşüm ×1'));
+ expect(statusKey('Terror of Sibbir · Mantle')).toBe(statusKey('Terror of Sibbir'));
+ expect(JSON.stringify(catalog)).not.toContain('Local Hero');
+});
+it('keeps the upgraded melody under its own definition',()=>{
+ const op={kind:'status' as const,status:{name:'Happy Melody',upgrade:'FRIEND'}};
+ const first=applyEffects(base,[op]).sheet;
+ expect(first.statuses![0].ruleId).toBe(statusKey('Happy Melody'));
+ const upgraded=applyEffects(first,[op]).sheet;
+ expect(upgraded.statuses).toMatchObject([{name:'FRIEND',ruleId:statusKey('FRIEND'),mental:'adv'}]);
+ expect(()=>catalogOf([upgraded],false,true)).not.toThrow();
 });
 it('prioritizes a manual choice over defaults without rewriting tags',()=>{
  const s=cast(base).statuses![0],folders=statusCategories();

@@ -1,3 +1,5 @@
+import {classifyStatus} from './statusCatalog';
+import {systemFor} from './characterSystems';
 import {checkCurse} from './gearActions';
 import {replenishNatural20} from './actionBlueprint';
 import type {CharacterData,CharacterInventoryItem,CharacterStatus,CharacterAction} from '../types/character';
@@ -51,7 +53,7 @@ export function replayConsequences(sheet:CharacterData,replay:Replay,result:Retu
    if(!reason){
      const old=active.find(s=>s.rollModifierKey===curse.key);
      next.statuses=old?active.map(s=>s===old?{...s,active:true,rollModifier:(s.rollModifier||0)+curse.amount}:s):
-       [...active,{id:crypto.randomUUID(),name:curse.name,description:curse.name,active:true,duration:'-',durationType:'custom',tags:['Curse','Debuff'],effects:[],rollModifierKey:curse.key,rollModifier:curse.amount}];
+       [...active,classifyStatus({id:crypto.randomUUID(),name:curse.name,description:curse.name,active:true,duration:'-',durationType:'custom',tags:['Curse','Debuff'],effects:[],rollModifierKey:curse.key,rollModifier:curse.amount},systemFor(sheet)?.statusRules)];
    }
  }
  let blade=state?.blade;

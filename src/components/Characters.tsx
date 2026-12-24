@@ -7183,11 +7183,11 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
                   if (active) {
                     active.rollModifier = (active.rollModifier || 0) + amount;
                     active.active = true;
-                  } else next.statuses.push({
+                  } else next.statuses.push(classifyStatus({
                     id: `st_${uid()}`, name, description: outcome.description, active: true,
                     duration: '-', durationType: 'custom', effects: [],
                     tags:['Curse','Debuff'],rollModifierKey: key, rollModifier: amount,
-                  });
+                  },system?.statusRules));
                 }
               }
             }
@@ -7792,7 +7792,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
                 disabled={!canEdit}
                 className="bg-stone-900 border border-stone-800 rounded px-3 py-2 text-sm text-amber-100 focus:outline-none disabled:opacity-60"
               >
-                <option value="">Uncategorised</option>
+                <option value="">Automatic · {policyFor(effect.statusEntry||{name:effect.statusName},system?.statusRules).p.category||'From status'}</option>
                 {statusRootCategories.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}
               </select>
               {canEdit ? (

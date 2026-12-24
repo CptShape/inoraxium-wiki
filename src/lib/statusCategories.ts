@@ -45,6 +45,7 @@ export function statusCategory(folders:CharacterEntryFolder[],id?:string|null):C
 // A manual category (even explicitly unassigned) never changes the automation tags.
 export function assignedCategory(folders:CharacterEntryFolder[],status:CharacterStatus,rules?:Record<string,StatusPolicy>){
   if(status.categoryOverride||status.folderId)return statusCategory(folders,status.folderId);
+  if(status.sustain||status.extraTurn||status.resumeAfter)return statusCategory(folders,statusDestination(folders,'Special'));
   const {id,p}=policyFor(status,rules);
   const category=p.category??(id==='bleed'?'Debuff':fixedStatusCategories.find(([name])=>status.tags?.includes(name))?.[0]);
   return statusCategory(folders,statusDestination(folders,category));

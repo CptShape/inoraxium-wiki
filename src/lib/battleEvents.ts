@@ -295,8 +295,8 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
   let trapped=false;
   const capture=()=>{if(trapped)return;trapped=true;const name=origin.projectileName?.slice(0,90)||'Projectile';
     const id=crypto.randomUUID();
-    sheet={...sheet,statuses:[...sheet.statuses||[],{id,name:'Sabitlendi · '+name,tags:['Trapped Projectile'],description:'Envantere al veya düşür.',active:true,effects:[],duration:'1',durationType:'battle',
-      actions:[{id:crypto.randomUUID(),name:'Projectile',manualOutcome:true,description:'Envantere al veya düşür.',maxUsage:'1',usageRemaining:'1',cost:'',options:[{label:'Envantere al',creates:name},{label:'Düşür',resultText:'Düşürüldü'}],automation:{conditions:[],costs:[],gains:[],statuses:[]}}]}]};
+    sheet={...sheet,statuses:[...sheet.statuses||[],classifyStatus({id,name:'Sabitlendi · '+name,tags:['Trapped Projectile'],description:'Envantere al veya düşür.',active:true,effects:[],duration:'1',durationType:'battle',
+      actions:[{id:crypto.randomUUID(),name:'Projectile',manualOutcome:true,description:'Envantere al veya düşür.',maxUsage:'1',usageRemaining:'1',cost:'',options:[{label:'Envantere al',creates:name},{label:'Düşür',resultText:'Düşürüldü'}],automation:{conditions:[],costs:[],gains:[],statuses:[]}}]},policies)]};
     statuses.push(id);
   };
   const redirects:Operation[]=[];
@@ -583,14 +583,15 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
       const data=op.status;
       if(op.mechanic==='bladeClone'){
         const clone=bladeClone(op.amount??0);
-        sheet={...sheet,statuses:[...sheet.statuses||[],clone]};
+        sheet={...sheet,statuses:[...sheet.statuses||[],classifyStatus(clone,policies)]};
         statuses.push(clone.id);messages.push(clone.name);continue;
       }
       if(data.tags?.includes('Infection Vision Link')){vision=true;messages.push('İki tur duvar arkası görüş');continue;}
       if(data.tags?.includes('Armor Corrosion')&&sheet.tags?.includes('Cüce metali')){messages.push('Cüce metali · Zırh erimesinden etkilenmedi');continue;}
       const prior=data.upgrade?sheet.statuses?.find(s=>s.active!==false&&s.name===data.name):undefined;
       const statusName=prior?data.upgrade!:data.name;
-      const policy=policyFor(data,policies).p;
+      const placement=prior?{name:statusName}:data;
+      const policy=policyFor(placement,policies).p;
       let tags=[...new Set([...(data.tags??infer(statusName)),...(op.spell?['Magic']:[])])];
       if(prior)for(const tag of infer(statusName))if(!tags.includes(tag))tags.push(tag);
       if(op.mechanic==='transform')tags.push('Polymorph');
@@ -604,7 +605,7 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
         sheet={...sheet,statuses:sheet.statuses?.filter(s=>s.id!==prior.id)};
       }
       const id=crypto.randomUUID();
-      const next:CharacterStatus={id,ruleId:data.ruleId,folderId:null,...(data.forceHeavy?{forceHeavy:true}:{}),...(data.armorSuppressedUntilTurn?{armorSuppressedUntilTurn:true}:{}),name:statusName,description:data.description||'',active:true,
+      const next:CharacterStatus={id,ruleId:policyFor(placement).id,folderId:null,...(data.forceHeavy?{forceHeavy:true}:{}),...(data.armorSuppressedUntilTurn?{armorSuppressedUntilTurn:true}:{}),name:statusName,description:data.description||'',active:true,
         duration:String(data.rounds||1),durationType:data.rounds?'round':'battle',durationEndBehavior:'delete',
         ...(data.speech?{nextAttackSpeech:true}:{}),
         ...(data.capture==='store'&&op.amount?{storedDamage:op.amount,name:'Depolanan hasar +'+op.amount}:{}),

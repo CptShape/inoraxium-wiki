@@ -559,7 +559,7 @@ const EffectsEditor: React.FC<EffectsEditorProps> = ({ effects, onChange, autoSt
           <div key={effect.id || index} className="grid gap-2 rounded-md border border-indigo-900/30 bg-black/25 p-2 md:grid-cols-[auto_1fr_180px_auto]">
             <span className="rounded border border-indigo-700/50 bg-indigo-900/30 px-3 py-2 text-xs font-semibold text-indigo-200">{autoStatus ? 'Auto' : 'Apply'}</span>
             <input className={inputClass} value={effect.statusName || effect.statusEntry?.name || 'Imported Status'} readOnly />
-            {character ? <select aria-label="Status folder" className={inputClass} value={effect.statusFolderId || ''} onChange={e => updateEffect(index, { statusFolderId: e.target.value || null })}><option value="">Uncategorised</option>{statusRoots(statusCategories(character.statusFolders)).map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}</select> : <input className={inputClass} value="Choose category after import" readOnly />}
+            {character ? <select aria-label="Status folder" className={inputClass} value={effect.statusFolderId || ''} onChange={e => updateEffect(index, { statusFolderId: e.target.value || null })}><option value="">Automatic · From status</option>{statusRoots(statusCategories(character.statusFolders)).map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}</select> : <input className={inputClass} value="Choose category after import" readOnly />}
             <button type="button" className={dangerButtonClass} onClick={() => onChange(effects.filter((_, effectIndex) => effectIndex !== index))}>
               <Trash2 size={14} />
             </button>

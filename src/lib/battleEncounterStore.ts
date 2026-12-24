@@ -733,6 +733,7 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
             const link={target:row,stamp:data.createdAt,effect};
             holder.next={...holder.next,statuses:[...holder.next.statuses||[],{
               id:crypto.randomUUID(),battleId:id,name:ops[0].status!.name,description:'Savaş takibi',effects:[],
+              removal:{dispel:false,cleanse:false},
               duration:'1',durationType:'battle',durationEndBehavior:'delete',hidden:true,active:true,
               ...(upkeep?{sustain:{...link,ap:upkeep}}:{extraTurn:{...link,type:mechanic==='extraCombat'?'combat' as const:mechanic==='extraMovement'?'movement' as const:'reaction' as const}})
             }]};
@@ -838,9 +839,9 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
               }
               const linkedRows=[...new Set([...(link==='Shield Owner'?[]:active?.linkedRows||[]),row])];
               actor.next={...actor.next,statuses:[...(actor.next.statuses||[]).filter(s=>!active||s.id!==active.id),
-                {id:crypto.randomUUID(),folderId:null,name:link==='Shield Owner'?'Spell Shield · '+protectedName:'Forced Therianthropy · Bağ ×'+linkedRows.length,
+                classifyStatus({id:crypto.randomUUID(),folderId:null,name:link==='Shield Owner'?'Spell Shield · '+protectedName:'Forced Therianthropy · Bağ ×'+linkedRows.length,
                 description:link==='Shield Owner'?protectedName+' korunuyor. Yeni kalkan önceki korumayı kaldırır.':'Bağlı hedefler',active:true,durationEndBehavior:'delete',
-                tags:[link],battleId:id,linkedRows,effects:[],duration:'1',durationType:link==='Shield Owner'?'long-rest':'battle'}]};
+                tags:[link],battleId:id,linkedRows,effects:[],duration:'1',durationType:link==='Shield Owner'?'long-rest':'battle'},systemFor(actor.next)?.statusRules)]};
             }
           }
           details.push(data.name+' · '+result.summary);

@@ -58,7 +58,7 @@ export function expireVision(before:CharacterData,after:CharacterData,row:string
  const token=marker('Pox-Seer · Uzatma fırsatı','Pox Renewal');
  const message:BattleMessage={title:'Pox-Seer · 1 tur uzat',text:'Maksimum HP’nin %10’unu harca ve Unknown Disease için yeni hedef seç.',
   groups:[{label:'Uzat',limit:1,fixed:{row,stamp,sourceStamp:stamp,link:token.id},effects:[{kind:'status',mechanic:'poxRenew',status:{name:'Pox-Seer'}}]}]};
- return {sheet:{...after,statuses:[...after.statuses||[],token]},message};
+ return {sheet:{...after,statuses:[...after.statuses||[],classifyStatus(token,systemFor(after)?.statusRules)]},message};
 }
 export function renewVision(c:CharacterData,token:CharacterStatus){
  const hp=combatSnapshot(c).vitals.hp,cost=Math.floor(hp.max/10);

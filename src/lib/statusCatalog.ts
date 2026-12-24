@@ -38,8 +38,19 @@ export function checkPolicies(policies:Record<string,StatusPolicy>={}){
   }
 }
 const fold=(s:string)=>s.normalize('NFC').trim().toLocaleLowerCase('tr-TR').replace(/\s+/g,' ');
+// A generated label may include a target, a weapon, a numeric value or a link count.
+// Keep those details on the instance, never in the shared rule or catalog title.
+function templateName(name:string){
+ for(const prefix of ['Age Manipulation','Terror of Sibbir','Sabitlendi','Yakalandı','Duvar arkası görüş','Spell Shield']){
+   if(name.startsWith(prefix+' · '))return prefix==='Spell Shield'?'Spell Shield · Kaynak':prefix;
+ }
+ if(/^Forced Therianthropy · Bağ ×\d+$|^Dönüşüm ×\d+$/.test(name))return 'Forced Therianthropy · Bağ';
+ if(/^Vordigor · Klon \(\d+\)$/.test(name))return 'Vordigor · Klon';
+ if(/^Depolanan hasar \+\d+$/.test(name))return 'Depolanan hasar';
+ return name;
+}
 export function statusKey(name:string){
- const n=fold(name);
+ const n=fold(templateName(name));
  if(n==='kanama'||n==='bleed'||n==='bleeding')return 'bleed';
  let h=2166136261;
  for(let i=0;i<n.length;i++)h=Math.imul(h^n.charCodeAt(i),16777619);
@@ -112,6 +123,22 @@ export function withStatus(list:CharacterStatus[],entry:CharacterStatus,policy?:
 export const bloodNames=['Blood Level (Slight weakness)','Blood Level (Dizzy)','Blood Level (Extreme Weakness)','Blood Level (Organ Failure)','Unconscious'];
 // Source classifications for statuses emitted directly in code (no stored action template).
 const automatic:Record<string,[string[],SourceLevel?]>={
+ 'Calming Melody':[['Mental','Magic'],3],'Irritating Melody':[['Mental','Magic'],3],
+ 'Happy Melody':[['Mental','Magic'],3],'Sad Melody':[['Mental','Magic'],3],
+ 'Unknown Melody':[['Mental','Magic'],3],'SLEEP':[['Sleep','Mental','Control','Magic'],3],
+ 'TAUNT':[['Taunt','Mental','Magic'],3],'FRIEND':[['Mental','Magic'],3],'HOPELESS':[['Mental','Magic'],3],
+ 'Encouriging Speech':[['Magic'],2],'Art of Ambience':[['Magic'],2],'Silent Ades':[['Magic'],4],
+ 'Unfortissimo':[['Magic'],3],'Kadim Tanrıların Laneti':[['Curse','Debuff'],5],
+ 'Sandevistan · 2 tur Stun':[['Stun','Skip Turn','Debuff']],'Arcanic Psikoz':[['Mental','Debuff']],
+ 'Aerofall · Arıza':[['Equipment','Debuff']],'Aerofall · Kontrol kaybı':[['Equipment','Debuff']],
+ 'Marshall’s Overlook':[['Overlook','Magic'],4],'Yeşil mühür':[['Intercept','Magic'],4],
+ 'Corpse Vessel · İçeride':[['Corpse Vessel','Magic'],4],'Corpse Vessel · Kritik':[['Corpse Critical','Magic'],4],
+ 'Blight Forged':[['Disease','Debuff']],'Pox-Seer · Uzatma fırsatı':[['Pox Renewal']],
+ 'Duvar arkası görüş':[['Infection Vision','Vision','Buff']],
+ 'Vordigor · Klon':[['Blade Clone','Equipment']],'Sabitlendi':[['Trapped Projectile']],
+ 'Yakalandı':[['Captured Spell']],'Depolanan hasar':[[]],
+ 'Spell Shield · Kaynak':[['Shield Owner']],'Forced Therianthropy · Bağ':[['Concentration']],
+
  'Sandevistan':[['Sandevistan','Buff','Equipment']],'Wrath · Ücretsiz saldırı kullanıldı':[['Opportunity Spent']],
  'Tempting Ray':[['Magic','Tempting Ray'],4],'I.E.C. · İlk saldırı yapıldı':[['Coils Used']],
  'Pox-Seer':[['Vision','Pox-Seer','Magic'],4],'Body Elasticity':[['Body Elasticity']],
@@ -157,7 +184,7 @@ export function catalogOf(sheets:CharacterData[],bind=false,includeRuntime=false
    if(['status','statusEntry','statuses','entry'].includes(key)&&typeof x.name==='string'&&x.name.trim()){
      const id=typeof x.ruleId==='string'&&/^(st_[a-z0-9]+|bleed|custom_[a-f0-9-]+)$/.test(x.ruleId)?x.ruleId:statusKey(x.name);
      if(bind)x.ruleId=id;
-     const r=row(x.name,id);
+     const r=row(templateName(x.name),id);
      if(!id.startsWith('custom_')&&statusKey(r.name)!==statusKey(x.name)&&id!=='bleed')throw Error('Statü kimliği çakışıyor');
      r.count++;add(r.uses,source);
      const origin=typeof x.spellLevel==='number'?x.spellLevel:level;
