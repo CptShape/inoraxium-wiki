@@ -8619,7 +8619,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
               id,name,value:finalContext[id] ?? 0,immunity:immunities.has(id)
             }))}/>} key={selectedCharacter.id + lastImport+String(testing)+practiceId} latest={lastImport} sheet={sheet} choices={choices} renderAction={actionButtons}
               openImport={isCharacterOwner&&!testing ? () => setStudio('import') : undefined}
-              resources={view?<Resources {...view} preview={meterPreview} down={downed} pressureFloor={has(sheet.statuses,'Sandevistan')} change={isCharacterOwner&&!testing&&!castBusy?changeBar:undefined}/>:undefined}
+              resources={view?<Resources {...view} preview={meterPreview} down={downed}/>:undefined}
               openTab={(source,entry)=>{if(source==='statuses'){chooseStatusCategory(null);if(entry)setOpenStatusId(entry.id)}
               if(entry&&source==='inventory')setActiveInventoryCategoryId(null);
               if(entry&&source==='spells')setActiveSpellCategoryId(null);

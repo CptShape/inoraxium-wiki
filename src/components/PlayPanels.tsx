@@ -11,64 +11,6 @@ import { thresholds } from '../lib/combatRules';
 import { thresholdsFor } from '../lib/personalRules';
 import type { CastReport } from './CharacterDesk';
 
-type Change = (id: string, value: string) => void;
-export function MeterAdjust({
-  bar,
-  change,
-  floor,
-}: {
-  bar: Sheet['bars'][number];
-  change: Change;
-  floor: number;
-}) {
-  const [text, input] = useState('');
-  const value = Number(bar.currentValue);
-  const set = (n: number) => {
-    if (!Number.isFinite(n)) return;
-    change(
-      bar.id,
-      String(
-        Math.max(
-          floor,
-          Math.min(bar.id === 'bar_exhaustion' ? 4 : bar.id.startsWith('bar_death') ? 3 : Infinity, n),
-        ),
-      ),
-    );
-  };
-  return (
-    <form
-      className="play-adjust"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (/^[+-]?\d+$/.test(text)) {
-          set(/^[+-]/.test(text) ? value + Number(text) : Number(text));
-          input('');
-        }
-      }}
-    >
-      <button type="button" disabled={value <= floor} aria-label={bar.name + ' −1'} onClick={() => set(value - 1)}>
-        −
-      </button>
-      <input
-        type="text"
-        aria-label={bar.name + ' düzeltme'}
-        value={text}
-        placeholder="±"
-        title="Örneğin −250 düşürür, +150 ekler, 100 değeri doğrudan ayarlar. Enter ile uygula."
-        onChange={(e) => input(e.target.value.replace('−', '-'))}
-      />
-      {text ? (
-        <button type="submit" disabled={!/^[+-]?\d+$/.test(text)}>
-          ↵
-        </button>
-      ) : (
-        <button type="button" aria-label={bar.name + ' +1'} onClick={() => set(value + 1)}>
-          +
-        </button>
-      )}
-    </form>
-  );
-}
 export function ThresholdHint({ sheet, id }: { sheet: Pick<Sheet, 'core' | 'bars'>; id: string }) {
   const b = sheet.bars.find((b) => b.id === id);
   const hit = (id === 'bar_blood' && sheet.core?.blood ? thresholdsFor(sheet.core.blood) : thresholds[id])?.find(

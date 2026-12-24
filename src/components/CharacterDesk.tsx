@@ -485,10 +485,10 @@ export function PlayDesk({status,report,receipt,reroll,layouts,layout,hover,reso
  const side=<><PlayConditions sheet={sheet} control={status} visible={s=>visible(s,'statuses')} open={()=>openTab('statuses')}/><PassiveList sheet={sheet} visible={visible}/>{resistanceList}</>;
  return <div className="play-desk pp-board">
  <aside data-show={mobile}>
+ <header><h3><HeartPulse/> Resources</h3><button aria-label="Edit resources" onClick={()=>openTab('attributes')}><Pencil size={15}/></button></header>
  <button className="pp-mini" aria-expanded={mobile} onClick={()=>showMobile(!mobile)}>
  {['bar_hp','bar_armor','ac','bar_cap','bar_map','bar_rap'].map((k,i)=><span key={k}><small>{['HP','Armor','AC','CAP','MAP','RAP'][i]}</small><b>{k==='ac'?sheet.values.ac:sheet.bars.find(b=>b.id===k)?.currentValue??'—'}</b></span>)}<b>{mobile?'▴':'▾'}</b>
  </button>
- <header><h3><HeartPulse/> Resources</h3><button aria-label="Edit resources" onClick={()=>openTab('attributes')}><Pencil size={15}/></button></header>
  {resources??sheet.bars.map(b=><div key={b.id} className="desk-meter">{b.name} · {b.currentValue}</div>)}
  <div className="pp-aside">{side}</div>
  <details className="pp-mobile-side"><summary>Statuses · Passives · Resistances</summary>{side}</details>
@@ -521,7 +521,7 @@ export function PlayDesk({status,report,receipt,reroll,layouts,layout,hover,reso
  dialog={comboDialog} show={showComboDialog} render={(row,stepId)=><>{manualRolls(row)}{renderAction(row.entry,row.action,row.source,stepId)}</>}/>
  {!isCombo&&<>
  {Array.from(cards,([group,rows])=><article className="play-action" key={group}>
- {rows.length>1&&<div className="pp-group"><b>{rows[0].entry.name}</b><small>{category(rows[0])} · {rows.length}</small></div>}
+ <div className="pp-group"><b>{rows[0].entry.name}</b><small>{category(rows[0])} · {rows.length}</small></div>
  {rows.map(r=>{
  const {entry,source,action}=r,id=rowKey(r),open=expanded.includes(id),check=checks.get(id)!;
  return <div className="play-mode" role="group" aria-label={actionTitle(entry,action)} key={id} data-key={id} data-open={open}
@@ -529,7 +529,7 @@ export function PlayDesk({status,report,receipt,reroll,layouts,layout,hover,reso
  <div className="pp-head">
  {pin&&<button className="pp-star" aria-label={'Favorite · '+actionTitle(entry,action)} aria-pressed={pins.includes(id)} onClick={()=>pinIt(id)}><Star size={16} fill={pins.includes(id)?'currentColor':'none'}/></button>}
  <button className="pp-title" aria-expanded={open} onClick={()=>toggle(id)}>
- <strong>{rows.length>1?action.name:actionTitle(entry,action)} {open?'▴':'▾'}</strong>
+ <strong>{action.name?.trim()&&fold(action.name)!==fold(entry.name)?action.name:source==='spells'&&action.isSpellCast!==false?'Cast':'Use'} {open?'▴':'▾'}</strong>
  <small>{category(r)} · {actionKind(entry,action)} · {check.state}{check.action.usageRemaining?' · ×'+check.action.usageRemaining:''}</small></button>
  </div>
  {open&&<div className="pp-copy"><p>{action.description||entry.description}</p>{action.description&&entry.description&&!action.description.includes(entry.description)&&<details><summary>{entry.name}</summary><p>{entry.description}</p></details>}</div>}
@@ -542,7 +542,7 @@ export function PlayDesk({status,report,receipt,reroll,layouts,layout,hover,reso
  </div>
  })}
  </article>)}
- {passive.map(f=><article key={f.id} className="play-action"><small>{f.group} · Passive</small><h4>{f.name}</h4><p>{f.description}</p></article>)}
+ {passive.map(f=><article key={f.id} className="play-action"><div className="pp-group"><b>{f.name}</b><small>{f.group} · Passive</small></div><p className="pp-passive-copy">{f.description}</p></article>)}
  {!shown.length&&!passive.length&&<div className="desk-empty"><button onClick={clear}>No matching actions · Reset filters</button></div>}</>}
  </section></div>
 }

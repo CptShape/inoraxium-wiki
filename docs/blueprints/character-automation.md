@@ -187,7 +187,8 @@ Battle Tracker ve çoklu ekran testleri için `demo-tracked-battles` Firestore e
 
 ## Play araçları ve değişken kaynaklar
 
-- **Ready** filtresi ve aksiyon satırı aynı `inspectPlay` sonucunu kullanır. Oyuncu bir mod seçmediyse kullanılabilen ilk seçenek görünür. Elle seçilen modda kaynak eksikse başka bir ödeme yöntemine otomatik geçilmez. Kaynak düzeltmesine `+150` veya `-250` yazıp Enter ile farkı uygula. İşaretsiz sayı mevcut değerin yerini alır.
+- Play her kaynağı, filtreleme sonrası tek bir aksiyon kalsa da kendi başlığıyla gösterir. Başlıkta kaynak adı, satırda aksiyon adı yer alır.
+- **Ready** filtresi ve aksiyon satırı aynı `inspectPlay` sonucunu kullanır. Oyuncu bir mod seçmediyse kullanılabilen ilk seçenek görünür. Elle seçilen modda kaynak eksikse başka bir ödeme yöntemine otomatik geçilmez. Kaynağın güncel değerini düzenlemek için Resources bölümünde ilgili bara tıkla.
 - **Test Mode** ardışık Play ve Combo kullanımlarını karakterin geçici kopyasında işler. Bir hedef grubunu tek test hedefine uygular. **Next turn** test turunu ilerletir. **Reset test** canlı değerlerden yeni bir kopya alır. Play'den çıkınca deneme biter. Test aksiyonları kayıt, Discord, Battle Chat ve gerçek reroll havuzunu değiştirmez. Üst menüdeki gerçek zaman kontrolleri canlı kalır.
 - **Last Action** aktörün kullanımını ve Battle Chat üzerinden hedefe uygulama durumunu gösterir. Başarısız gönderimi açık savaşta aynı işlem kimliğiyle yeniden gönder. Bu işlem zarı, kaynak harcamasını veya hedefe uygulamayı tekrarlamaz.
 - **Sheet Health Check** sabit bağları, seçenekleri, zar referanslarını, kullanımları ve combo adımlarını denetler. Bu kontrol açıklamadaki oyun kuralının doğru yorumlandığını garanti etmez. **Modifier Breakdown** etkin değeri temel formül ve kaynak katkılarıyla karşılaştırır.
