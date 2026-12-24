@@ -346,7 +346,7 @@ export function ActionButtons({ refillSpell, reroll, instrument, values, modifie
     </div>
     {editable && <div className="desk-tools">
       <button title="Edit action" aria-label={'Edit action ' + action.name} onClick={() => edit({...ref, option:index})}><Pencil size={14}/>Edit</button>
-      {plan && <button className="hero-btn" disabled={!!reason || busy} onClick={() => plan.extraTargetAP ? setSelecting(true) : (base.mechanic!=='sessionIncome'||window.confirm('Yeni oturum başladı mı? '+base.description))&&(base.mechanic!=='freeBlade'||window.confirm(action.name+' · Koşul gerçekleşti mi? Lanet kaldırılacak.'))&&cast(ref, 1,index,units,ingredients,customText)}><Sparkles size={14}/>{action.instrumentAction === 'bonus-damage' ? 'Hesapla' : source === 'spells' && action.isSpellCast !== false ? 'Cast' : 'Use'}</button>}
+      {plan && <button className="hero-btn" disabled={!!reason || busy} onClick={() => plan.extraTargetAP ? setSelecting(true) : (base.mechanic!=='sessionIncome'||window.confirm('Bu oturumun gelirini al? '+base.description))&&(base.mechanic!=='freeBlade'||window.confirm(action.name+' · Koşul gerçekleşti mi? Lanet kaldırılacak.'))&&cast(ref, 1,index,units,ingredients,customText)}><Sparkles size={14}/>{action.instrumentAction === 'bonus-damage' ? 'Hesapla' : source === 'spells' && action.isSpellCast !== false ? 'Cast' : 'Use'}</button>}
     </div>}
     {editable&&base.mechanic==='infection'&&refillSpell&&'totalUsage' in entry&&entry.totalUsage&&<button type="button" disabled={busy||Number(entry.usageRemaining)>=Number(entry.totalUsage)} onClick={refillSpell}>Üretim hakkı +1</button>}
     {selecting && editable && plan?.extraTargetAP && <TargetDialog effects={effects} entry={entry} action={action} choices={choices} inCombat={inCombat}
@@ -384,7 +384,7 @@ export function PlayDesk({ resources,inventoryFolders,testing,pins,pin,combos, c
   const isCombo = filter==='Combo';
   const filters = ['All','Ready','Favorites',...Object.values(sourceLabels),'Combo'];
   const passive=(sheet.features||[]).filter(f=>visible(f,'features')&&f.active!==false&&!f.actions?.length&&
-    (filter===sourceLabels.features||filter==='All'&&search.trim())&&kind==='All'&&fold(f.name+' '+f.group+' '+f.description).includes(fold(search)));
+    (filter===sourceLabels.features||filter==='Favorites'&&f.favorite||filter==='All'&&search.trim())&&kind==='All'&&fold(f.name+' '+f.group+' '+f.description).includes(fold(search)));
   const manualRolls = ({entry,action,source}:ActionRow) => !testing && !("locked" in entry&&entry.locked) && !action.automation && (action.macros || []).map((macro,i) =>
     <button key={macro.id} onClick={()=>roll(entry,action,source,i)}><Dices size={15}/>{macro.name || macro.formula}</button>);
   const entries:ActionRow[] = sources.flatMap(source => (sheet[source]||[]).filter(e => visible(e, source)).flatMap(entry =>

@@ -1,3 +1,4 @@
+import {runTalents} from './talents';
 import {runPassives} from './spellTriggers';
 import type {CharacterData,CharacterStatus} from '../types/character';
 import {systemFor} from './characterSystems';
@@ -27,6 +28,7 @@ export function expiredStatuses(before:CharacterStatus[]=[],after:CharacterStatu
 // it uses normal armor, resistance and shield rules without emitting a recursive event.
 export function runStatusEvent(initial:CharacterData,event:StatusEvent,options:Options={}):CharacterData {
   if(event==='turn-start'||event==='turn-end'||event==='damage'||event==='cast')initial=runPassives(initial,event,options);
+  if(event==='turn-start'||event==='turn-end'||event==='damage'||event==='cast'||event==='kill'||event==='long-rest')initial=runTalents(initial,event,options);
   const policies=systemFor(initial)?.statusRules;
   const ending=event==='expire'||event==='dispel';
   const candidates=ending?options.eligible||[]:(initial.statuses||[]).filter(s=>

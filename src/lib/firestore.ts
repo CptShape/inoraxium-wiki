@@ -1,3 +1,4 @@
+import {assertClaim} from './talents';
 import { saveVersion,saveLocalVersion } from './sheetVersions';
 import { sameField, applySheetEdit, type SheetEdit } from './sheetEdit';
 import {
@@ -1796,6 +1797,11 @@ export async function commitSheetEdit(character: CharacterData, uid: string | nu
       const snapshot = await tx.get(ref);
       if (!snapshot.exists()) throw Error('Karakter bulunamadı.');
       const current = snapshot.data() as CharacterData;
+      if(edit.after.talentState?.claims?.some(id=>!edit.before.talentState?.claims?.includes(id))&&current.systemId){
+        const system=(await tx.get(fs.doc(fs.db,'characterSystems',current.systemId))).data();
+        if(!system)throw Error('Sistem bulunamadı.');
+        assertClaim({...current,id:character.id},edit.before,edit.after,system);
+      }
       const merged = applySheetEdit(current,edit);
       if(!sameField(merged,current)) saveVersion(tx,fs.doc(fs.collection(ref,'versions')),current,Object.keys(edit.after));
       const patch = Object.fromEntries((Object.keys(edit.after) as (keyof CharacterData)[])

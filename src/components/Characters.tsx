@@ -1,3 +1,5 @@
+import {catchUp,runTalents,syncTalents,sessionFor,experimentResult,type TalentState} from '../lib/talents';
+import {sameField} from '../lib/sheetEdit';
 import {runPassives} from '../lib/spellTriggers';
 import {SpellDesk} from './SpellDesk';
 import {placement,spellGroups,spellFields,mechanic as spellMechanic} from '../lib/spellBook';
@@ -200,6 +202,7 @@ interface RollResult {
 
 const replayRoll = new WeakMap<RollResult, () => RollResult>();
 interface LastRoll {
+  experiment?:import('../types/character').CharacterAction['experiment'];passed?:boolean;
   reportId?: string;
   snapshot: string;
   repeat: () => void | Promise<false | undefined | void>;
@@ -1007,6 +1010,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     setAddingStatus(false);setOpenStatusId(null);setStatusQuery('');setStatusFilter('all');
   };
   const [expandedStatusActionDescriptions, setExpandedStatusActionDescriptions] = useState<string[]>([]);
+  const [talentState,setTalentState]=useState<TalentState>();
   const [features,setFeatures]=useState<import('../types/character').CharacterFeature[]>([]);
   const [charGeneralItems, setCharGeneralItems] = useState<CharacterGeneralItem[]>([]);
   const [expandedGeneralItemDescriptions, setExpandedGeneralItemDescriptions] = useState<string[]>([]);
@@ -1291,6 +1295,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     if (!fields || fields.has('statuses')) setCharStatuses(selectedCharacter.statuses || []);
     if (!fields || fields.has('statusFolders')) setStatusFolders(selectedCharacter.statusFolders || []);
     if (!fields) chooseStatusCategory(null);
+    if (!fields || fields.has('talentState')) setTalentState(selectedCharacter.talentState);
     if (!fields || fields.has('features')) setFeatures(selectedCharacter.features||[]);
     if (!fields || fields.has('generalItems')) setCharGeneralItems((selectedCharacter.generalItems || []).map(normalizeGeneralItem));
     if (!fields || fields.has('inventory')) setCharInventory(selectedCharacter.inventory || []);
@@ -1711,7 +1716,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
   const canManageViewAccess = !!selectedCharacter && (manageAll || isSelectedCharacterOwnedByUser || isSelectedCharacterControlledByUser);
   const isCharacterOwner = !!selectedCharacter && (temporary || embeddedBattleDm || manageAll || isSelectedCharacterOwnedByUser || isSelectedCharacterControlledByUser);
   const canEditInventory = isCharacterOwner;
-  const sources=rerollSources({features,inventory:charInventory,statuses:charStatuses,rerolls:bank,battleResources:battle} as CharacterData);
+  const sources=rerollSources({features,inventory:charInventory,statuses:charStatuses,rerolls:bank,battleResources:battle} as CharacterData,lastRoll?.experiment,lastRoll?.passed);
   const rerolls=sources.reduce((n,s)=>n+s.count,0);
   const rerollButton = lastRoll && isCharacterOwner && isViewingSheet ? (
     <div><button className="reroll-btn" disabled={rerolls < 1 || castBusy}
@@ -1720,6 +1725,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
       title="Son zar grubunu yeniden at. AP veya kullanım hakkı tekrar harcanmaz."
       onClick={async () => {
         if (rerolls < 1 || pendingCast.current) return;
+        if(s.key.startsWith('experiment:')&&lastRoll.passed===undefined&&!window.confirm('Deney başarısız oldu mu?'))return;
         if (lastRoll.snapshot !== JSON.stringify([charInventory,charStatuses])) {
           setLastRoll(undefined);
           setActionNotice('Ekipman veya statüler değişti. Önceki zar korunuyor, hak harcanmadı.');
@@ -1989,7 +1995,8 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     const announce=(message:StatusNotice)=>notices.push(message);
     let timed:CharacterData={...selectedCharacter,core,bars,statuses:charStatuses,inventory:charInventory,
       spells:charSpells,mainAttributes:mainAttrs,secondaryAttributes:secondaryAttrs,otherAttributes:otherAttrs,skills,resistances,
-      tags:charTags,features,generalItems:charGeneralItems,battleResources:battle};
+      tags:charTags,features,economy:{gold,accounts},generalItems:charGeneralItems,battleResources:battle};
+    if(changes.battle&&inCombat)timed=runTalents({...timed,inventory:rewardStock(charInventory,features,'end')},'battle-end',{announce,ask:m=>window.confirm(m)});
     if(changes['long-rest'])timed=runStatusEvent(timed,'long-rest',{announce});
     else if(changes['short-rest'])timed=runStatusEvent(timed,'short-rest',{announce});
     else if(changes.round===1&&!embeddedMode){
@@ -2046,6 +2053,8 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
       .filter((status): status is CharacterStatus => Boolean(status));
     timed=announceExpiry({...timed,statuses:after},expiredStatuses(before,after),{announce});
     setCharStatuses(changes.battle?endEngineerBattle(timed.statuses||[]):timed.statuses||[]);
+    if(timed.features&&timed.features!==features)setFeatures(timed.features);
+    if(timed.economy&&timed.economy.gold!==gold)setGold(timed.economy.gold);
     if(timed.inventory&&timed.inventory!==charInventory)setCharInventory(timed.inventory);
     if(timed.bars&&timed.bars!==bars)setBars(timed.bars);
     if(timed.spells&&timed.spells!==charSpells)setCharSpells(timed.spells);
@@ -2193,7 +2202,6 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
   };
 
   const exitCombat = () => {
-    if(inCombat)setCharInventory(items=>rewardStock(items,features,'end'));
     setCharStatuses(prev=>endEngineerBattle(prev.filter(s=>!s.removal?.battle)));
     setCharSpells(prev=>expireNotes(prev,true));
     setBars(current => endBattleBars(current, battle));
@@ -5700,6 +5708,11 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     }
     for(const item of newChar.inventory||[])for(const action of item.actions||[])if(action.requiresGearId)action.requiresGearId=itemIds.get(action.requiresGearId)||action.requiresGearId;
     for(const item of newChar.inventory||[])if(item.liquidId)item.liquidId=itemIds.get(item.liquidId)||'';
+    for(const f of newChar.features||[]){
+      f.progress=undefined;
+      f.triggers=f.triggers?.map(t=>t.kind==='item'?{...t,target:itemIds.get(t.target)||t.target}:t);
+      if(f.condition?.item)f.condition={...f.condition,item:itemIds.get(f.condition.item)||f.condition.item};
+    }
     for(const f of newChar.features||[])if(f.rewards)f.rewards={
       start:itemIds.get(f.rewards.start||''),end:itemIds.get(f.rewards.end||'')};
     for (const entry of [...newChar.features||[],...newChar.spells!, ...newChar.inventory!, ...newChar.generalItems!, ...newChar.statuses!]) {
@@ -5790,6 +5803,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
       scripts: charScripts,
       scriptFolders,
       collapsedScriptFolderIds: collapsedScriptFolders,
+      ...(talentState?{talentState}:{}),
       ...(features.length||selectedCharacter?.features?{features}:{}),
       statuses: charStatuses,
       statusFolders:storedStatusFolders,
@@ -5831,6 +5845,31 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
       }
     }
   });
+  const lastGear=React.useRef<{id:string;items:string[]}|null>(null);
+  const talentInput=()=>({...selectedCharacter!,core,mainAttributes:mainAttrs,level:bound?.level??selectedCharacter?.level,features,talentState,inventory:charInventory,bars,tags:charTags,statuses:charStatuses,economy:{gold,accounts}} as CharacterData);
+  const talentOptions={ask:(m:string)=>window.confirm(m),announce:(m:StatusNotice)=>{setActionNotice(m.title+' · '+m.text);onBattleResult?.(m)}};
+  const commitTalents=(t:CharacterData)=>{
+    if(t.features&&!sameField(features,t.features))setFeatures(t.features);
+    if(t.talentState&&!sameField(talentState,t.talentState))setTalentState(t.talentState);
+    if(t.inventory!==charInventory&&t.inventory)setCharInventory(t.inventory);
+    if(t.bars!==bars&&t.bars)setBars(t.bars);
+    if(t.statuses!==charStatuses&&t.statuses)setCharStatuses(t.statuses);
+    if(t.economy&&t.economy.gold!==gold)setGold(t.economy.gold);
+  };
+  const beginTalentBattle=(initial=bars)=>commitTalents(runTalents({...talentInput(),bars:initial,inventory:rewardStock(charInventory,features,'start')},'battle-start',talentOptions));
+  React.useEffect(()=>{
+    if(!selectedCharacter||!isViewingSheet||hydratedId!==selectedCharacter.id||!isCharacterOwner)return;
+    let t=talentInput();
+    t.features=syncTalents(t,system);
+    const items=charInventory.filter(i=>i.equipped&&i.quantity>0).map(i=>i.id);
+    const prev=lastGear.current;
+    lastGear.current={id:t.id,items};
+    if(!testing){
+      if(system)t=catchUp(t,system,talentOptions);
+      if(prev?.id===t.id)for(const id of items)if(!prev.items.includes(id))t=runTalents(t,'equip',talentOptions);
+    }
+    commitTalents(t);
+  },[selectedCharacter,hydratedId,isViewingSheet,isCharacterOwner,system,features,talentState,testing,core,mainAttrs,bound?.level,charInventory,bars,charTags,charStatuses]);
   const syncIndicator = <span className="sheet-live" role="status" data-sync={live.status}>
     {live.status}{live.status==='Kaydedilemedi' && <button onClick={live.retry}>Tekrar dene</button>}
   </span>;
@@ -6480,6 +6519,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
       };
       const view=core?{bars,v:finalContext,attrs,detail:inspect,core}:null;
       const sheet: Sheet = {
+        sessionId:sessionFor(system,selectedCharacter.id)?.id,talentState,
         tags:charTags,curseImmune,core,systemId:selectedCharacter.systemId,
         inCombat,bars,values:finalContext,attributes:core?[...attrs,{id:'gold',name:'Gold',value:String(gold)}]:attrs,
         features, inventoryFolders, spells: charSpells, inventory: charInventory, generalItems: charGeneralItems, statuses: charStatuses,
@@ -6607,8 +6647,10 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
             s.appliedBy={...s.appliedBy,actor:selectedCharacter.name,round:battleRound};
           }
           if(source==='spells'&&used.isSpellCast!==false){
-            const result=runStatusEvent({...selectedCharacter,...sheet,spells:paid.spells,bars:paid.bars,inventory:paid.inventory,statuses:paid.statuses},
+            const result=runStatusEvent({...selectedCharacter,...sheet,features:paid.features,economy:{gold:paid.attributeChanges.get('attribute:gold')??gold,accounts},spells:paid.spells,bars:paid.bars,inventory:paid.inventory,statuses:paid.statuses},
               'cast',{ask:m=>window.confirm(m),eligible:sheet.statuses,announce:message=>events.push(message)});
+            paid.features=result.features||paid.features;
+            if(result.economy&&result.economy.gold!==gold)paid.attributeChanges.set('attribute:gold',result.economy.gold);
             paid.spells=result.spells||paid.spells;
             paid.bars=result.bars||paid.bars;
             paid.statuses=result.statuses||[];
@@ -6620,6 +6662,15 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
             if(paid.statuses.some(s=>!sheet.statuses.some(x=>x.id===s.id)))watched=runPassives(watched,'status',opts);
             watched=runPassives(watched,'threshold',opts);
             paid.spells=watched.spells||paid.spells;paid.bars=watched.bars||paid.bars;
+          }
+          {
+            const options={before:{...selectedCharacter,...sheet},ask:(m:string)=>window.confirm(m),announce:(m:StatusNotice)=>events.push(m)};
+            let t={...options.before,...paid,economy:{gold:paid.attributeChanges.get('attribute:gold')??gold,accounts}} as CharacterData;
+            if(used.category==='Attack')t=runTalents(t,'attack',options);
+            if(used.craftType||used.mechanic==='craftAmmo')t=runTalents(t,'craft',options);
+            t=runTalents(t,'threshold',options);
+            paid.features=t.features||paid.features;paid.inventory=t.inventory||paid.inventory;paid.statuses=t.statuses||paid.statuses;paid.bars=t.bars||paid.bars;
+            if(t.economy&&t.economy.gold!==gold)paid.attributeChanges.set('attribute:gold',t.economy.gold);
           }
           // Reuse the paid state and original inputs. Only the new roll's consequences survive.
           const finishCast = async (again:boolean) => {
@@ -6743,6 +6794,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
               setOtherAttrs(otherAttrs.map(apply));
               setResistances(resistances.map(apply));
               if(next.features&&!again)setFeatures(next.features);
+              if(next.talentState)setTalentState(next.talentState);
               if(next.generalItems.length)next.inventory=[...next.inventory,...next.generalItems.map(i=>({...i,folderId:destination(inventoryFolders,'Unimportant')}))];
               setCharGeneralItems([]);
               setCharSpells(next.spells);
@@ -6783,6 +6835,10 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
               summary = count + ' hedef · ' + summary;
             }
             if(blockedStatuses.length)summary+=' · '+blockedStatuses.join(' · ');
+            if(used.experimentDC!=null&&eventRolls[0]){
+              eventRolls[0].dc=used.experimentDC;
+              summary+=' · DC '+used.experimentDC+' · '+(experimentResult(used,eventRolls[0].value)?'Başarılı':'Başarısız');
+            }
             const report: CastReport = {
               summary: again ? 'Reroll · ' + summary : summary,
               id: crypto.randomUUID(), stepId, key: actionKey(ref), title: actionTitle(entry, used), instructions, details, discord: '',
@@ -6792,7 +6848,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
               return;
             }
             setLastRoll(rolls.some(r=>replayRoll.has(r)) ? {
-              reportId: report.id, snapshot: JSON.stringify([inventoryAfterRoll,statusesAfterRoll]), repeat: () => finishCast(true),
+              experiment:used.experiment,passed:experimentResult(used,eventRolls[0]?.value), reportId: report.id, snapshot: JSON.stringify([inventoryAfterRoll,statusesAfterRoll]), repeat: () => finishCast(true),
             } : undefined);
             dismissRollPopup();
             setCastReport(report);
@@ -6843,11 +6899,11 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
         return statusQuery.trim().toLowerCase().split(/\s+/).every(t=>haystack.includes(t));
       });
 
-      const attributeEffectHistory: Record<string, Array<{ label: string; value: number; sourceAnchorId?: string }>> = {};
-      const pushAttributeHistory = (targetId: string, label: string, value: number, sourceAnchorId?: string) => {
-        if (!targetId || !Number.isFinite(value) || Math.abs(value) < 0.0001) return;
+      const attributeEffectHistory: Record<string, Array<{ label: string; value: number; sourceAnchorId?: string; operation?:string }>> = {};
+      const pushAttributeHistory = (targetId: string, label: string, value: number, sourceAnchorId?: string,operation?:string) => {
+        if (!targetId || !Number.isFinite(value) || !operation&&Math.abs(value) < 0.0001) return;
         if (!attributeEffectHistory[targetId]) attributeEffectHistory[targetId] = [];
-        attributeEffectHistory[targetId].push({ label, value, sourceAnchorId });
+        attributeEffectHistory[targetId].push({ label, value, sourceAnchorId,operation });
       };
 
       [...mainAttrs, ...secondaryAttrs, ...skills, ...otherAttrs, ...resistances].forEach((attr) => {
@@ -6898,7 +6954,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
           if (effect.effectType && effect.effectType !== 'attribute') return;
           if (!(effect.active ?? true) || !effect.targetId) return;
           const effectValue = evalCharFormula(effect.value || '0', finalContext, statusLocalContext);
-          pushAttributeHistory(effect.targetId, `${status.name || 'Status'} effect`, effectValue, `status-${status.id}`);
+          pushAttributeHistory(effect.targetId, `${status.name || 'Status'} effect`, effectValue, 'group' in status?`talent-${status.id}`:`status-${status.id}`,effect.operation);
         });
         (status.actions || []).forEach((action) => {
           (action.effects || []).forEach((effect) => {
@@ -6979,6 +7035,10 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
         .sort((left, right) => left.referenceId.localeCompare(right.referenceId));
 
       const jumpToHistorySource = (anchorId: string) => {
+        if(anchorId.startsWith('talent-')){
+          setActiveSheetTab('features');
+          window.requestAnimationFrame(()=>document.getElementById(anchorId)?.scrollIntoView({block:'center'}));return;
+        }
         const element = document.getElementById(anchorId);
         if (element) {
           element.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -7041,7 +7101,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
                           <span className="text-amber-100/85">{entry.label}</span>
                         )}
                         <span className={`font-mono ${entry.value >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
-                          {entry.value >= 0 ? '+' : ''}{entry.value}
+                          {entry.operation&&entry.operation!=='add'?entry.operation+' ':entry.value >= 0 ? '+' : ''}{entry.value}
                         </span>
                       </div>
                     ))}
@@ -7988,8 +8048,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
               finalContext,getCharacterReferenceIds());
             setStartingBattle(false);
             setBattle({...plan.battle,initiative:initiative.total});
-            setBars(plan.bars);
-            setCharInventory(items=>rewardStock(items,features,'start'));
+            beginTalentBattle(plan.bars);
             setInCombat(true);
             setCastReport(null);
             addRollResults(initiative,true);
@@ -8388,8 +8447,8 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
                 }
                 setCharInventory(expireFollowUps);
                 setLastRoll(undefined);
-                if (inCombat) exitCombat();
-                else {setCharInventory(items=>rewardStock(items,features,'start'));setInCombat(true);}
+                if (inCombat) handleEndBattle();
+                else {beginTalentBattle();setInCombat(true);}
                 setActionNotice((inCombat ? 'Savaş dışında AP harcanmaz.' : 'Savaşta AP harcanır.'));
               }}>
               {inCombat ? 'Savaşta · AP açık' : 'Savaş dışı · AP yok'}
@@ -10014,9 +10073,10 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
           </>
           )}
 
-            {activeSheetTab==='features'&&<Talents key={selectedCharacter.id} items={features} change={setFeatures} inventory={charInventory}
+            {activeSheetTab==='features'&&<Talents key={selectedCharacter.id} items={features} change={setFeatures} inventory={charInventory} data={{...talentInput(),inCombat}} choices={choices} values={finalContext} system={system} gear={setCharInventory} setPins={setPins}
+              open={(t,a)=>setStudio({source:'features',entryId:t.id,actionId:a.id})}
               editable={isCharacterOwner} testing={testing} combos={combos} pins={pins}
-              targets={[...mainAttrs,...mainAttrs.map(a=>({id:a.id+'_mod',name:a.name+' MOD'})),...secondaryAttrs,...otherAttrs,...skills,...resistances]}
+              targets={[...mainAttrs,...mainAttrs.map(a=>({id:a.id+'_mod',name:a.name+' MOD'})),...secondaryAttrs,...otherAttrs,...skills,...resistances,...bars.filter(b=>b.mode==='resource').map(b=>({id:b.id+'_current',name:b.name+' · Current'}))]}
               action={(talent,action)=>actionButtons(talent,action,'features')}
               onRemove={keys=>setPins(old=>old.filter(key=>!keys.includes(key)))}
               usage={(a,update)=>renderActionUsageControls(a,update,isCharacterOwner)}

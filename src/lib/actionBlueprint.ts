@@ -1,3 +1,4 @@
+import {compatible,discountCost} from './talents';
 import {instanceParams,withStatus,policyFor,classifyStatus} from './statusCatalog';
 import {systemFor} from './characterSystems';
 import {collapsed,thresholdsFor,bloodState} from './personalRules';
@@ -53,6 +54,7 @@ export type Book = {
 export type Source = keyof Book;
 export type Entry = NonNullable<Book[Source]>[number];
 export interface Sheet extends Book {
+  sessionId?:string;talentState?:import('./talents').TalentState;
   core?:import('./characterSystems').CoreProfile;
   systemId?:string;
   inventoryFolders?:import('../types/character').CharacterEntryFolder[];
@@ -66,6 +68,7 @@ export interface Sheet extends Book {
 import {lastHit,writeHit,type Hit} from './polymorph';
 import {scales,scaleSin,sinCleansing} from './sinomorph';
 export type Target = {
+  discipline?:number;credit?:number;sessionId?:string;claimed?:boolean;
   systemId?:string; riskThresholds?:[number,string][]; bloodDown?:boolean;
   shapeLocked?:boolean; conModifier?:number;
   collar?:boolean;breaths?:number;opportunity?:boolean; hungry?:boolean; insatiable?:boolean;phasing?:boolean;
@@ -112,6 +115,7 @@ export function targets(sheet: Sheet): Target[] {
         has(sheet.statuses,'Silence')||has(sheet.statuses,'Unconscious')||sheet.statuses.some(s=>s.active!==false&&s.spellLevel===4)?'Susturulma, baygınlık veya 4. seviye büyü ışınlanmayı engelliyor.':''}:{}),
       kind: 'bar' as const, id: bar.id, name: bar.name,
       ...(bar.id==='bar_blood'&&sheet.core?.blood?{riskThresholds:thresholdsFor(sheet.core.blood),bloodDown:collapsed(sheet)}:{}),
+      sessionId:sheet.sessionId,claimed:!!sheet.sessionId&&sheet.talentState?.claims?.includes(sheet.sessionId),
       ...(bar.id==='bar_hp'?{systemId:sheet.systemId}:{}),
       base: (sheet.values.bar_exhaustion_current>0||blood?.ap||blood?.movement) && 'level_mod' in sheet.values &&
         (['bar_cap','bar_map'].includes(bar.id)||bar.id==='bar_rap'&&sheet.values.bar_exhaustion_current>1)
@@ -124,6 +128,7 @@ export function targets(sheet: Sheet): Target[] {
       value: sheet.values[attr.id] ?? numberValue(attr.value),
     })),
     ...[...sheet.inventory, ...sheet.generalItems].map(item => ({
+      discipline:sheet.features?.find(f=>f.active!==false&&f.rule==='toolDiscipline')?.discount??(sheet.features?.some(f=>f.active!==false&&f.rule==='toolDiscipline')?10:0),credit:sheet.talentState?.credit?.[item.id]||0,
       ...(sheet.inventory.some(i=>i.id===item.id)?{gear:item as CharacterInventoryItem,potion:isPotionFolder(sheet.inventoryFolders||[],(item as CharacterInventoryItem).folderId),curseImmune:sheet.curseImmune,disabled:gearDisabled(item,sheet.statuses)}:{}),
       kind: 'item' as const, id: item.id, name: item.name, base: item.quantity, value: item.quantity,
     })),
@@ -428,7 +433,22 @@ export function prepareAction(base:CharacterAction,choices:Target[],index=0,unit
       if(n>=2)picked.macros=[{id:base.id,name:n===2?'CON':'INT',formula:n===2?'DC(15, 1d20 + @con_mod)':'DC(18, 1d20 + @int_mod)'}];
     }
   }
-  if(choices.some(t=>t.gear?.scope&&t.gear.equipped&&t.gear.actions?.some(a=>a.id===base.id))&&!picked.scopeApplied){
+  if((base.craftType==='basic'||base.craftType==='repair'||base.mechanic==='craftAmmo'&&!base.craftType)&&!base.materialCredit){
+    const credit:Record<string,number>={};
+    picked.automation!.costs=picked.automation!.costs.map(c=>({...c}));
+    for(const cost of picked.automation!.costs){
+      if(cost.kind!=='item')continue;
+      const target=resolve(cost,choices);
+      if(!target?.discipline||!Number.isSafeInteger(cost.amount)||cost.amount<=0)continue;
+      const price=discountCost(cost.amount,Math.min(100,Math.max(0,target.discipline)),credit[target.id]??target.credit);
+      credit[target.id]=price.credit;cost.amount=price.amount;
+    }
+    if(Object.keys(credit).length){
+      picked.materialCredit=credit; picked.automation!.costs=picked.automation!.costs.filter(c=>c.amount!==0);
+      picked.previewText=[picked.previewText,'Tool Discipline'].filter(Boolean).join(' · ');
+    }
+  }
+  if(base.ranged&&choices.some(t=>t.gear?.scope&&compatible(t.gear,'scope')&&t.gear.equipped&&t.gear.actions?.some(a=>a.id===base.id))&&!picked.scopeApplied){
     picked.macros=picked.macros?.map(m=>/^(Attack|Saldırı)\b/i.test(m.name)?{...m,formula:'('+m.formula+') + 1'}:m);
     picked.scopeApplied=true;
   }
@@ -538,10 +558,16 @@ export function previewAction(entry: Entry, action: CharacterAction, choices: Ta
   if('locked' in entry&&entry.locked)return {reason:entry.lockReason||'Spell locked',changes:new Map()};
   const changes = new Map<string, number>();
   const blocked = (reason: string) => ({ reason, changes: new Map<string, number>() });
+  if(action.mechanic==='sessionIncome'){
+    if(count!==1)return blocked('Oturum geliri bir kez alınabilir.');
+    const current=choices.find(t=>t.sessionId);
+    if(!current)return blocked('Katıldığın açık bir oturum gerekli.');
+    if(current.claimed)return blocked('Bu oturumun geliri alındı.');
+  }
   if(choices.some(t=>t.bloodDown))return blocked('Blood · Baygınken eylem kullanılamaz.');
   if(inCombat&&choices.some(t=>t.kind==='bar'&&t.id==='bar_exhaustion'&&t.base>=3)&&choices.some(t=>t.id==='level_mod'))
     return blocked('Exhaustion • Baygınken eylem kullanılamaz.');
-  if(isAutomation(action.automation)&&(action.mechanic==='reload'||action.options?.length||action.spend||action.automation?.costs?.some?.(r=>r?.scale)||action.automation?.gains?.some?.(r=>r?.scale))){
+  if(isAutomation(action.automation)&&(action.craftType&&!action.materialCredit&&choices.some(c=>c.discipline)||action.mechanic==='reload'||action.options?.length||action.spend||action.automation?.costs?.some?.(r=>r?.scale)||action.automation?.gains?.some?.(r=>r?.scale))){
     if(action.options?.length){
       const modes=action.options.map((_,i)=>previewAction(entry,prepareAction(action,choices,i),choices,inCombat,count));
       return modes.find(m=>!m.reason)??modes[0];
@@ -817,6 +843,10 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
   }
   if(action.creates)generalItems.push({id:freshId(),name:action.creates,quantity:1,macros:[],status:'unequipped',description:entry.name});
   return {
+    talentState: action.materialCredit||action.mechanic==='sessionIncome'?{
+      ...sheet.talentState,...(action.materialCredit?{credit:{...sheet.talentState?.credit,...action.materialCredit}}:{}),
+      ...(action.mechanic==='sessionIncome'&&sheet.sessionId?{claims:[...sheet.talentState?.claims||[],sheet.sessionId]}:{})
+    }:sheet.talentState,
     resolvedAction:action, resonating,
     bars: (action.mechanic==='absorbLast'?writeHit(sheet.bars):sheet.bars).map(b => ({ ...b, currentValue: String(changes.get('bar:' + b.id) ?? b.currentValue) })),
     paidCosts: castPlan(action.automation, choices, sheet.inCombat ?? true, count).costs,

@@ -142,6 +142,11 @@ export function ActionEditor({ entry, target, choices, bars, values, modifier, b
           <strong>Aksiyon bilgileri</strong>
           <div className="ae-row">
             <label className="ae-field">Aksiyon adı<input value={action.name} onChange={e => patch({name:e.target.value})}/></label>
+            <label className="ae-field">Deney<select value={action.experiment||''} onChange={e=>patch({experiment:e.target.value as CharacterAction['experiment']||undefined})}><option value="">Yok</option><option value="magic">Magic</option><option value="powder">Powder</option><option value="flammable">Flammable</option></select></label>
+            {'group' in entry&&(!action.mechanic||action.mechanic==='sessionIncome')&&<label className="ae-field">Oturum geliri<input type="checkbox" checked={action.mechanic==='sessionIncome'} onChange={e=>patch({mechanic:e.target.checked?'sessionIncome':undefined})}/></label>}
+            <label className="ae-field">Başarı DC · ilk zar<input type="number" placeholder="Elle doğrula" value={action.experimentDC??''} onChange={e=>patch({experimentDC:e.target.value?Number(e.target.value):undefined})}/></label>
+            <label className="ae-field">Üretim<select value={action.craftType||''} onChange={e=>patch({craftType:e.target.value as CharacterAction['craftType']||undefined})}><option value="">Varsayılan</option><option value="basic">Basic</option><option value="repair">Repair</option><option value="other">Other</option></select></label>
+            <label className="ae-field">Menzilli saldırı<input type="checkbox" checked={!!action.ranged} onChange={e=>patch({ranged:e.target.checked})}/></label>
             <label className="ae-field">Kategori<select value={action.category ?? ''} onChange={e => patch({category:e.target.value as CharacterAction['category'] || undefined})}>
               <option value="">Otomatik</option>{['Attack','Heal','Defense','Control','Utility'].map(c => <option key={c}>{c}</option>)}</select></label>
           </div>

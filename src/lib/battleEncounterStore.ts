@@ -1,3 +1,4 @@
+import {experimentResult,runTalents,assertClaim} from './talents';
 import {runPassives,rememberAnswers} from './spellTriggers';
 import {systemFor} from './characterSystems';
 import {runStatusEvent,type StatusNotice} from './statusEvents';
@@ -156,7 +157,7 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
   };
   const writeLinkedProgress = (tx:Transaction, sheet:CharacterData) => {
     const {bars,statuses,spells,inventory,generalItems,scripts} = sheet;
-    tx.update(linkedRef(sheet.id),{...stripUndefinedDeep({bars,statuses,spells,inventory,generalItems,scripts,features:sheet.features,inCombat:sheet.inCombat,updatedAt:Date.now()}) as Record<string,unknown>,battleResources:sheet.battleResources ?? deleteField()});
+    tx.update(linkedRef(sheet.id),{...stripUndefinedDeep({bars,statuses,spells,inventory,generalItems,scripts,features:sheet.features,economy:sheet.economy,inCombat:sheet.inCombat,updatedAt:Date.now()}) as Record<string,unknown>,battleResources:sheet.battleResources ?? deleteField()});
   };
   const remove = (id: string, uid: string, row: string) => runTransaction(db,async tx => {
     const battle = await dm(tx,id,uid,true);
@@ -198,7 +199,12 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
       const data=(await tx.get(rowRef(id,row))).data() as BattleCombatant;
       const {character,linked}=await readSheet(tx,id,{...data,id:row},uid);
       if(!character||!linked)throw Error('Sheet unavailable');
-      const result=applySheetEdit(character,edit);
+      if(edit.after.talentState?.claims&&character.systemId){
+ const system=(await tx.get(doc(db,'characterSystems',character.systemId))).data();
+ if(!system)throw Error('Sistem bulunamadı');
+ assertClaim(character,edit.before,edit.after,system as import('./characterSystems').CharacterSystem);
+}
+const result=applySheetEdit(character,edit);
       await observeReaction(tx,id,uid,row,result,character);
       const patch=Object.fromEntries((Object.keys(edit.after) as (keyof CharacterData)[]).map(k=>
         [k,result[k]===undefined?deleteField():stripUndefinedDeep(result[k])]));
@@ -355,7 +361,8 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
         if(reroll){
           if(!actor)throw Error('Zar sahibi artık savaşta değil.');
           const key=source==='item'?rerollSources(actor.next).find(s=>s.key.startsWith('item:')&&s.count>0)?.key||'':source;
-          const paid=payReroll(actor.next,key);
+          const experimentAction=record.replay?.cast?.action;
+          const paid=payReroll(actor.next,key,experimentAction?.experiment,experimentResult(experimentAction,record.replay?.rolls[0]?.value));
           const consequence=replayConsequences(paid,record.replay,replay!,checkFor(actor));
           actor.next=consequence.next;
           record.replay={...record.replay,state:consequence.state};
@@ -737,6 +744,20 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
           if(result.saves)passive(target,'save');
           if(actor&&result.damageDealt>0)passive(actor,'deal-damage');
           passive(target,'threshold',priorSheet);
+          const trigger=(state:typeof target,event:'hit'|'critical'|'threshold')=>{
+            const receiver={...target.next};
+            let bonus=0;
+            state.next=runTalents(state.next,event,{before:priorSheet,target:state===target?undefined:receiver,ask:reaction(state),
+              announce:message=>pending.push({row:{...state.data,id:state.row},secret:!!entry.private||data.status==='unknown'||state.data.status==='unknown',message}),
+              damage:amount=>{bonus+=amount}});
+            if(state!==target)target.next=receiver;
+            if(bonus>0)target.next=applyEffects(target.next,[{kind:'damage',amount:bonus}],die,{battle:id}).sheet;
+          };
+          if(actor&&result.hit){
+            trigger(actor,'hit');
+            if(ops.some(o=>o.forcedCritical||o.natural===20))trigger(actor,'critical');
+          }
+          trigger(target,'threshold');
           if(result.dispelled.length)fire(target,'dispel',result.dispelled);
           if(result.damageDealt>0)fire(target,'damage',beforeStatuses);
           if(result.restored>0)fire(target,'heal',beforeStatuses);
@@ -886,8 +907,8 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
           if(!undo&&(character!==updated||initiatives.has(row)||downs.has(row)||defeated.has(row)))changes.push({...makeReceipt(row,data.createdAt,bases.get(row)??character,updated),initiative:initiatives.get(row),down:downs.get(row),defeated:defeated.get(row)});
           if(character===updated)continue;
           if (linked) {
-            saveVersion(tx,doc(collection(linkedRef(character.id),'versions')),character,['bars','statuses',...(character.spells!==updated.spells?['spells']:[]),...(character.inventory!==updated.inventory?['inventory']:[]),...(reroll&&actor?.row===row?['rerolls','battleResources']:[])]);
-            tx.update(linkedRef(character.id),stripUndefinedDeep({bars:updated.bars,statuses:updated.statuses,...(character.spells!==updated.spells?{spells:updated.spells}:{}),...(reroll&&actor?.row===row?{rerolls:updated.rerolls,battleResources:updated.battleResources}:{}),...(character.inventory!==updated.inventory?{inventory:updated.inventory}:{}),updatedAt:Date.now()}) as Record<string,unknown>);
+            saveVersion(tx,doc(collection(linkedRef(character.id),'versions')),character,['bars','statuses',...(character.features!==updated.features?['features']:[]),...(character.economy!==updated.economy?['economy']:[]),...(character.spells!==updated.spells?['spells']:[]),...(character.inventory!==updated.inventory?['inventory']:[]),...(reroll&&actor?.row===row?['rerolls','battleResources']:[])]);
+            tx.update(linkedRef(character.id),stripUndefinedDeep({bars:updated.bars,statuses:updated.statuses,features:updated.features,economy:updated.economy,...(character.spells!==updated.spells?{spells:updated.spells}:{}),...(reroll&&actor?.row===row?{rerolls:updated.rerolls,battleResources:updated.battleResources}:{}),...(character.inventory!==updated.inventory?{inventory:updated.inventory}:{}),updatedAt:Date.now()}) as Record<string,unknown>);
             writeStats(tx,id,row,combatSnapshot(updated));
           } else writeTemporary(tx,id,row,updated);
         }
@@ -1113,10 +1134,11 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
         const healed=adjusted.field==='hp'&&/^\+\d+$/.test(adjusted.input.trim())&&Number(adjusted.input)>0;
         if(delta>0||healed)updated=runStatusEvent(updated,healed?'heal':'damage',{ask,announce:message=>log(id,uid,{...record,id:row},message,tx)});
       }
+      updated=runTalents(updated,'threshold',{before:character,ask,announce:message=>log(id,uid,{...record,id:row},message,tx)});
       updated=runPassives(updated,'threshold',{before:character,ask,announce:message=>log(id,uid,{...record,id:row},message,tx)});
       if(guard)log(id,uid,{...record,id:row},{title:'Beyaz sis',text:mistText},tx);
       if (linked) {
-        tx.update(linkedRef(character.id),stripUndefinedDeep({bars:updated.bars,statuses:updated.statuses,
+        tx.update(linkedRef(character.id),stripUndefinedDeep({bars:updated.bars,statuses:updated.statuses,features:updated.features,economy:updated.economy,
           ...(character.spells!==updated.spells?{spells:updated.spells}:{}),inventory:updated.inventory,otherAttributes:updated.otherAttributes,updatedAt:Date.now()}) as Record<string,unknown>);
         writeStats(tx,id,row,combatSnapshot(updated));
       } else writeTemporary(tx,id,row,updated);
@@ -1210,6 +1232,7 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
         let sheet = source.character ?? source.readable;
         if (!sheet) throw Error('Character sheet unavailable.');
         const initial=sheet;
+        const rewards={ask:rememberAnswers(ask),announce:(message:BattleMessage)=>log(id,uid,combatant,message,tx)};
         const prompts = battlePrompts(sheet.inventory || []);
         const start = !sheet.inCombat && prompts.length > 0;
         if (start) {
@@ -1218,10 +1241,10 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
           if (!answers) return {prompts,bars:sheet.bars || [],wis:stats.wis,modifier:stats.initiativeBonus};
           const plan = startPlan(prompts,answers,sheet.bars || [],stats.wis);
           if (!plan || plan.error) throw Error(plan?.error || 'Equipment changed. Roll again.');
-          sheet=startRewards(sheet);
-          sheet = {...sheet,bars:plan.bars,inCombat:true,battleResources:plan.battle,inventory:expireFollowUps(sheet.inventory || [])};
+          sheet=startRewards({...sheet,bars:plan.bars},rewards);
+          sheet = {...sheet,inCombat:true,battleResources:plan.battle,inventory:expireFollowUps(sheet.inventory || [])};
         }
-        if(source.character)sheet=startRewards(sheet);
+        if(source.character)sheet=startRewards(sheet,rewards);
         let index = 0;
         const resolved = mode==='auto' ? (initiativeEffects(sheet).advantage?'adv':'normal') : mode;
         const snapshot=combatSnapshot(sheet);
@@ -1267,17 +1290,17 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
           const state={row,original:source.character,sheet:source.character,linked:source.linked};
           states.set(row.id,state);return state;
         };
+        const messages:{row:BattleCombatant;message:BattleMessage}[]=[];
         const outgoing=await read(target);
         if(!battle.turnId)for(const row of rows){
           if(row.status!=='fighting'&&row.status!=='downed')continue;
           const state=await read(row);
-          if(state)state.sheet=startRewards(state.sheet);
+          if(state)state.sheet=startRewards(state.sheet,{ask,announce:message=>messages.push({row,message})});
         }
         const resume=outgoing?.sheet.statuses?.find(s=>s.resumeAfter&&s.battleId===id)?.resumeAfter;
         let next=nextEncounterTurn(rows,resume||battle.turnId,battle.round);
         let n=0;
         const die=()=>{const i=n++;return dice[i]??(dice[i]=1+Math.floor(Math.random()*20))};
-        const messages:{row:BattleCombatant;message:BattleMessage}[]=[];
         type State=NonNullable<typeof outgoing>;
         const trigger=(state:State,event:StatusEvent)=>{
           const row=state.row;
@@ -1523,7 +1546,7 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
       }
       if(type==='reaction')await observeReaction(tx,id,uid,row,updated,character);
       if (linked) {
-        tx.update(linkedRef(character.id),stripUndefinedDeep({bars:updated.bars,statuses:updated.statuses,inventory:updated.inventory,updatedAt:Date.now()}) as Record<string,unknown>);
+        tx.update(linkedRef(character.id),stripUndefinedDeep({bars:updated.bars,statuses:updated.statuses,features:updated.features,economy:updated.economy,inventory:updated.inventory,updatedAt:Date.now()}) as Record<string,unknown>);
         writeStats(tx,id,row,combatSnapshot(updated));
       } else writeTemporary(tx,id,row,updated);
     }),

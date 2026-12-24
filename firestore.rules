@@ -95,7 +95,9 @@ service cloud.firestore {
     // global character management or read access to other players' private sheets.
     match /characterSystems/{systemId} {
       function valid(data) {
-        return data.keys().hasOnly(['id','name','dmIds','revision','rules','races','classes','startLevel','startPoints','pointsPerLevel','statusRules'])
+        return data.keys().hasOnly(['id','name','dmIds','revision','rules','races','classes','startLevel','startPoints','pointsPerLevel','statusRules','talentLibrary','sessions','equipmentSlots','spellSchools'])
+          && data.get('talentLibrary', []) is list && data.get('sessions', []) is list
+          && data.get('equipmentSlots', []) is list && data.get('spellSchools', []) is list
           && data.get('statusRules', {}) is map
           && data.id == systemId && data.name is string && data.name.size() > 0 && data.name.size() <= 80
           && data.dmIds is list && data.revision is int && data.rules is map

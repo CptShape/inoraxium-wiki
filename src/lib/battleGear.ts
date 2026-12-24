@@ -1,3 +1,4 @@
+import {retryEligible} from './talents';
 import {systemFor} from './characterSystems';
 import {instanceParams,policyFor,withStatus} from './statusCatalog';
 import type {CharacterData,CharacterStatus} from '../types/character';
@@ -26,13 +27,13 @@ export function mistGuard(c:CharacterData,hp:number,loss:number){
  const applied=instanceParams({...status,appliedBy:{actor:c.name,action:power.name}},rules);
  return {...spendUse(c,power.id),statuses:withStatus(c.statuses||[],applied,policyFor(applied,rules).p)};
 }
-export function rerollSources(c:CharacterData){
+export function rerollSources(c:CharacterData,experiment?:import('../types/character').CharacterAction['experiment'],passed?:boolean){
  return [{key:'bank',label:'Karakter',count:c.rerolls||0},{key:'battle',label:'Savaş',count:battleRerolls(c.battleResources)},
- ...(c.features||[]).filter(f=>f.active!==false&&f.experimentRetry).map(f=>({key:'experiment:'+f.id,label:f.name+' · Başarısız deney zarı · ∞',count:1})),
+ ...(c.features||[]).filter(f=>retryEligible(f,experiment,passed)).map(f=>({key:'experiment:'+f.id,label:f.name+' · Başarısız deney zarı · ∞',count:1})),
  ...activeItems(c).flatMap(i=>(i.actions||[]).filter(a=>a.mechanic==='inspiration').map(a=>({key:'item:'+a.id,label:i.name+' · Doğal 1 riski',count:Number(a.usageRemaining)||0})))];
 }
-export function payReroll(c:CharacterData,key:string):CharacterData{
- if(!rerollSources(c).some(s=>s.key===key&&s.count>=1))throw Error('Bu kaynaktan reroll hakkı kalmadı.');
+export function payReroll(c:CharacterData,key:string,experiment?:import('../types/character').CharacterAction['experiment'],passed?:boolean):CharacterData{
+ if(!rerollSources(c,experiment,passed).some(s=>s.key===key&&s.count>=1))throw Error('Bu kaynaktan reroll hakkı kalmadı.');
  if(key.startsWith('experiment:'))return c;
  if(key==='bank')return {...c,rerolls:c.rerolls!-1};
  if(key==='battle')return {...c,battleResources:{...c.battleResources!,spent:c.battleResources!.spent+1}};

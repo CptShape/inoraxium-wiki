@@ -1,3 +1,4 @@
+import {validateTalents,syncTalents} from './talents';
 import {checkPolicies,type StatusPolicy} from './statusCatalog';
 import type {CharacterData, CharacterBar, CustomAttribute} from '../types/character';
 
@@ -22,6 +23,8 @@ export type RuleKey=keyof typeof defaults;
 export type CharacterSystem = {
   id:string;name:string;dmIds:string[];revision:number;
   startLevel:number;startPoints:number;pointsPerLevel:number;
+  talentLibrary?:import('./talents').TalentTemplate[];
+  sessions?:import('./talents').GameSession[];
   spellSchools?:string[];
   equipmentSlots?:{name:string;limit:number|null}[];
   statusRules?:Record<string,StatusPolicy>;
@@ -122,6 +125,7 @@ export function parseRule(k:RuleKey,source:string,ctx:Record<string,number>={}){
   return {value,text:tokens.join(' ').replace(/([a-z]) \(/g,'$1(')};
 }
 export function validateSystem(s:CharacterSystem){
+  validateTalents(s);
   if(s.spellSchools&&(!Array.isArray(s.spellSchools)||s.spellSchools.some(x=>typeof x!=='string'||!x.trim()||x.length>80)))throw Error('Geçersiz büyü okulu');
   if(s.equipmentSlots){
     const names=new Set<string>();
@@ -214,7 +218,8 @@ export function bindCore(c:CharacterData,s:CharacterSystem,profile=c.core??profi
     const b:CharacterBar={...(bars[pos]??{id,name,color,currentValue:'0'}),maxValue,...(ap?{mode:'resource' as const,resetTrigger:id==='bar_rap'?'battle-end' as const:'turn-end' as const,resetValue:maxValue}:{mode:'default' as const})};
     if(pos<0)bars.push(b);else bars[pos]=b;
   }
-  return {...c,economy,systemId:s.id,level,core:profile,race:race?.id==='custom'?profile.customName:race?.name??c.race,
+  return {...c,economy,systemId:s.id,level,core:profile,
+    ...(s.talentLibrary?.length||c.features?.length?{features:syncTalents({...c,level,core:profile},s)}:{}),race:race?.id==='custom'?profile.customName:race?.name??c.race,
     className:classLabel(s,profile)||(!c.core&&!profile.classes.length?c.className:''),
     mainAttributes:main,secondaryAttributes:secondary,otherAttributes:other,bars,modifierFormula:f.modifier,
     scripts:(c.scripts||[]).filter(x=>!isExhaustionScript(x))};

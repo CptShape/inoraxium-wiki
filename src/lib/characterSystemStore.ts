@@ -47,7 +47,7 @@ export async function publishSystem(draft:CharacterSystem,previous?:CharacterSys
         throw Error('Kullanımdaki sınıf ve ırk kimlikleri korunmalı.');
       tx.set(f.doc(ref,'versions',String(prior.revision)),prior);
     }
-    tx.set(ref,next);
+    tx.set(ref,JSON.parse(JSON.stringify(next)));
   });
   return next;
 }

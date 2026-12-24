@@ -1,3 +1,4 @@
+import {runTalents} from './talents';
 import type {Operation,CastRoll} from './battleEventSchema';
 import type {CharacterAction,CharacterSpell} from '../types/character';
 import type {CharacterData,CharacterInventoryItem,CharacterBar,CharacterStatus,CharacterFeature} from '../types/character';
@@ -12,9 +13,9 @@ export function rewardStock(items:CharacterInventoryItem[],features:CharacterFea
  if(!rewards.size)return items;
  return items.map(i=>rewards.has(i.id)?{...i,quantity:i.quantity+rewards.get(i.id)!}:i);
 }
-export function startRewards(sheet:CharacterData){
- if(sheet.inCombat||!sheet.features?.some(f=>f.active!==false&&(f.rewards?.start||f.rewards?.end)))return sheet;
- return {...sheet,inCombat:true,inventory:rewardStock(sheet.inventory||[],sheet.features,'start')};
+export function startRewards(sheet:CharacterData,opts?:Parameters<typeof runTalents>[2]){
+ if(sheet.inCombat||!sheet.features?.some(f=>f.active!==false&&(f.rewards?.start||f.rewards?.end||f.triggers?.length)))return sheet;
+ return runTalents({...sheet,inCombat:true,inventory:rewardStock(sheet.inventory||[],sheet.features,'start')},'battle-start',opts);
 }
 export function hasCore(c:Pick<CharacterData,'inventory'|'statuses'|'tags'>){
  return c.tags?.includes('PNEUMA Core')||c.inventory?.some(i=>i.equipped&&i.quantity>0&&!gearDisabled(i,c.statuses)&&

@@ -30,11 +30,12 @@ it.runIf(process.env.BATTLE_TEST_EMULATOR==='1')('only admin assigns DMs and eac
     await expect(getDoc(doc(player,catalog))).rejects.toMatchObject(denied);
     await expect(getDoc(doc(dm,catalog))).resolves.toBeDefined();
     await expect(setDoc(doc(dm,catalog),{})).rejects.toMatchObject(denied);
-    const next={...s,revision:2,startPoints:10,statusRules:{bleed:{rounds:3}}};
+    const next={...s,revision:2,startPoints:10,talentLibrary:[],sessions:[{id:'day',number:1,start:'2026-12-24',participants:[]}],spellSchools:['Bard'],equipmentSlots:[{name:'Ring',limit:10}],statusRules:{bleed:{rounds:3}}};
     await expect(updateDoc(doc(dm,path),{revision:2})).rejects.toMatchObject(denied);
     await expect(publish(player,s,next)).rejects.toMatchObject(denied);
     await expect(publish(dm,s,{...next,dmIds:[]})).rejects.toMatchObject(denied);
     await expect(publish(dm,other,{...other,revision:2})).rejects.toMatchObject(denied);
+    await expect(publish(dm,s,{...next,sessions:'invalid'} as unknown as CharacterSystem)).rejects.toMatchObject(denied);
     await publish(dm,s,next);
     expect((await getDoc(doc(dm,path+'/versions/1'))).data()).toEqual(s);
     await expect(getDoc(doc(player,path+'/versions/1'))).rejects.toMatchObject(denied);

@@ -69,6 +69,11 @@ export interface ActionOption {
   description?:string;
 }
 export interface CharacterAction {
+  experiment?:'magic'|'powder'|'flammable';
+  experimentDC?:number;
+  craftType?:'basic'|'repair'|'other';
+  ranged?:boolean;
+  materialCredit?:Record<string,number>;
   bleed?:{ruleId:'bleed';rounds?:number};
   freeStrike?:boolean;
   detailPrompt?:string;
@@ -310,6 +315,7 @@ export interface CharacterInventoryItem {
 }
 
 export interface StatusEffect {
+  operation?:'add'|'subtract'|'multiply'|'set'|'minimum'|'maximum';
   requiredTag?:string;
   id?: string;
   effectType?: 'attribute' | 'status' | 'bar-update' | 'item-update';
@@ -395,6 +401,23 @@ export type CharacterStatusDurationEndBehavior = 'delete' | 'deactivate';
 /** Permanent rules live outside expiring, dispellable combat statuses. */
 export interface CharacterFeature extends Pick<CharacterStatus,'id'|'name'|'description'|'effects'|'actions'|'localVariables'|'hidden'|'active'> {
   group:string;
+  kind?:'Passive'|'Active'|'Triggered'|'Hybrid'|'Reaction';
+  color?:string;
+  icon?:string;
+  favorite?:boolean;
+  sourceLabel?:string;
+  rank?:number;
+  dmPrompt?:string;
+  lowest?:string[];
+  discount?:number;
+  retryType?:'magic'|'powder';
+  condition?:{tag?:string;level?:number;item?:string;bar?:string;atMost?:number};
+  triggers?:import('../lib/talents').TalentTrigger[];
+  progress?:Record<string,{count:number;cooldown:number}>;
+  templateId?:string;
+  templateBase?:CharacterFeature;
+  unavailable?:string;
+  enabled?:boolean;
   grantedTraits?:string[];
   rule?:string;
   experimentRetry?:boolean;
@@ -530,6 +553,7 @@ export interface CharacterData {
   scriptFolders?: CharacterEntryFolder[];
   collapsedScriptFolderIds?: string[];
   features?: CharacterFeature[];
+  talentState?:import('../lib/talents').TalentState;
   statuses?: CharacterStatus[];
   statusFolders?: CharacterEntryFolder[];
   collapsedStatusFolderIds?: string[];

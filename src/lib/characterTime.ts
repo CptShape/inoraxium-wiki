@@ -1,3 +1,4 @@
+import {runTalents} from './talents';
 import {systemFor} from './characterSystems';
 import {policyFor} from './statusCatalog';
 import {personalTurn,runStatusEvent,announceExpiry,expiredStatuses,type StatusNotice} from './statusEvents';
@@ -532,6 +533,7 @@ export const applyCharacterTimeProgression = (
         battle: 1,
       }).filter(s=>!s.removal?.battle&&!s.tags?.some(tag=>['Overlook','Tempting Ray','Ray Pull'].includes(tag))),
     };
+    if(character.inCombat)nextCharacter=runTalents(nextCharacter,'battle-end',options);
     replenishTriggers = ['battle'];
     resetTrigger = 'battle-end';
     scriptTrigger = 'battle-end';

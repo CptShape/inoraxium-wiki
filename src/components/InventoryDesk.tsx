@@ -253,7 +253,8 @@ export function InventoryDesk(p:Props){
  <small>Consume on use spends one item per automated action unless it already charges this item. Bound items stay equipped until released.</small>
  {item.magical &&<label>Magic level<input type="number" min={0} value={item.magicLevel??''} onChange={e=>change(item,{magicLevel:num(e.target.value)})}/></label>}
  {canEquip(item,folders)&&<label>Equipment slot<select value={slotFor(item,folders)} onChange={e=>change(item,{slot:e.target.value})}>{usage.map(s=><option value={s.name} key={s.name}>{s.name} · {s.used}/{s.limit??'∞'}</option>)}</select></label>}
- {(['itemTags','grantedTraits'] as const).map((k,i)=><label key={k}>{i?'Granted traits while equipped':'Search tags'}<input placeholder="Separate with commas" defaultValue={item[k]?.join(', ')} onBlur={e=>change(item,{[k]:e.target.value.split(',').map(t=>t.trim()).filter(Boolean)})}/></label>)}
+ <div className="iv-tabs">{['Ranged Weapon','Melee Weapon','Prosthetic','Scope Compatible','Upgradeable'].map(tag=><button key={tag} aria-pressed={!!item.itemTags?.includes(tag)} onClick={()=>change(item,{itemTags:item.itemTags?.includes(tag)?item.itemTags.filter(t=>t!==tag):[...item.itemTags||[],tag]})}>{tag}</button>)}</div>
+ {(['itemTags','grantedTraits'] as const).map((k,i)=><label key={k}>{i?'Granted traits while equipped':'Search tags'}<input key={item[k]?.join(',')} placeholder="Separate with commas" defaultValue={item[k]?.join(', ')} onBlur={e=>change(item,{[k]:e.target.value.split(',').map(t=>t.trim()).filter(Boolean)})}/></label>)}
  </>}
  {tab==='Resources'&&<>
  <label>Quantity<input type="number" value={item.quantity} min={0} disabled={bound(item)||!!item.accountKind} onChange={e=>change(item,{quantity:num(e.target.value)})}/></label>

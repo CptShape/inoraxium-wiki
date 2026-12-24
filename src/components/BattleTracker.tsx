@@ -1,3 +1,4 @@
+import {experimentResult} from '../lib/talents';
 import {systemSnapshot} from '../lib/characterSystems';
 import { useCharacterManager } from '../lib/useCharacterManager';
 import {hasPlague,plagueMessage,interceptMessage} from '../lib/gearActions';
@@ -513,8 +514,9 @@ function EncounterView({ store,id,uid,name,back,start }: {
     {reroll&&uid&&<BattleDialog title={'Reroll · '+reroll.name} close={()=>setReroll(undefined)}>
       <div className="battle-dialog-body bt-adjust"><strong>{reroll.title}</strong><p>{reroll.text}</p>
         <p>{reroll.applied?'Eski sonuç geri alınır ve aynı hedeflere yeni sonuç uygulanır. ':''}AP ve mühimmat tekrar harcanmaz. Bir kaynak seç.</p>
-        {(roller.character?rerollSources(roller.character):[{key:'bank',label:'Karakter'},{key:'battle',label:'Savaş'},{key:'item',label:'Eşya · Doğal 1 riski'}]).map(s=>
+        {(roller.character?rerollSources(roller.character,reroll.replay?.cast?.action.experiment,experimentResult(reroll.replay?.cast?.action,reroll.replay?.rolls[0]?.value)):[{key:'bank',label:'Karakter'},{key:'battle',label:'Savaş'},{key:'item',label:'Eşya · Doğal 1 riski'}]).map(s=>
           <button key={s.key} disabled={busy||'count' in s&&Number(s.count)<1} onClick={()=>void run(async()=>{
+            if(s.key.startsWith('experiment:')&&reroll.replay?.cast?.action.experimentDC==null&&!window.confirm('Deney başarısız oldu mu?'))return '';
             const note=isDm?await store.resolve(id,uid,reroll,'reroll',[],askImmunity,s.key):await store.queue(id,uid,player||'',reroll,'reroll',[],s.key);
             setReroll(undefined);return note;
           })}>{s.label}{'count' in s&&!s.key.startsWith('experiment:')?' · '+s.count:''}</button>)}

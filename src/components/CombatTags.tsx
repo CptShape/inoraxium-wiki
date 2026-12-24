@@ -1,3 +1,4 @@
+import {compatible} from '../lib/talents';
 import {isPotionFolder} from '../lib/inventoryFolders';
 import {rulesFor,targetTags} from '../lib/targetRolls';
 import {useState} from 'react';
@@ -37,18 +38,7 @@ export function CombatTags(p:{identity?:string[];features?:import('../types/char
     </fieldset>;
   })}
  </details>}
- {p.features?.some(f=>f.active!==false&&(f.rule==='precision'||f.rule==='counterweight'))&&<details className="my-4">
-  <summary>Atölye · Dürbün ve protezler</summary>
-  <p>Yalnızca gerçekten geliştirilmiş ekipmanı işaretle. Dürbün saldırı zarına +1, protez kuşanıldığında +2 MAP verir.</p>
-  {p.inventory.filter(i=>(i.equipped||i.scope||i.effects?.some(e=>e.id==='counterweight')||i.actions?.some(a=>a.category==='Attack'))&&matches(i.name)).map(i=>{
-    const patch=(v:Partial<CharacterInventoryItem>)=>p.gear(p.inventory.map(item=>item===i?{...item,...v}:item));
-    const effect=i.effects?.some(e=>e.id==='counterweight');
-    return <fieldset disabled={!p.editable} className="flex gap-2 my-2 items-center" key={i.id}><strong>{i.name}</strong>
-     {i.actions?.some(a=>a.category==='Attack')&&(i.scope||p.features?.some(f=>f.active!==false&&f.rule==='precision'))&&<button className="rule-tag" aria-pressed={!!i.scope} onClick={()=>patch({scope:!i.scope})}>Dürbün</button>}
-     {(effect||p.features?.some(f=>f.active!==false&&f.rule==='counterweight'))&&<button className="rule-tag" aria-pressed={!!effect} onClick={()=>patch({effects:effect?i.effects?.filter(e=>e.id!=='counterweight'):[...i.effects||[],{id:'counterweight',effectType:'attribute',targetId:'ap_movement',value:'2',active:true}]})}>Protez</button>}
-    </fieldset>;
-  })}
- </details>}
+ <Workshop {...p} matches={matches}/>
  <h4>Statüler</h4>
  {p.statuses.filter(s=>matches(s.name)||tagsOf(s).some(matches)||traits.some(matches)).map(s=>{
  const rules=rulesFor(s);
@@ -85,3 +75,19 @@ export function ResourceTrack({bar}:{bar:Target}){
  {(bar.riskThresholds??thresholds[bar.id]).map(([n,title])=><i key={n} style={{left:n*100/max+'%'}} title={title}>{n}</i>)}</div>
  <small>{[...(bar.riskThresholds??thresholds[bar.id])].reverse().find(([n])=>bar.value<=n)?.[1]||'Normal'}</small></div>
 }
+
+export function Workshop(p:Pick<Parameters<typeof CombatTags>[0],'features'|'inventory'|'editable'|'gear'>&{matches?:(s:string)=>boolean}){
+ const matches=p.matches||(()=>true);
+ return <> {p.features?.some(f=>(f.rule==='precision'||f.rule==='counterweight'))&&<details className="my-4">
+  <summary>Atölye · Dürbün ve protezler</summary>
+  <p>Ranged Weapon + Scope Compatible ve menzilli aksiyon veya Prosthetic etiketi gereklidir. Yalnızca gerçekten geliştirilmiş ekipmanı işaretle. Dürbün saldırı zarına +1, protez kuşanıldığında +2 MAP verir.</p>
+  {p.inventory.filter(i=>(compatible(i,"prosthetic")||compatible(i,"scope")||i.scope||i.effects?.some(e=>e.id==='counterweight'))&&matches(i.name)).map(i=>{
+    const patch=(v:Partial<CharacterInventoryItem>)=>p.gear(p.inventory.map(item=>item===i?{...item,...v}:item));
+    const effect=i.effects?.some(e=>e.id==='counterweight');
+    return <fieldset disabled={!p.editable} className="flex gap-2 my-2 items-center" key={i.id}><strong>{i.name}</strong>
+     {(i.scope||compatible(i,'scope')&&i.actions?.some(a=>a.ranged)&&p.features?.some(f=>f.active!==false&&f.rule==='precision'))&&<button className="rule-tag" aria-pressed={!!i.scope} onClick={()=>patch({scope:!i.scope})}>Dürbün</button>}
+     {(effect||compatible(i,"prosthetic")&&p.features?.some(f=>f.active!==false&&f.rule==='counterweight'))&&<button className="rule-tag" aria-pressed={!!effect} onClick={()=>patch({effects:effect?i.effects?.filter(e=>e.id!=='counterweight'):[...i.effects||[],{id:'counterweight',effectType:'attribute',targetId:'ap_movement',value:'2',active:true}]})}>Protez</button>}
+    </fieldset>;
+  })}
+ </details>}
+</>}

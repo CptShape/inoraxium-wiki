@@ -1,3 +1,4 @@
+import {operate} from './talents';
 import {bloodState,collapsed} from './personalRules';
 import {withRules, type CharacterSystem} from './characterSystems';
 import {fatigue,fatigueLimits} from './exhaustion';
@@ -120,12 +121,16 @@ export const evalCharacterFormula = (
 
   expr = expr
     .replace(/roundup/g, 'Math.ceil')
+    .replace(/(?<![.\w])floor\s*\(/g,'Math.floor(')
     .replace(/rounddown/g, 'Math.floor')
     .replace(/round/g, 'Math.round')
     .replace(/max/g, 'Math.max')
     .replace(/min/g, 'Math.min');
 
   try {
+    // Shared talent formulas are arithmetic. Only numeric expressions and known Math calls are valid.
+    const numeric=expr.replace(/\bMath\.(?:floor|ceil|round|trunc|min|max|abs|sqrt|pow|sign)\s*(?=\()/g,'').replace(/(\d)[eE]([+-]?\d+)/g,'$1$2');
+    if(/[^0-9.\s+*/%(),?:<>=!&|^-]/.test(numeric)||expr.includes('=>'))return 0;
     const fn = new Function(`"use strict"; return (${expr});`);
     const result = fn();
     return typeof result === 'number' && Number.isFinite(result) ? result : 0;
@@ -268,6 +273,7 @@ export const buildCharacterFormulaContext = (character: CharacterData | null | u
     const nextValues = { ...baseValues };
     const effectBuckets: Record<string, number[]> = {};
 
+    const transforms:{id:string;value:number;op:NonNullable<import('../types/character').StatusEffect['operation']>}[]=[];
     [...charStatuses,...character.features||[]].forEach(status => {
       if ('group' in status?status.active===false:suppressed(status,charStatuses,character.tags,charInventory)) return;
       const statusLocalContext = buildLocalVariableContext(status.localVariables, sourceContext);
@@ -277,6 +283,9 @@ export const buildCharacterFormulaContext = (character: CharacterData | null | u
         if ((effect.active ?? true) && effect.targetId && targetIds.includes(effect.targetId)) {
           if (resistanceIds.has(effect.targetId) && immune(effect.value)) { immunities.add(effect.targetId); return; }
           const effVal = evalCharacterFormula(effect.value || '0', sourceContext, statusLocalContext);
+          if('group' in status&&effect.operation&&effect.operation!=='add'){
+            transforms.push({id:effect.targetId,value:effVal,op:effect.operation});return;
+          }
           if (!effectBuckets[effect.targetId]) effectBuckets[effect.targetId] = [];
           effectBuckets[effect.targetId].push(effVal);
         }
@@ -299,6 +308,7 @@ export const buildCharacterFormulaContext = (character: CharacterData | null | u
       nextValues[targetId] = applyAttributeEffectValue(targetId, nextValues[targetId] || 0, values);
     });
 
+    for(const {id,value,op} of transforms)nextValues[id]=operate(nextValues[id]||0,value,op);
     return nextValues;
   };
 

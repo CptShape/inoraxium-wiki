@@ -1,3 +1,4 @@
+import {runTalents} from './talents';
 import {mechanic as spellMechanic} from './spellBook';
 import {systemFor} from './characterSystems';
 import {statusMerge,bleedParams,targetParams,policyFor,effectiveTags,classifyStatus} from './statusCatalog';
@@ -230,6 +231,8 @@ export function castRoll(entry:Entry,macro:NonNullable<CharacterAction['macros']
 
 import {gearPower,spendUse,elemental,mistGuard,mistText} from './battleGear';
 export interface Receipt {
+  talentChanges?:{id:string;before:import('../types/character').CharacterFeature['progress']|null;after:import('../types/character').CharacterFeature['progress']|null}[];
+  goldChange?:{before:number;after:number};
   damageRecord?:{before?:Hit;after?:Hit};
   defeated?:import('./battleEncounter').BattleStatus;
   stock?:{id:string;before:number;after:number}[];
@@ -490,8 +493,9 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
       const values=buildCharacterFormulaContext(sheet);
       let exchange=false;
       const choice=prepareCheck(sheet,values,stat,0,mode,message=>exchange=origin.askReaction?.(message)??false);
-      const total=Math.floor(d20Check(sheet,choice.key,choice.attribute,die,mode));
+      let total=Math.floor(d20Check(sheet,choice.key,choice.attribute,die,mode));
       sheet=choice.sheet;
+      if(total<=dc)sheet=runTalents(sheet,'failed-save',{ask:origin.askReaction,announce:n=>messages.push(n.title+' · '+n.text),reroll:()=>{total=Math.floor(d20Check(sheet,choice.key,choice.attribute,die,mode))}});
       if(exchange)messages.push('Stat Exchange');
       messages.push(choice.key.toUpperCase()+' '+total+(total>dc?' kurtardı':' başarısız'));
       if (total>dc) factor*=half?0.5:0;
@@ -706,6 +710,15 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
 }
 
 export function reverseEffects(sheet:CharacterData, receipt:Receipt):CharacterData {
+  if(receipt.goldChange){
+    if(sheet.economy?.gold!==receipt.goldChange.after)throw Error('Gold değişti.');
+    sheet={...sheet,economy:{...sheet.economy,gold:receipt.goldChange.before}};
+  }
+  for(const ch of receipt.talentChanges||[]){
+    const f=sheet.features?.find(t=>t.id===ch.id);
+    if(!f||!sameField(f.progress??null,ch.after))throw Error('Talent kullanımı değişti.');
+    sheet={...sheet,features:sheet.features!.map(v=>v===f?{...f,progress:ch.before??undefined}:v)};
+  }
   for(const change of receipt.stock||[]){
     const item=sheet.inventory?.find(i=>i.id===change.id);
     if(!item||item.quantity!==change.after)throw Error('Mühimmat miktarı sonradan değişti.');
@@ -798,6 +811,11 @@ export function makeReceipt(row:string,createdAt:number,before:CharacterData,aft
    return next&&!sameField(s,next)?[{before:s,after:next}]:[];
  });
  const hit=lastHit(before)?.id!==lastHit(after)?.id?{before:lastHit(before),after:lastHit(after)}:undefined;
- return {row,createdAt,bars,...(spellUses.length?{spellUses}:{}),...(hit?{damageRecord:hit}:{}),...(stock.length?{stock}:{}),...(doses.length?{doses}:{}),...(changed.length?{changed}:{}),...(uses.length?{uses}:{}),statuses:(after.statuses||[]).filter(s=>!before.statuses?.some(x=>x.id===s.id)).map(s=>s.id),
+ const talentChanges=(before.features||[]).flatMap(f=>{
+   const n=after.features?.find(t=>t.id===f.id);
+   return n&&!sameField(f.progress,n.progress)?[{id:f.id,before:f.progress??null,after:n.progress??null}]:[];
+ });
+ const goldChange=(before.economy?.gold||0)!==(after.economy?.gold||0)?{before:before.economy?.gold||0,after:after.economy?.gold||0}:undefined;
+ return {row,createdAt,bars,...(goldChange?{goldChange}:{}),...(talentChanges.length?{talentChanges}:{}),...(spellUses.length?{spellUses}:{}),...(hit?{damageRecord:hit}:{}),...(stock.length?{stock}:{}),...(doses.length?{doses}:{}),...(changed.length?{changed}:{}),...(uses.length?{uses}:{}),statuses:(after.statuses||[]).filter(s=>!before.statuses?.some(x=>x.id===s.id)).map(s=>s.id),
   removed:before.statuses?.filter(s=>!after.statuses?.some(x=>x.id===s.id))};
 }
