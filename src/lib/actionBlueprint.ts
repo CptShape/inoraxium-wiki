@@ -528,6 +528,12 @@ export function resolvesAction(action: CharacterAction) {
     action.effects?.some(e => e.effectType === 'status' && e.statusEntry && e.active !== false));
 }
 
+// A per-item consumption default must never charge a second dose on explicit self costs.
+export function itemPlan(entry:Entry,action:CharacterAction,choices:Target[]){
+  const plan=action.automation;
+  if(!plan||!('consumable' in entry)||!entry.consumable||plan.costs.some(r=>r.kind==='item'&&resolve(r,choices)?.id===entry.id))return plan;
+  return {...plan,costs:[...plan.costs,{kind:'item' as const,name:entry.name,targetId:entry.id,amount:1}]};
+}
 export function previewAction(entry: Entry, action: CharacterAction, choices: Target[], inCombat = true, count = 1):{reason:string;changes:Map<string,number>} {
   const changes = new Map<string, number>();
   const blocked = (reason: string) => ({ reason, changes: new Map<string, number>() });
@@ -607,8 +613,10 @@ export function previewAction(entry: Entry, action: CharacterAction, choices: Ta
   if(action.mechanic==='stab'&&!action.macros?.some(m=>m.name.startsWith('Damage'))&&!weaponChoices(action,choices).options?.length)return blocked('Silah saldırısı bulunamadı.');
   if(action.mechanic==='ageOutside'&&inCombat)return blocked('Savaşta diğer modu kullan.');
   if(action.combatOnly&&!inCombat)return blocked('Yalnızca savaşta kullanılır.');
+  if(action.requiresGearId&&!choices.some(t=>t.id===action.requiresGearId&&t.gear?.equipped&&t.gear.quantity>0&&!t.disabled))return blocked('Bağlı ekipman kuşanılmalı.');
   if(action.requiresEquipped&&(!('equipped' in entry)||!entry.equipped))return blocked('Önce ekipmanı kuşan.');
-  const saved = action.automation;
+  if('requiresEquipped' in entry&&entry.requiresEquipped&&!entry.equipped)return blocked('Önce ekipmanı kuşan.');
+  const saved = itemPlan(entry,action,choices);
   if (!saved) return blocked('Manual action');
   const problem = validatePlan(saved, choices, !!(action.maxUsage || action.usageRemaining), resolvesAction(action));
   if (problem) return blocked(problem);
@@ -648,7 +656,7 @@ export function previewAction(entry: Entry, action: CharacterAction, choices: Ta
       const target = resolve(rule, choices)!;
       const id = key(target);
       if (!Number.isFinite(target.base)) return blocked(target.name + ' is calculated. Choose a numeric resource.');
-      if(target.gear&&boundSword(target.gear,target.curseImmune)&&(changes.get(id)??target.base)+sign*rule.amount<1)return blocked('Lanetli kılıç bırakılamaz.');
+      if(target.gear&&(target.gear.bound&&target.gear.equipped||boundSword(target.gear,target.curseImmune))&&(changes.get(id)??target.base)+sign*rule.amount<1)return blocked('Lanetli kılıç bırakılamaz.');
       if(sign>0&&target.decay){
         const armor=choices.find(t=>t.kind==='bar'&&['bar_armor','bar_armor_points','armor_points','bar_ar'].includes(t.id))||choices.find(t=>t.kind==='bar'&&['armor','armour','armor points'].includes(t.name.toLowerCase()));
         const armorKey=armor&&key(armor);
@@ -681,6 +689,7 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
   if(base.mechanic==='loveAttack'&&units!==undefined&&(!Number.isSafeInteger(units)||units<0))throw Error('Mesafe indirimini kontrol et.');
   const action = prepareAction(base,targets(sheet),index,units);
   if (!entry || !action?.automation) throw Error('Action is unavailable.');
+  action.automation=itemPlan(entry,action,targets(sheet))!;
   if(base.mixture){
     const {count:required,effects}=base.mixture;
     if(ingredients.length!==required||new Set(ingredients).size!==required||ingredients.some(i=>!Number.isInteger(i)||!effects[i]))

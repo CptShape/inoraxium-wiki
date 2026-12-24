@@ -166,6 +166,9 @@ export function ActionEditor({ entry, target, choices, bars, values, modifier, b
           <p>Bu metin manuel kullanımda gösterilir. Kaynak harcamalarını Otomasyon bölümünden ayarla.</p>
           <label className="ae-check"><input type="checkbox" checked={!!action.combatOnly} onChange={e => patch({combatOnly:e.target.checked})}/>Yalnız savaşta kullanılabilir</label>
           {target.source === 'spells' && <label className="ae-check"><input type="checkbox" checked={action.isSpellCast !== false} onChange={e => patch({isSpellCast:e.target.checked})}/>Büyü kullanımı sayılır</label>}
+          {'quantity' in entry&&<label>Gerekli ekipman<select value={action.requiresGearId||''} onChange={e=>patch({requiresGearId:e.target.value||undefined})}>
+            <option value="">Yok</option>{choices.filter(t=>t.gear&&t.id!==entry.id).map(t=><option key={t.id} value={t.id}>{t.name}</option>)}
+          </select></label>}
           {'equipped' in entry && <label className="ae-check"><input type="checkbox" checked={!!action.requiresEquipped} onChange={e => patch({requiresEquipped:e.target.checked})}/>Kuşanılmış olmalı</label>}
           {['inventory','statuses'].includes(target.source) && <label className="ae-check"><input type="checkbox" checked={!!action.replenishOnNatural20} onChange={e => patch({replenishOnNatural20:e.target.checked})}/>Doğal 20 ile yenile</label>}
           <label className="ae-field">Öncesinde gereken büyü okulu<input value={action.requiresSpellSchool ?? ''} onChange={e => patch({requiresSpellSchool:e.target.value || undefined})}/></label>

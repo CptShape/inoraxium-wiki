@@ -32,7 +32,15 @@ Mevcut dört otomasyonu gözden geçirmek için [karakter test ve devir rehberin
 | Formül, girdi, zar dalı, ekipman zinciri, enstrüman, savaş soruları | Karakter modelindeki ilgili alanlar ve bunları çalıştıran sheet kodu |
 | Rakibin kurtarması, hedef HP değişimi, isabet, kill doğrulama | Live Battle Tracker içinde battleEvent ve yetkili çözüm işlemi. Karakter ekranı tek başına hedefleri değiştirmez |
 
-V1 ayrıştırıcısı izin verilen alanları denetler. Aşağıdaki karakter modeli parçalarını Import JSON dosyasına yapıştırma. Özellikle v1 içindeki `type: "item"` genel eşya oluşturur. Kuşanılabilir eşyanın yeri `inventory` dizisidir. Yeni bir kural mevcut alanlara sığmıyorsa eksik adımı açıkça belirt. Kod değişikliği yapılacaksa veri tipi, yürütme, önizleme, kopyalama, kaydetme ve testleri birlikte güncelle.
+V1 ayrıştırıcısı izin verilen alanları denetler. Aşağıdaki karakter modeli parçalarını Import JSON dosyasına yapıştırma. V1 içindeki `type: "item"` seçilen kategoride bir `inventory` kaydı oluşturur. Play üzerinden içe aktarımda varsayılan kategori Unimportant olur. Yeni bir kural mevcut alanlara sığmıyorsa eksik adımı açıkça belirt. Kod değişikliği yapılacaksa veri tipi, yürütme, önizleme, kopyalama, kaydetme ve testleri birlikte güncelle.
+
+### Inventory ve eski kayıtlar
+
+Karakterde yeni eşya için `inventory` kullan. `generalItems` eski kayıt, paylaşım ve geri yükleme uyumluluğu için okunur. `unifiedInventory` kimlikleri koruyarak Combo, favori ve bağlı kaynak türlerini taşır. Envanter alt klasörleri için `destination` ve `pathOf` kullan. Dizi sırasına göre kategori seçme.
+
+Slotlar Character Rules → Ekipman ekranında sistem başına düzenlenir. Kapasite yalnızca uyarıdır. Gerekli ekipman için aksiyonun `requiresGearId` alanını ilgili karakterdeki eşyanın kimliğine bağla. Kullanımda stok harcayan eşyalarda açıkça belirtilen maliyet, eşyanın `consumable` varsayılanının yerini alır. İncelemede `actionHealth` ile kaynak bağlarını, `executeAction` ile geçerli ve yetersiz stok durumlarını kontrol et.
+
+`economy.gold` nakit bakiyedir. Yeni hesap ve yatırımlar `economy.accounts` içinde tutulur. Eski hesap eşyalarına `accountKind` verildiğinde Economy aynı eşyanın miktarını gösterir. Bu tutarları tekrar nakde ekleme.
 
 ## 2. Kararları oyuncunun önüne doğru zamanda getir
 

@@ -1,5 +1,5 @@
 import {StatusSelect} from './StatusLibrary';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Check, FileUp, Plus, Trash2, X, Download } from 'lucide-react';
 import {
   bindPlan, durations, kinds, operators, readBlueprint, resolve, rules, validatePlan,
@@ -115,7 +115,8 @@ export function PlanFields({ plan, choices, change, advanced }: { plan: Automati
   </>;
 }
 
-export function ActionStudio({ choices, onImport, close }: {
+export function ActionStudio({ choices, onImport, close, initial }: {
+  initial?:string;
   choices: Target[]; onImport: (blueprint: Blueprint) => void; close: () => void;
 }) {
   const [json, setJson] = useState('');
@@ -125,6 +126,7 @@ export function ActionStudio({ choices, onImport, close }: {
   const parse = (text: string) => {
     try {
       const blueprint = readBlueprint(text);
+      if(initial&&blueprint.type!=='item')throw Error('Choose an item blueprint.');
       if (blueprint.type === 'item') for (const a of blueprint.actions) {
         for (const r of rules(a.automation!)) {
           if (r.kind === 'item' && r.name === '$self') {
@@ -137,6 +139,7 @@ export function ActionStudio({ choices, onImport, close }: {
       setError('');
     } catch (e) { setError(e instanceof Error ? e.message : 'Invalid JSON.'); }
   };
+  useEffect(()=>{if(initial){setJson(initial);parse(initial)}},[initial]);
   const plans = draft?.actions.map(a => a.automation!) ?? [];
   const available: Target[] = draft?.type === 'item'
     ? [...choices, { id: draft.id, kind: 'item', name: draft.name, base: draft.quantity, value: draft.quantity }]
@@ -180,7 +183,7 @@ export function ActionStudio({ choices, onImport, close }: {
         {error && <p className="studio-error" role="alert">{error}</p>}
       </>}
       {draft && <>
-        <p>{draft.type === 'spell' ? [draft.school, draft.level && 'Level ' + draft.level, 'Spell'].filter(Boolean).join(' · ') : 'General item × ' + draft.quantity} · {draft.description}</p>
+        <p>{draft.type === 'spell' ? [draft.school, draft.level && 'Level ' + draft.level, 'Spell'].filter(Boolean).join(' · ') : 'Item × ' + draft.quantity} · {draft.description}</p>
         {!!missing.size && <section className="missing-bindings">
           <strong>Resolve missing or ambiguous resources</strong>
           <p>Each choice applies to every unresolved reference with this name and type.</p>

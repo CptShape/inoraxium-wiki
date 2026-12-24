@@ -1,0 +1,81 @@
+.iv{--line:#344254;--muted:#a8b9cb;--mint:#77dfd3;--bg:#151e2a;color:#e6eef9;font:14px/1.45 system-ui,sans-serif;min-width:0;container:inventory / inline-size}
+.iv *{box-sizing:border-box}
+.iv :is(.iv-head,.iv-row,.iv-controls,.iv-tabs,.iv-qty,.iv-meta,.iv-balance,.iv-card){display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.iv .iv-head,.iv .iv-balance{justify-content:space-between}
+.iv .iv-head{margin-bottom:14px}
+.iv .iv-head h3{font:bold 21px Georgia,serif;overflow-wrap:anywhere;color:#ffdfad;margin:0}
+.iv small{color:var(--muted);font-size:12px;line-height:1.5;font-weight:400}
+.iv button,.iv select,.iv input:not([type=checkbox]),.iv textarea{border:1px solid var(--line);border-radius:8px;min-height:34px;background:#101823;color:#dce9f6;font:inherit;font-size:13px;padding:7px 10px;max-width:100%;min-width:0}
+.iv button{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:#202c3b;cursor:pointer;font-weight:550;transition:background .14s}
+.iv button:not(:disabled):hover{background:#2b3c50;color:white}
+.iv button:disabled,.iv select:disabled{opacity:.6;cursor:default}
+.iv :is(button,input,textarea,select):focus-visible{outline:2px solid var(--mint);outline-offset:1px}
+.iv button[aria-pressed=true]{background:#183739;color:#9af3e8;border-color:#326465}
+.iv button.iv-main{background:#86e3d4;border-color:#86e3d4;color:#0b2828}
+.iv button.iv-main:hover:not(:disabled){color:#0b2828;background:#aaf3e8}
+.iv .iv-tabs{gap:5px;margin-bottom:14px}
+.iv .iv-tabs button{border-color:transparent;background:transparent}
+.iv .iv-tabs button[aria-pressed=true]{border-color:#376461;background:#1a373b}
+.iv .iv-tabs.iv-secondary button{min-height:28px;padding:4px 8px;color:#b9cce0;font-size:12px}
+.iv .iv-tabs button[aria-pressed=true] small,.iv .iv-tabs.iv-secondary button[aria-pressed=true]{color:var(--mint)}
+.iv-find,.iv-grid{display:grid;grid-template-columns:minmax(100px,1fr) auto auto auto;gap:9px;margin:10px 0}
+.iv-find label{display:flex;align-items:center;position:relative}
+.iv-find label svg{position:absolute;left:12px;color:var(--muted)}
+.iv .iv-find input:not([type=checkbox]){padding-left:36px;width:100%;height:39px}
+.iv-stack,.iv-money{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+.iv-stack label{display:block;color:var(--muted);font-size:13px}
+.iv-stack label :is(select,input:not([type=checkbox]),textarea){display:block;width:100%;margin-top:5px}
+.iv input[type=checkbox]{accent-color:var(--mint);vertical-align:middle}
+.iv-grid{grid-template-columns:repeat(2,minmax(0,1fr));align-items:center}
+.iv textarea{min-height:115px;width:100%;resize:vertical}
+.iv-item,.iv-box{background:var(--bg);border:1px solid #2a3749;border-radius:12px;padding:13px 15px;margin:0 0 9px;overflow-wrap:anywhere;--rarity:#b1bdcf}
+.iv-item.uncommon{--rarity:#99dc97}.iv-item.rare{--rarity:#80beff}.iv-item.epic{--rarity:#d7a5fc}.iv-item.legendary{--rarity:#ffca7e}.iv-item.mythical{--rarity:#fe9393}.iv-item.unique{--rarity:#ffacda}
+.iv-item.iv-on{border-color:#3d6565}
+.iv .iv-title{padding:0;background:none;border:0;flex:1;text-align:left;justify-content:flex-start;gap:12px;min-width:140px}
+.iv .iv-title:hover:not(:disabled){background:none}
+.iv-title>span:last-child{min-width:0}
+.iv-title strong,.iv-title small{display:block;white-space:normal;overflow-wrap:anywhere}
+.iv-title strong{font-size:15px;color:#f2f5fc}
+.iv-icon{width:38px;height:38px;background:#202c3b;display:grid;place-items:center;border-radius:10px;flex-shrink:0;color:var(--rarity)}
+.iv-meta{margin-top:3px;font-size:11px;color:var(--muted)}
+.iv-meta b{color:var(--rarity);text-transform:uppercase;font-size:10px;letter-spacing:1px}
+.iv [data-state=Broken],.iv .iv-warn{color:#ff9399}
+.iv [data-state=Automated]{color:var(--mint)}
+.iv [data-state=Partial]{color:#ffc98a}
+.iv .iv-qty{gap:0;flex-wrap:nowrap;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.iv .iv-qty button,.iv .iv-qty input:not([type=checkbox]){border:0;border-radius:0;min-height:31px;padding:4px 7px}
+.iv .iv-qty input[type=number]{width:54px;text-align:center;appearance:textfield;font-variant-numeric:tabular-nums}
+.iv .iv-qty input::-webkit-inner-spin-button{appearance:none}
+.iv .iv-controls{gap:5px}
+.iv-controls button{font-size:12px;padding:6px 8px}
+.iv-detail,.iv-menu,.iv-action,.iv-balance{padding-top:11px;border-top:1px solid var(--line);margin-top:12px}
+.iv-detail p{white-space:pre-line;margin-bottom:10px;color:#c4d2df}
+.iv-action>.iv-row{margin-bottom:8px}
+.iv .iv-slots{margin:10px 0 16px}
+.iv-slots span,.iv-detail>.iv-row small{padding:4px 8px;background:#1c2836;border-radius:6px;font-size:12px}
+.iv-balance b{display:flex;align-items:center;gap:7px;font-size:20px;color:#ffde91}
+.iv-overlay{position:fixed;inset:0;background:#050a12c9;z-index:150;display:grid;place-items:center;padding:14px}
+.iv-window{background:var(--bg);border:1px solid #405062;box-shadow:0 25px 70px #0008;border-radius:16px;display:flex;flex-direction:column;max-height:92dvh;width:min(760px,100%);min-width:0;outline:none}
+.iv-window>.iv-head{padding:16px 20px;border-bottom:1px solid var(--line);margin:0;flex-wrap:nowrap}
+.iv-pane{overflow:auto;padding:20px;overscroll-behavior:contain}
+.iv button.iv-choice{justify-content:flex-start;gap:14px;padding:20px;font-size:15px}
+.iv-stack .iv-row>input{flex:1}
+.iv-stack .iv-row>span{flex:1;min-width:90px;overflow-wrap:anywhere}
+.iv-window summary{cursor:pointer;color:var(--mint);padding:9px 0}
+.iv .iv-library{background:transparent;color:var(--muted);margin-top:10px}
+@container inventory (max-width:710px){
+.iv .iv-card{align-items:flex-start}.iv .iv-controls{width:100%;justify-content:flex-end;margin-top:5px}
+.iv .iv-find{grid-template-columns:1fr 1fr auto}.iv .iv-find label{grid-column:1/-1}
+.iv .iv-tabs{gap:4px}.iv .iv-tabs button{padding:5px 7px;font-size:12px;min-height:31px}
+.iv .iv-item{padding:11px}.iv .iv-controls button{padding:6px}
+.iv .iv-qty input[type=number]{width:45px}.iv .iv-grid{grid-template-columns:1fr}
+.iv .iv-pane{padding:12px}.iv .iv-head h3{font-size:18px}
+}
+.iv .iv-slots .iv-caps{display:none}
+@container inventory (max-width:710px){
+.iv .iv-tabs.iv-scroll{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;scrollbar-color:#35485d transparent;margin-bottom:8px}
+.iv .iv-scroll button{white-space:nowrap;flex-shrink:0}
+.iv .iv-slots .iv-caps{display:inline-flex;font-size:12px;min-height:29px;padding:4px 9px}
+.iv .iv-slots .iv-collapse{display:none}
+.iv .iv-slots{margin:4px 0 8px}
+}

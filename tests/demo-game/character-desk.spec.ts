@@ -93,7 +93,7 @@ test('live roster, binding, atomic cast, persistence and status expiry', async (
   await page.locator('.characters-page').evaluate(el => { el.scrollTop = 0; });
   await capture('play');
   await expect(page.locator('.sheet-live')).toHaveText(/Yerel kayıt|Güncel|Savaşta kayıtlı/);
-  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('battleTrackerLocalCharacters')!)[0].generalItems[0].quantity)).toBe(1);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('battleTrackerLocalCharacters')!)[0].inventory[0].quantity)).toBe(1);
   await page.reload();
   await page.getByRole('button',{name:'Load Character Sheet'}).click();
   await goPlay(page);
@@ -130,7 +130,7 @@ test('self-consuming item survives reload, combined costs and bad input never pa
   await page.getByRole('button',{name:'Load Character Sheet'}).click();
   await goPlay(page);
   await expect(page.locator('.play-action').filter({hasText:'Drink'})).toContainText('would exceed');
-  const stock = () => page.evaluate(() => JSON.parse(localStorage.getItem('battleTrackerLocalCharacters')!)[0].generalItems[1].quantity);
+  const stock = () => page.evaluate(() => JSON.parse(localStorage.getItem('battleTrackerLocalCharacters')!)[0].inventory[1].quantity);
   expect(await stock()).toBe(1);
   const spend = {kind:'bar',name:'AP',amount:3};
   await open({version:1,type:'spell',name:'Double charge',actions:[{name:'Double',costs:[spend,spend],gains:[spend]}]});
@@ -152,22 +152,23 @@ test('native transfer remaps self to the new stack and never charges the origina
   });
   await page.getByText('Import item',{exact:true}).click();
   await page.getByRole('button',{name:'Inventory',exact:true}).click();
+  await page.getByRole('button',{name:'More '+item.name,exact:true}).click();
   const downloading = page.waitForEvent('download');
   await page.getByRole('button',{name:'Export',exact:true}).last().click();
   await page.getByRole('button',{name:'Create JSON',exact:true}).click();
   const file = await (await downloading).path();
-  await page.getByRole('button',{name:'Import',exact:true}).click();
-  const choosing = page.waitForEvent('filechooser');
-  await page.getByRole('button',{name:'Import JSON',exact:true}).last().click();
-  await (await choosing).setFiles(file);
-  await expect(page.getByLabel('Edit action Drink')).toHaveCount(2);
+  await page.getByRole('button',{name:'Add Item',exact:true}).click();
+  await page.getByRole('button',{name:/Import Item/}).click();
+  await page.getByLabel('Open JSON file').setInputFiles(file);
+  await page.getByRole('button',{name:'Import Item',exact:true}).click();
+  await expect(page.locator('.iv-item').filter({hasText:item.name})).toHaveCount(2);
   await page.getByRole('button',{name:'Character',exact:true}).click();
   await goPlay(page);
   const tonics = page.locator('.play-action').filter({hasText:'Drink'});
   await tonics.last().getByText('Use',{exact:true}).click();
   await expect(page.locator('.sheet-live')).toHaveText(/Yerel kayıt|Güncel|Savaşta kayıtlı/);
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('battleTrackerLocalCharacters')!)[0]
-    .generalItems.slice(1).map((item: {quantity:number}) => item.quantity))).toEqual([2,1]);
+    .inventory.slice(1).map((item: {quantity:number}) => item.quantity))).toEqual([2,1]);
 });
 
 test('ambiguous resources, broken legacy data and empty plans require repair', async ({page}) => {

@@ -68,6 +68,7 @@ export function boundSword(i:CharacterInventoryItem,immune=false){
  return !immune&&!!(i.equipped&&i.loveHurts?.bound);
 }
 export function equipUpdate(item:CharacterInventoryItem,next:CharacterInventoryItem,immune=false){
+ if(item.bound&&item.equipped&&(!next.equipped||next.quantity<1))return item;
  if(!item.loveHurts)return next;
  if(boundSword(item,immune)&&(!next.equipped||next.quantity<1))return item;
  if(!item.equipped&&next.equipped)return {...next,loveHurts:{...item.loveHurts,bound:true,whip:false}};

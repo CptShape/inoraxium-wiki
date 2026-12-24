@@ -374,10 +374,14 @@ test('character sheet exposes Battle Settings on spell, equipment, general item 
   await page.locator('.bs-editor summary').click();
   await expect(page.locator('.bs-editor').getByRole('checkbox', { name: 'Use battle settings' })).toBeDisabled();
   await page.getByRole('button', { name: 'Inventory', exact: true }).click();
+  await page.locator('.iv-title').filter({hasText:'General Tool'}).click();
   await expect(page.locator('.bs-editor')).toHaveCount(1);
   await page.getByRole('button', { name: 'Equipment', exact: true }).click();
+  await page.locator('.iv-title').first().click();
   await expect(page.locator('.bs-editor')).toHaveCount(1);
   await page.getByRole('button', { name: 'Statuses', exact: true }).click();
+  await page.getByRole('button',{name:'View QA Status'}).click();
+  await page.getByRole('button',{name:'Actions',exact:true}).click();
   await expect(page.locator('.bs-editor')).toHaveCount(1);
 });
 

@@ -1,5 +1,5 @@
 import {actionKind, matchesActionKind} from '../lib/actionKind';
-import {isPotionFolder} from '../lib/inventoryFolders';
+import {pathOf} from '../lib/inventoryFolders';
 import {ResourceTrack} from './CombatTags';
 import {thresholds} from '../lib/combatRules';
 import {weaponChoices} from '../lib/actionBlueprint';
@@ -14,7 +14,7 @@ import { CHARACTER_CATEGORIES, type CharacterEntryFolder, type CharacterAction, 
 import { ALL_FOLDERS, dragCharacter, folderLabel, RosterFolders, type FolderScope } from './RosterFolders';
 import { type RosterChange, type RosterLayout } from '../lib/characterRoster';
 import { actionPreview } from '../lib/actionPreview';
-import { prepareAction, canResonate, type instrumentEffects, apType, reactionBar, castPlan, isAutomation, previewAction, resolve, type Entry, type Sheet, type Source, type Target } from '../lib/actionBlueprint';
+import { itemPlan, prepareAction, canResonate, type instrumentEffects, apType, reactionBar, castPlan, isAutomation, previewAction, resolve, type Entry, type Sheet, type Source, type Target } from '../lib/actionBlueprint';
 import './characterDesk.css';
 
 export { actionTitle, actionKey, type ActionRef };
@@ -261,7 +261,7 @@ export function ActionButtons({ refillSpell, reroll, instrument, values, modifie
   const effects = actionPreview(entry, display, values, ['naturalCheck','focusDie','evolution','staminaCheck'].includes(action.mechanic||'')?0:modifier, instrument.bonus);
   if (instrument.resonance && canResonate(entry,action)) effects.unshift('Resonant Casting · ×2');
   const [selecting, setSelecting] = useState(false);
-  const plan = isAutomation(action.automation) ? castPlan(action.automation, choices, inCombat) : undefined;
+  const plan = isAutomation(action.automation) ? castPlan(itemPlan(entry,action,choices)!, choices, inCombat) : undefined;
   const { reason:blocked,changes } = previewAction(entry, action, choices, inCombat);
   const mixture=base.mixture;
   const reason=blocked||(action.detailPrompt&&!customText.trim()?action.detailPrompt:'')||(base.mechanic==='mending'&&(!customText.trim()?'Nesneyi belirt.':base.triedObjects?.some(s=>fold(s)===fold(customText.trim()))?'Bu nesne bugün denendi.':''))||(base.mechanic==='loveAttack'&&(!Number.isSafeInteger(units)||units<0)?'Mesafe indirimini kontrol et.':'')||(base.mechanic==='blightForge'&&!customText.trim()?'Üretilecek eşyanın etkisini yaz.':'')||(mixture&&ingredients.length!==mixture.count?mixture.count+' farklı etki seç.':'');
@@ -375,7 +375,7 @@ export function PlayDesk({ resources,inventoryFolders,testing,pins,pin,combos, c
   const manualRolls = ({entry,action,source}:ActionRow) => !testing && !action.automation && (action.macros || []).map((macro,i) =>
     <button key={macro.id} onClick={()=>roll(entry,action,source,i)}><Dices size={15}/>{macro.name || macro.formula}</button>);
   const entries:ActionRow[] = sources.flatMap(source => (sheet[source]||[]).filter(e => visible(e, source)).flatMap(entry =>
-    (entry.actions || []).filter(a=>!['inspiration','mist','sibbir','rearArmor'].includes(a.mechanic||'')).map(action => ({ source, entry, action, displaySource:source==='inventory'&&'folderId' in entry&&isPotionFolder(inventoryFolders,entry.folderId)?'generalItems':source }))));
+    (entry.actions || []).filter(a=>!['inspiration','mist','sibbir','rearArmor'].includes(a.mechanic||'')).map(action => ({ source, entry, action, displaySource:source==='inventory'&&'folderId' in entry&&entry.folderId&&pathOf(inventoryFolders,entry.folderId)[0]?.name!=='Equipment'?'generalItems':source }))));
   if (latest) entries.sort((a,b) => Number(b.entry.id === latest) - Number(a.entry.id === latest));
   const pinned = ({source,entry,action}:ActionRow)=>pins.includes(actionKey({source,entryId:entry.id,actionId:action.id}));
   if (filter==='All') entries.sort((a,b)=>Number(pinned(b))-Number(pinned(a)));

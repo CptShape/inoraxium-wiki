@@ -11,6 +11,7 @@ type Options = {
   draft: Partial<CharacterData>;
   uid: string | null;
   editable: boolean;
+  sheetOpen: boolean;
   admin: boolean;
   embedded?: CharacterData;
   temporary?: (edit:SheetEdit)=>Promise<CharacterData>;
@@ -22,6 +23,7 @@ type Options = {
 function session(options:Options & {status:(text:string)=>void}) {
   let current = options.selected!;
   let active = true;
+  let inventoryReady=false;
   let previous:Partial<CharacterData> | undefined;
   const incoming = new Set<Key>();
   let pending:SheetEdit | undefined;
@@ -75,8 +77,16 @@ function session(options:Options & {status:(text:string)=>void}) {
     // Persist missing defaults on the first hydrated, editable sheet observation.
     const folders = current.inventoryFolders ?? [];
     const defaults = ensurePotionFolders(folders);
-    const base = previous ?? (!sameField(defaults,folders)&&sameField(draft.inventoryFolders,defaults)
-      ? {...draft,inventoryFolders:folders} : undefined);
+    const initial={...previous??draft};
+    const hydrateInventory=options.sheetOpen&&!inventoryReady&&options.editable;
+    if(hydrateInventory)inventoryReady=true;
+    if(!sameField(defaults,folders)&&sameField(draft.inventoryFolders,defaults))initial.inventoryFolders=folders;
+    // Save a legacy collection and its links as one edit, only after hydration.
+    if(hydrateInventory&&current.generalItems?.length&&draft.generalItems?.length===0&&current.generalItems.every(i=>draft.inventory?.some(v=>v.id===i.id))){
+      for(const key of ['inventory','generalItems','combos','favoriteActions','scripts','statuses'] as const)
+        if(key==='inventory'||current[key]!==undefined)Object.assign(initial,{[key]:current[key]});
+    }
+    const base=hydrateInventory?initial:previous??draft;
     // Some legacy editors mutate a row before replacing its array. Snapshot changed fields.
     const changed = base ? keys(draft).filter(k=>!sameField(base[k],draft[k])) : [];
     previous = previous ? {...previous} : structuredClone(draft);

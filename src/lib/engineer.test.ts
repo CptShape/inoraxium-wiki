@@ -9,7 +9,7 @@ import {mentalMode} from './combatRules';
 import {deathRules} from './deathSave';
 import {payReroll} from './battleGear';
 import type {CharacterAction,CharacterData,CharacterInventoryItem} from '../types/character';
-import {ensurePotionFolders} from './inventoryFolders';
+import {ensurePotionFolders,destination} from './inventoryFolders';
 
 const ability=(mechanic:string):CharacterAction=>({id:mechanic,name:mechanic,mechanic,cost:'',description:'',usageRemaining:'',manualOutcome:true,automation:emptyAutomation()});
 const gear=(id:string,actions:CharacterAction[]=[]):CharacterInventoryItem=>({id,name:id,status:'equipped',macros:[],equipped:true,quantity:1,actions,effects:[],description:''});
@@ -91,7 +91,7 @@ describe('Engineer features and equipment',()=>{
  });
  it('allows a manually injected dose once and never derives an automatic death save from prose',()=>{
    const c=engineer();
-   const pot=gear('potion');pot.folderId=c.inventoryFolders![1].id;pot.injection={kind:'heal',amount:100};
+   const pot=gear('potion');pot.folderId=destination(c.inventoryFolders!,'Potions');pot.injection={kind:'heal',amount:100};
    const prepare=ability('sim');
    prepare.automation!.costs.push({kind:'bar',name:'Combat AP',targetId:'bar_cap',amount:1});
    const device=gear('device',[prepare,ability('inject')]);device.description='death save otomatik başarılı';

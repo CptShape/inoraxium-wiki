@@ -22,6 +22,7 @@ export type RuleKey=keyof typeof defaults;
 export type CharacterSystem = {
   id:string;name:string;dmIds:string[];revision:number;
   startLevel:number;startPoints:number;pointsPerLevel:number;
+  equipmentSlots?:{name:string;limit:number|null}[];
   statusRules?:Record<string,StatusPolicy>;
   rules:typeof defaults;races:Race[];classes:HeroClass[];
 };
@@ -120,6 +121,14 @@ export function parseRule(k:RuleKey,source:string,ctx:Record<string,number>={}){
   return {value,text:tokens.join(' ').replace(/([a-z]) \(/g,'$1(')};
 }
 export function validateSystem(s:CharacterSystem){
+  if(s.equipmentSlots){
+    const names=new Set<string>();
+    for(const slot of s.equipmentSlots){
+      const key=slot.name.trim().toLowerCase();
+      if(!key||names.has(key)||slot.limit!==null&&(!Number.isSafeInteger(slot.limit)||slot.limit<0))throw Error('Slot adı benzersiz ve kapasite negatif olmayan tam sayı olmalı.');
+      names.add(key);
+    }
+  }
   checkPolicies(s.statusRules);
   if(!s.name.trim()||s.name.length>80||!Array.isArray(s.dmIds)||!s.dmIds.every(x=>typeof x==='string')||
     ![s.revision,s.startLevel,s.startPoints,s.pointsPerLevel].every(n=>Number.isSafeInteger(n)&&n>=0)||!s.startLevel||!s.revision)throw Error('Sistem bilgilerini ve tam sayı alanlarını kontrol et.');

@@ -1,3 +1,4 @@
+import {slots} from '../lib/inventoryFolders';
 import {createPortal} from 'react-dom';
 import {LibraryPanel} from './StatusLibrary';
 import {useEffect,useMemo,useRef,useState} from 'react';
@@ -8,8 +9,8 @@ import {dmChoices,publishSystem,versionList} from '../lib/characterSystemStore';
 import {buildCharacterFormulaContext} from '../lib/characterContext';
 import type {CharacterData} from '../types/character';
 
-const tabs=['Genel','Formüller','Irklar','Sınıflar','Geçiş ve önizleme','Geçmiş','Statüler'];
-const icons=[Settings2,ScrollText,Dna,Swords,Eye,History,Library];
+const tabs=['Genel','Formüller','Irklar','Sınıflar','Geçiş ve önizleme','Geçmiş','Statüler','Ekipman'];
+const icons=[Settings2,ScrollText,Dna,Swords,Eye,History,Library,ShieldCheck];
 const settings={startLevel:'Başlangıç seviyesi',startPoints:'İlk seviye puanı',pointsPerLevel:'Seviye başına puan'};
 const stats=['level','level_mod','hp_base','hp_max','ac','armor_max','ap_combat','ap_movement','ap_reaction','proficiency','initiative_base'];
 const title:Record<string,string>={...ruleNames,level:'Seviye',hp_base:'Base HP',armor_max:'Zırh'};
@@ -23,6 +24,8 @@ export function SystemPanel({admin,systems,characters,close}:Props){
   const [info,notice]=useState('');
   const [busy,lock]=useState(false);
   const [name,newName]=useState('');
+  const [slotName,setSlotName]=useState('');
+  const gear=draft.equipmentSlots??slots;
   const [choice,select]=useState<RuleKey>('hp_max');
   const [preview,show]=useState('hp_max');
   const [person,pick]=useState('');
@@ -207,6 +210,16 @@ export function SystemPanel({admin,systems,characters,close}:Props){
               const {old,next}=compare(c),diff=next[preview]-(old[preview]??0);
               return <tr key={c.id}><td>{c.name}</td><td>{old[preview]??0}</td><td>{next[preview]}</td><td>{diff>0?'+':''}{diff}</td></tr>
             })}</tbody></table>}
+        </>}
+        {tab===7&&<>
+          <div className="cs-between"><h3>Ekipman slotları</h3>
+            <input placeholder="Yeni slot" value={slotName} onChange={e=>setSlotName(e.target.value)}/>
+            <button disabled={!slotName.trim()||gear.some(s=>s.name.toLowerCase()===slotName.trim().toLowerCase())} onClick={()=>{update({equipmentSlots:[...gear,{name:slotName.trim(),limit:1}]});setSlotName('')}}>+ Ekle</button>
+          </div>
+          <small>Kapasite aşılırsa oyuncu uyarılır. Boş kapasite sınırsızdır.</small>
+          <div className="cr-table">{gear.map(s=><label key={s.name} className="cs-row"><b>{s.name}</b>
+            <input type="number" min="0" aria-label={s.name+' kapasitesi'} placeholder="Sınırsız" value={s.limit??''} onChange={e=>update({equipmentSlots:gear.map(v=>v===s?{...v,limit:e.target.value===''?null:Number(e.target.value)}:v)})}/>
+          </label>)}</div>
         </>}
         {(opened||tab===6)&&<div hidden={tab!==6} className="cr-screen"><LibraryPanel original={previous} key={draft.id} system={draft} characters={assigned} change={(statusRules,id,name)=>{labels(old=>({...old,[id]:name}));update({statusRules})}}/></div>}
         {tab===5&&<>

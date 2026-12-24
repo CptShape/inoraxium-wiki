@@ -14,7 +14,8 @@ import {useSystems} from '../lib/characterSystemStore';
 import {buildCharacterFormulaContext} from '../lib/characterContext';
 import {askImmunity} from './ImmunityDialog';
 import {immunityReason,matchingImmunities} from '../lib/statusImmunity';
-import {ensurePotionFolders} from '../lib/inventoryFolders';
+import {InventoryDesk} from './InventoryDesk';
+import {ensurePotionFolders,unifiedInventory,destination} from '../lib/inventoryFolders';
 import {CombatTags} from './CombatTags';
 import {expireNotes,has,movementPenalty,spellLevel,mentalMode,tagsOf,bestStat,warning} from '../lib/combatRules';
 import {formulaRange} from '../lib/actionPreview';
@@ -55,7 +56,7 @@ import BattleSettingsEditor from './BattleSettingsEditor';
 import { remapBattleSettings } from '../lib/battleSettings';
 import CharacterSpritesEditor from './CharacterSpritesEditor';
 import CharacterModelEditor from './CharacterModelEditor';
-import { Plus, Star, Trash2, ArrowLeft, Shield, Search, X, Settings, Dices, Zap, Edit3, Check, AlertTriangle, ArrowUp, ArrowDown, Share2, Crown, Upload, Copy } from 'lucide-react';
+import { Plus, Star, Trash2, ArrowLeft, Search, X, Settings, Dices, Zap, Edit3, Check, AlertTriangle, ArrowUp, ArrowDown, Share2, Crown, Upload, Copy } from 'lucide-react';
 import { CharacterAction, CharacterAttributeSectionColumns, CharacterAttributeSectionModes, CharacterBar, CharacterData, CharacterDiceMacro, CharacterDisplayStat, CharacterEntryFolder, CharacterGalleryImage, CharacterGalleryImageTag, CharacterGalleryTagCategory, CharacterGeneralItem, CharacterInventoryItem, CharacterLocalVariable, CharacterOverviewSettings, CharacterReplenishTrigger, CharacterScript, CharacterScriptBarUpdateEntry, CharacterScriptCondition, CharacterScriptPlaceholder, CharacterScriptStatusEntry, CharacterScriptTrigger, CharacterSpell, CharacterStatusDurationEndBehavior, CharacterStatusDurationType, CustomAttribute, CharacterStatus, PartyData, SkillAttribute, StatusEffect } from '../types/character';
 import { DEFAULT_CHARACTER_SYNC_SHEET_ID, DEFAULT_CHARACTER_SYNC_TAB_NAME, syncCharacterSheet } from '../lib/characterSheetSync';
 import { exportJsonWithChoice, importJsonTextWithChoice, showTwoOptionModal } from '../lib/jsonTransfer';
@@ -388,8 +389,6 @@ const sanitizeNumberInput = (value: string): string => {
   const decimal = decimalParts.join('');
   return `${sign}${integer}${decimalParts.length > 0 ? `.${decimal}` : ''}`;
 };
-
-const parseWholeNumberInput = (value: string): number => Number.parseInt(sanitizeWholeNumberInput(value) || '0', 10);
 
 const replenishValue = (currentValue: string | undefined, maxValue: string | undefined, amountValue: string | undefined): string => {
   const current = parseReplenishAmount(currentValue);
@@ -859,6 +858,8 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
   const [rulesPanel,setRulesPanel]=useState(false);
   const [picker,setPicker]=useState<'new'|'copy'|'import'>();
   const [importSystem,chooseImport]=useState<CharacterSystem>();
+  const [accounts,setAccounts]=useState<NonNullable<CharacterData['economy']>['accounts']>();
+  const [itemImport,setItemImport]=useState<{raw:string;folder:string}>();
   const [gold,setGold]=useState(0);
   const [detail,inspect]=useState('');
   const [advanced,setAdvanced]=useState(false);
@@ -945,7 +946,6 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
 
   const [openAttributeOptionsId, setOpenAttributeOptionsId] = useState<string | null>(null);
 
-
   const [attributeSearches, setAttributeSearches] = useState<Record<AttributeSheetSubTab, string>>({
     bars: '',
     main: '',
@@ -1011,7 +1011,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
   const [inventoryFolders, setInventoryFolders] = useState<CharacterEntryFolder[]>([]);
   const [activeInventoryCategoryId, setActiveInventoryCategoryId] = useState<string | null>(null);
   const [collapsedInventoryFolders, setCollapsedInventoryFolders] = useState<string[]>([]);
-  const [collapsedInventoryItems, setCollapsedInventoryItems] = useState<string[]>([]);
+
   const [expandedInventoryDescriptions, setExpandedInventoryDescriptions] = useState<string[]>([]);
   const [expandedInventoryActionDescriptions, setExpandedInventoryActionDescriptions] = useState<string[]>([]);
   const [collapsedSheetQuickRoll, setCollapsedSheetQuickRoll] = useState(false);
@@ -1228,6 +1228,10 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
   const [hydratedId, setHydratedId] = useState('');
   const hydrate = (selectedCharacter:CharacterData, fields?:Set<keyof CharacterData>) => {
     if (!fields) setHydratedId(selectedCharacter.id);
+    if(!fields||fields.has('generalItems')){
+      if(fields&&selectedCharacter.generalItems?.length)fields.add('inventory');
+      selectedCharacter=unifiedInventory(selectedCharacter);
+    }
     selectedCharacter=withRules(selectedCharacter);
     if(!fields||fields.has('core')||fields.has('systemId'))setCore(selectedCharacter.core);
     if (!fields || fields.has('name')) setEditName(selectedCharacter.name);
@@ -1267,7 +1271,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     if (!fields || fields.has('attributeSectionColumns')) setAttributeSectionColumns({ ...DEFAULT_ATTRIBUTE_SECTION_COLUMNS, ...(selectedCharacter.attributeSectionColumns || {}) });
     if (!fields || fields.has('tags')) setCharTags(selectedCharacter.tags || []);
     if (!fields || fields.has('mainAttributes')) setMainAttrs(selectedCharacter.mainAttributes || []);
-    if(!fields||fields.has('economy'))setGold(selectedCharacter.economy?.gold??0);
+    if(!fields||fields.has('economy')){setGold(selectedCharacter.economy?.gold??0);setAccounts(selectedCharacter.economy?.accounts)}
     if (!fields || fields.has('secondaryAttributes')) setSecondaryAttrs(selectedCharacter.secondaryAttributes || []);
     if (!fields || fields.has('skills')) setSkills(selectedCharacter.skills || []);
     if (!fields || fields.has('otherAttributes')) setOtherAttrs(selectedCharacter.otherAttributes || []);
@@ -1300,7 +1304,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     if (!fields || fields.has('spellFolders')) setSpellFolders(selectedCharacter.spellFolders || []);
     if (!fields) setActiveSpellCategoryId(null);
     if (!fields || fields.has('collapsedSpellFolderIds')) setCollapsedSpellFolders(selectedCharacter.collapsedSpellFolderIds || []);
-    if (!fields) setCollapsedInventoryItems((selectedCharacter.inventory || []).filter(item => item.hidden).map(item => item.id));
+
     if (!fields || fields.has('modifierFormula')) setModFormula(selectedCharacter.modifierFormula || 'Math.floor((@value - 10) / 2)');
   };
 
@@ -1354,6 +1358,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     setActiveBioSubTab(embeddedMode?'play':'main');
     setActiveAttributeSubTab('main');inspect('');openSettings(false);setHomebrewSearch('');
     pickImages([]);filterGallery('');filterFavorites(false);tagText('');groupSkills('');setFullscreenGalleryImage(null);
+    setItemImport(undefined);
     setStudio(null);
     setActionNotice('');
     setCastReport(null);
@@ -1383,7 +1388,6 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     setExpandedNotes(false);
     setShowPortraitPicker(false);
   }, [selectedCharacter]);
-
 
   useEffect(() => {
     charGeneralItems.forEach((item) => {
@@ -1852,37 +1856,6 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     return collapsedAncestor;
   };
 
-  const updateInventoryFolder = (folderId: string, updater: (folder: CharacterEntryFolder) => CharacterEntryFolder) => {
-    setInventoryFolders(prev => prev.map(folder => folder.id === folderId ? updater(folder) : folder));
-  };
-
-  const moveInventoryFolder = (folderId: string, direction: 'up' | 'down') => {
-    setInventoryFolders(prev => {
-      const index = prev.findIndex(folder => folder.id === folderId);
-      if (index < 0) return prev;
-      const parentId = prev[index].parentId ?? null;
-      const siblingIndexes = prev
-        .map((folder, idx) => ({ folder, idx }))
-        .filter(entry => (entry.folder.parentId ?? null) === parentId)
-        .map(entry => entry.idx);
-      const siblingPosition = siblingIndexes.indexOf(index);
-      const targetSiblingPosition = direction === 'up' ? siblingPosition - 1 : siblingPosition + 1;
-      if (siblingPosition < 0 || targetSiblingPosition < 0 || targetSiblingPosition >= siblingIndexes.length) return prev;
-
-      const targetIndex = siblingIndexes[targetSiblingPosition];
-      const next = [...prev];
-      const [moved] = next.splice(index, 1);
-      const insertIndex = index < targetIndex ? targetIndex : targetIndex;
-      next.splice(insertIndex, 0, moved);
-      return next;
-    });
-  };
-
-  const addInventoryFolder = (parentId: string | null = null) => {
-    setInventoryFolders(prev => [...prev, createFolder('New Inventory Folder', parentId)]);
-  };
-
-
   const updateDiceMacroFolder = (folderId: string, updater: (folder: CharacterEntryFolder) => CharacterEntryFolder) => {
     setDiceMacroFolders(prev => prev.map(folder => folder.id === folderId ? updater(folder) : folder));
   };
@@ -1911,14 +1884,6 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
   const addDiceMacroFolder = (parentId: string | null = null) => {
     setDiceMacroFolders(prev => [...prev, createFolder('New Macro Folder', parentId)]);
   };
-
-
-
-
-
-
-
-
 
   const removeDiceMacroFolder = (folderId: string) => {
     setDiceMacroFolders(prev => {
@@ -1961,37 +1926,6 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
   const removeStatusFolder=(id:string)=>{
     rememberStatusColors(id,true);
     setStatusFolders(statusFolders.filter(f=>statusCategory(statusFolders,f.id).id!==id));
-  };
-
-  const removeInventoryFolder = (folderId: string) => {
-    setInventoryFolders(prev => {
-      const folder = prev.find(entry => entry.id === folderId);
-      const nextParentId = folder?.parentId ?? null;
-      const descendants = new Set<string>();
-      const collectDescendants = (parent: string) => {
-        prev.forEach(entry => {
-          if ((entry.parentId ?? null) === parent) {
-            descendants.add(entry.id);
-            collectDescendants(entry.id);
-          }
-        });
-      };
-      collectDescendants(folderId);
-
-      if (activeInventoryCategoryId === folderId || (activeInventoryCategoryId && descendants.has(activeInventoryCategoryId))) {
-        setActiveInventoryCategoryId(null);
-      }
-
-      setCharInventory(items => items.map(item => {
-        if (item.folderId === folderId) return { ...item, folderId: nextParentId };
-        if (item.folderId && descendants.has(item.folderId)) return { ...item, folderId: nextParentId };
-        return item;
-      }));
-
-      return prev
-        .filter(entry => entry.id !== folderId)
-        .map(entry => descendants.has(entry.id) ? { ...entry, parentId: nextParentId } : entry);
-    });
   };
 
   const updateSpellFolder = (folderId: string, updater: (folder: CharacterEntryFolder) => CharacterEntryFolder) => {
@@ -2053,30 +1987,6 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
         .filter(entry => entry.id !== folderId)
         .map(entry => descendants.has(entry.id) ? { ...entry, parentId: nextParentId } : entry);
     });
-  };
-
-  const addInventoryItem = (folderId: string | null = activeInventoryCategoryId) => {
-    setCharInventory(prev => [
-      ...prev,
-      {
-        id: `inv_${uid()}`,
-        name: 'New Item',
-        description: '',
-        homebrewImageUrl: '',
-        homebrewImageThumbUrl: '',
-        quantity: 1,
-        status: 'unequipped',
-        rarity: 'common',
-        equipped: false,
-        macros: [],
-        effects: [],
-        actions: [],
-        localVariables: [],
-        scripts: [],
-        hidden: false,
-        folderId,
-      },
-    ]);
   };
 
   const insertStatus=(entry:CharacterStatus,blank=false)=>{
@@ -2383,28 +2293,6 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     return next;
   });
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
   const protectedFromCurse=()=>{
     const active=new Set<string>();
     getCharacterContext(active);
@@ -2423,28 +2311,6 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
       const updated = equipUpdate(item,updater(item),!!item.loveHurts&&protectedFromCurse());
       return updated.equipped && updated.quantity > 0 ? updated : clearResonance(updateFollowUps(updated));
     }));
-  };
-
-  const removeInventoryItem = (itemId: string) => {
-    if(charInventory.some(i=>i.id===itemId&&boundSword(i)&&!protectedFromCurse()))return;
-    setCharInventory(prev => prev.filter(item => item.id !== itemId));
-    setCollapsedInventoryItems(prev => prev.filter(id => id !== itemId));
-    setExpandedInventoryDescriptions(prev => prev.filter(id => id !== itemId));
-  };
-
-  const moveInventoryItem = (itemId: string, direction: 'up' | 'down') => {
-    setCharInventory(prev => {
-      const index = prev.findIndex(item => item.id === itemId);
-      if (index < 0) return prev;
-
-      const targetIndex = direction === 'up' ? index - 1 : index + 1;
-      if (targetIndex < 0 || targetIndex >= prev.length) return prev;
-
-      const next = [...prev];
-      const [item] = next.splice(index, 1);
-      next.splice(targetIndex, 0, item);
-      return next;
-    });
   };
 
   const addInventoryMacro = (itemId: string) => {
@@ -2512,24 +2378,6 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
       localVariables: (item.localVariables || []).filter((_, index) => index !== variableIndex),
     }));
   };
-
-  const toggleInventoryDescription = (itemId: string) => {
-    setExpandedInventoryDescriptions(prev => (
-      prev.includes(itemId)
-        ? prev.filter(id => id !== itemId)
-        : [...prev, itemId]
-    ));
-  };
-
-  const toggleInventoryItemCollapsed = (itemId: string) => {
-    setCollapsedInventoryItems(prev => (
-      prev.includes(itemId)
-        ? prev.filter(id => id !== itemId)
-        : [...prev, itemId]
-    ));
-    updateInventoryItem(itemId, item => ({ ...item, hidden: !item.hidden }));
-  };
-
 
   const toggleStatusActionDescription = (statusId: string, actionId: string) => {
     const key = `${statusId}:${actionId}`;
@@ -2673,254 +2521,8 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     }
   };
 
-  const addGeneralItem = () => {
-    setCharGeneralItems(prev => [
-      ...prev,
-      normalizeGeneralItem({
-        id: `gen_${uid()}`,
-        name: 'New General Item',
-        description: '',
-        quantity: 1,
-        status: 'unequipped',
-        rarity: 'common',
-        equipped: false,
-        macros: [],
-        effects: [],
-        actions: [],
-        localVariables: [],
-        scripts: [],
-        hidden: false,
-      }),
-    ]);
-  };
-
   const updateGeneralItem = (itemId: string, updater: (item: CharacterGeneralItem) => CharacterGeneralItem) => {
     setCharGeneralItems(prev => prev.map(item => item.id === itemId ? normalizeGeneralItem(updater(normalizeGeneralItem(item))) : item));
-  };
-
-  const removeGeneralItem = (itemId: string) => {
-    setCharGeneralItems(prev => prev.filter(item => item.id !== itemId));
-    setExpandedGeneralItemDescriptions(prev => prev.filter(id => id !== itemId));
-  };
-
-  const moveGeneralItem = (itemId: string, direction: 'up' | 'down') => {
-    setCharGeneralItems(prev => {
-      const index = prev.findIndex(item => item.id === itemId);
-      if (index < 0) return prev;
-      const targetIndex = direction === 'up' ? index - 1 : index + 1;
-      if (targetIndex < 0 || targetIndex >= prev.length) return prev;
-      const next = [...prev];
-      const [moved] = next.splice(index, 1);
-      next.splice(targetIndex, 0, moved);
-      return next;
-    });
-  };
-
-  const moveGeneralItemToInventoryFolder = (itemId: string, folderId: string) => {
-    const sourceItem = charGeneralItems.find(item => item.id === itemId);
-    if (!sourceItem || !folderId) return;
-    const normalized = normalizeGeneralItem(sourceItem);
-    const movedItem: CharacterInventoryItem = {
-      ...normalized,
-      folderId,
-    };
-    setCharInventory(prev => [...prev, movedItem]);
-    setCharGeneralItems(prev => prev.filter(item => item.id !== itemId));
-    setExpandedGeneralItemDescriptions(prev => prev.filter(id => id !== itemId));
-    setActiveInventoryCategoryId(getRootFolderId(inventoryFolders, folderId) || folderId);
-  };
-
-  const moveInventoryItemToGeneralItems = (itemId: string) => {
-    if(charInventory.some(i=>i.id===itemId&&boundSword(i)&&!protectedFromCurse()))return;
-    const sourceItem = charInventory.find(item => item.id === itemId);
-    if (!sourceItem) return;
-    const movedItem: CharacterGeneralItem = normalizeGeneralItem({
-      ...sourceItem,
-      ...(sourceItem.loveHurts?{equipped:false,status:'unequipped'}:{}),
-    });
-    setCharGeneralItems(prev => [...prev, movedItem]);
-    setCharInventory(prev => prev.filter(item => item.id !== itemId));
-    setCollapsedInventoryItems(prev => prev.filter(id => id !== itemId));
-    setExpandedInventoryDescriptions(prev => prev.filter(id => id !== itemId));
-  };
-
-  const toggleGeneralItemDescription = (itemId: string) => {
-    setExpandedGeneralItemDescriptions(prev => (
-      prev.includes(itemId) ? prev.filter(id => id !== itemId) : [...prev, itemId]
-    ));
-  };
-
-  const shareGeneralItem = async (item: CharacterGeneralItem) => {
-    const webhookUrl = mainDiceState.webhookUrl || '';
-    if (!webhookUrl.trim()) {
-      setDiceError('Discord: Add a webhook URL before sharing general items.');
-      return;
-    }
-    const itemState = normalizeGeneralItem(item);
-    const message = [
-      `**${itemState.name || 'Unnamed General Item'}**`,
-      `Rarity: ${INVENTORY_RARITY_STYLES[itemState.rarity || 'common'].label}`,
-      `Quantity: ${itemState.quantity}`,
-      `Status: ${itemState.status || (itemState.equipped ? 'equipped' : 'available')}`,
-      `Equipped: ${itemState.equipped ? 'Yes' : 'No'}`,
-      itemState.description ? `Description: ${itemState.description}` : '',
-      (itemState.effects || []).length > 0 ? `Effects: ${(itemState.effects || []).map(effect => `${effect.targetId || 'unknown'} ${effect.value || '0'}`).join(', ')}` : '',
-      (itemState.macros || []).length > 0 ? `Macros: ${(itemState.macros || []).map(macro => `${macro.name} [${macro.formula}]`).join(', ')}` : '',
-      (itemState.actions || []).length > 0 ? `Actions: ${(itemState.actions || []).map(action => action.name || 'Unnamed Action').join(', ')}` : '',
-    ].filter(Boolean).join('\n');
-    const discordErr = await sendMessageToDiscord(webhookUrl, selectedCharacter?.name || editName || 'Character Sheet', message);
-    if (discordErr) setDiceError(`Discord: ${discordErr}`);
-  };
-
-  const addGeneralMacro = (itemId: string) => {
-    updateGeneralItem(itemId, item => ({
-      ...item,
-      macros: [...(item.macros || []), { id: `macro_${uid()}`, name: 'New Macro', formula: '1d20' }],
-    }));
-  };
-
-  const updateGeneralMacro = (itemId: string, macroId: string, updater: (macro: CharacterDiceMacro) => CharacterDiceMacro) => {
-    updateGeneralItem(itemId, item => ({
-      ...item,
-      macros: (item.macros || []).map(macro => macro.id === macroId ? updater(macro) : macro),
-    }));
-  };
-
-  const removeGeneralMacro = (itemId: string, macroId: string) => {
-    updateGeneralItem(itemId, item => ({
-      ...item,
-      macros: (item.macros || []).filter(macro => macro.id !== macroId),
-    }));
-  };
-
-  const addGeneralEffect = (itemId: string) => {
-    updateGeneralItem(itemId, item => ({
-      ...item,
-      effects: [...(item.effects || []), createAttributeEffect()],
-    }));
-  };
-
-  const updateGeneralEffect = (itemId: string, effectIndex: number, updater: (effect: StatusEffect) => StatusEffect) => {
-    updateGeneralItem(itemId, item => ({
-      ...item,
-      effects: (item.effects || []).map((effect, index) => index === effectIndex ? updater(effect) : effect),
-    }));
-  };
-
-  const removeGeneralEffect = (itemId: string, effectIndex: number) => {
-    updateGeneralItem(itemId, item => ({
-      ...item,
-      effects: (item.effects || []).filter((_, index) => index !== effectIndex),
-    }));
-  };
-
-  const addGeneralLocalVariable = (itemId: string, kind: CharacterLocalVariable['kind'] = 'variable') => {
-    updateGeneralItem(itemId, item => ({
-      ...item,
-      localVariables: [...(item.localVariables || []), createLocalVariable(kind)],
-    }));
-  };
-
-  const updateGeneralLocalVariable = (itemId: string, variableIndex: number, updater: (variable: CharacterLocalVariable) => CharacterLocalVariable) => {
-    updateGeneralItem(itemId, item => ({
-      ...item,
-      localVariables: (item.localVariables || []).map((variable, index) => index === variableIndex ? updater(variable) : variable),
-    }));
-  };
-
-  const removeGeneralLocalVariable = (itemId: string, variableIndex: number) => {
-    updateGeneralItem(itemId, item => ({
-      ...item,
-      localVariables: (item.localVariables || []).filter((_, index) => index !== variableIndex),
-    }));
-  };
-
-  const addGeneralAction = (itemId: string) => {
-    updateGeneralItem(itemId, item => ({
-      ...item,
-      actions: [
-        ...(item.actions || []),
-        createCharacterAction(),
-      ],
-    }));
-  };
-
-  const updateGeneralAction = (itemId: string, actionId: string, updater: (action: CharacterAction) => CharacterAction) => {
-    updateGeneralItem(itemId, item => ({
-      ...item,
-      actions: (item.actions || []).map(action => action.id === actionId ? updater(action) : action),
-    }));
-  };
-
-  const removeGeneralAction = (itemId: string, actionId: string) => {
-    updateGeneralItem(itemId, item => ({
-      ...item,
-      actions: (item.actions || []).filter(action => action.id !== actionId),
-    }));
-    setExpandedInventoryActionDescriptions(prev => prev.filter(id => id !== actionId));
-  };
-
-  const addGeneralActionMacro = (itemId: string, actionId: string) => {
-    updateGeneralItem(itemId, item => ({
-      ...item,
-      actions: (item.actions || []).map(action => action.id === actionId
-        ? { ...action, macros: [...(action.macros || []), { id: `macro_${uid()}`, name: 'New Action Macro', formula: '1d20' }] }
-        : action),
-    }));
-  };
-
-  const updateGeneralActionMacro = (itemId: string, actionId: string, macroId: string, updater: (macro: CharacterDiceMacro) => CharacterDiceMacro) => {
-    updateGeneralItem(itemId, item => ({
-      ...item,
-      actions: (item.actions || []).map(action => action.id === actionId
-        ? { ...action, macros: (action.macros || []).map(macro => macro.id === macroId ? updater(macro) : macro) }
-        : action),
-    }));
-  };
-
-  const removeGeneralActionMacro = (itemId: string, actionId: string, macroId: string) => {
-    updateGeneralItem(itemId, item => ({
-      ...item,
-      actions: (item.actions || []).map(action => action.id === actionId
-        ? { ...action, macros: (action.macros || []).filter(macro => macro.id !== macroId) }
-        : action),
-    }));
-  };
-
-  const addGeneralActionEffect = (itemId: string, actionId: string) => {
-    updateGeneralAction(itemId, actionId, current => ({
-      ...current,
-      effects: [...(current.effects || []), createAttributeEffect()],
-    }));
-  };
-
-  const updateGeneralActionEffect = (itemId: string, actionId: string, effectIndex: number, updater: (effect: StatusEffect) => StatusEffect) => {
-    updateGeneralAction(itemId, actionId, current => ({
-      ...current,
-      effects: (current.effects || []).map((effect, index) => index === effectIndex ? updater(effect) : effect),
-    }));
-  };
-
-  const removeGeneralActionEffect = (itemId: string, actionId: string, effectIndex: number) => {
-    updateGeneralAction(itemId, actionId, current => ({
-      ...current,
-      effects: (current.effects || []).filter((_, index) => index !== effectIndex),
-    }));
-  };
-
-  const rollGeneralMacro = async (item: CharacterGeneralItem, macro: CharacterDiceMacro) => {
-    setDiceError(null);
-    try {
-      const context = getCharacterContext();
-      const localContext = await getLocalVariableContextWithInputs(item.localVariables, context, macro.formula, `${item.name || 'Item'} Input Values`);
-      if (!localContext) return;
-      const ids = getCharacterReferenceIds();
-      const result = executeCharacterMacro({ ...macro, name: `${item.name}: ${macro.name}` }, context, ids, localContext);
-      result.description = item.description || undefined;
-      addRollResults(result);
-    } catch (err: unknown) {
-      setDiceError(err instanceof Error ? err.message : 'Roll failed');
-    }
   };
 
   const rollGeneralActionMacro = async (item: CharacterGeneralItem, action: CharacterAction, macro: CharacterDiceMacro) => {
@@ -3094,12 +2696,10 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     });
   };
 
-
   const updateAttributeSectionColumns = (section: keyof CharacterAttributeSectionColumns, value: number) => {
     const clamped = Math.min(6, Math.max(1, value || 1));
     setAttributeSectionColumns(prev => ({ ...prev, [section]: clamped }));
   };
-
 
   const getAllSheetAttributes = () => [...mainAttrs, ...secondaryAttrs, ...skills, ...otherAttrs, ...resistances];
 
@@ -3115,8 +2715,6 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
   };
 
   const formatAttributeOutput = (attributeId: string, rawValue: number) => resolveAttributeValueLabel(attributeId, rawValue);
-
-
 
   const exportAttributePreset = () => {
     const payload: CharacterAttributePreset = {
@@ -3191,7 +2789,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     const effects = Array.isArray(action.effects) ? action.effects.map(cloneEffectForImport) : [];
     return {
       mechanic:action.mechanic,embeddedSpellLevel:action.embeddedSpellLevel,grantNotes:action.grantNotes,note:action.note,noteTurns:action.noteTurns,mixture:action.mixture,arcaneCatcher:action.arcaneCatcher,requireCheck:action.requireCheck,magazine:action.magazine,options:action.options?structuredClone(action.options):undefined,spend:action.spend,
-      manualOutcome:action.manualOutcome,requiresEquipped:action.requiresEquipped,combatOnly:action.combatOnly,
+      manualOutcome:action.manualOutcome,requiresGearId:action.requiresGearId,requiresEquipped:action.requiresEquipped,combatOnly:action.combatOnly,
       ...(action.instrumentAction ? { instrumentAction: action.instrumentAction } : {}),
       ...(action.requiresSpellSchool ? { requiresSpellSchool: action.requiresSpellSchool } : {}),
       ...(action.isSpellCast === false ? { isSpellCast: false } : {}),
@@ -3442,6 +3040,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
   });
 
   const buildImportedInventoryItem = (entry: Partial<CharacterGeneralItem | CharacterInventoryItem>, folderId: string): CharacterInventoryItem => ({
+    ...Object.fromEntries(['slot','equippable','requiresEquipped','consumable','bound','itemTags','magazine'].filter(k=>k in entry).map(k=>[k,entry[k as keyof typeof entry]])),
     ...('injection' in entry&&entry.injection?{injection:{...entry.injection}}:{}),
     ...('groupActions' in entry&&entry.groupActions?{groupActions:true}:{}),
     ...('scope' in entry&&entry.scope?{scope:true}:{}),
@@ -4064,7 +3663,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     if (selectedItem.kind === 'general') {
       setCharGeneralItems(prev => prev.map(item => item.id === selectedItem.id ? { ...item, quantity: nextQuantity } : item));
     } else {
-      if(nextQuantity<1&&charInventory.some(i=>i.id===selectedItem.id&&boundSword(i)&&!protectedFromCurse()))return;
+      if(nextQuantity<1&&charInventory.some(i=>i.id===selectedItem.id&&(i.bound&&i.equipped||boundSword(i)&&!protectedFromCurse())))return;
       setCharInventory(prev => prev.map(item => item.id === selectedItem.id ? { ...item, quantity: nextQuantity } : item));
     }
     setSheetSyncStatus({
@@ -4095,10 +3694,6 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     formula: typeof entry.formula === 'string' ? entry.formula : '1d20',
     folderId,
   });
-
-
-
-
 
   const buildImportedScriptStatusEntry = (entry: Partial<CharacterScriptStatusEntry> = {}): CharacterScriptStatusEntry => ({
     id: `script_status_${uid()}`,
@@ -4162,7 +3757,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     folderId,
   });
 
-  const importSharedEntryPayload = async (payload: CharacterEntryExportPayload, expectedKind: CharacterEntryExportKind) => {
+  const importSharedEntryPayload = async (payload: CharacterEntryExportPayload, expectedKind: CharacterEntryExportKind, inventoryTarget?:string) => {
     if (!payload || payload.schema !== 'inoraxium-character-entry' || payload.version !== 1 || !payload.entry) {
       throw new Error('This is not a valid character entry export file.');
     }
@@ -4187,7 +3782,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     if (payload.kind === 'item') {
       const original = resolvedEntry as Partial<CharacterGeneralItem | CharacterInventoryItem>;
       const sword='loveHurts' in original&&original.loveHurts;
-      const folderId = getMatchingFolderIdByName(inventoryFolders, payload.folderName)||
+      const folderId = inventoryTarget||getMatchingFolderIdByName(inventoryFolders, payload.folderName)||
         (sword&&inventoryFolders.find(f=>f.name==='Weapon'||f.name==='Equipment')?.id);
       if(sword&&!folderId)throw Error('Love Hurts için önce Equipment klasörü oluştur.');
       const item = folderId ? buildImportedInventoryItem(original, folderId) : buildImportedGeneralItem(original);
@@ -4619,8 +4214,6 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     );
   };
 
-
-
   useEffect(() => {
     if (!selectedCharacter || charScripts.length === 0) {
       if (scriptTriggerEvent) {
@@ -4824,8 +4417,6 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
       window.alert('Invalid preset JSON file.');
     }
   };
-
-
 
   const shareInventoryItem = async (item: CharacterInventoryItem) => {
     const webhookUrl = mainDiceState.webhookUrl || '';
@@ -6216,6 +5807,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     for (const group of ['inventory','generalItems'] as const) {
       template[group]?.forEach((item,index) => itemIds.set(item.id, newChar[group]![index].id));
     }
+    for(const item of newChar.inventory||[])for(const action of item.actions||[])if(action.requiresGearId)action.requiresGearId=itemIds.get(action.requiresGearId)||action.requiresGearId;
     for(const item of newChar.inventory||[])if(item.liquidId)item.liquidId=itemIds.get(item.liquidId)||'';
     for(const f of newChar.features||[])if(f.rewards)f.rewards={
       start:itemIds.get(f.rewards.start||''),end:itemIds.get(f.rewards.end||'')};
@@ -6263,11 +5855,12 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
 
   const spreadsheetTimers = useRef(new Map<string,number>());
   const live = useLiveSheet({
-    selected:selectedCharacter, uid:userId, editable:isCharacterOwner, admin:manageAll,
+    selected:selectedCharacter, uid:userId, sheetOpen:isViewingSheet, editable:isCharacterOwner, admin:manageAll,
     embedded:embeddedSheet, temporary:saveEmbeddedTemporary ?? saveBattleEdit,
     draft:selectedCharacter ? {
       name: editName.trim() || selectedCharacter.name,
-      ...(core?{core,economy:{gold},level:bound?.level??selectedCharacter.level}:{}),
+      ...(core?{core,level:bound?.level??selectedCharacter.level}:{}),
+      ...(core||accounts||gold?{economy:{gold,...(accounts?{accounts}:{})}}:{}),
       race: bound?.race??(editRace.trim() || selectedCharacter.race),
       className: bound?.className??(editClass.trim() || selectedCharacter.className),
       category: editCategory || undefined,
@@ -7022,8 +6615,9 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
             resourceCost: '', usageRemaining: '', totalUsage: '', color: '#b58bee', folderId: null }]);
           setActiveSpellCategoryId(null);
         } else {
-          setCharGeneralItems(prev => [...prev, normalizeGeneralItem({ ...common, quantity: blueprint.quantity, status: 'unequipped' })]);
-          setActiveInventoryCategoryId(null);
+          setCharInventory(prev=>[...prev,{...common,quantity:blueprint.quantity,status:'unequipped',folderId:itemImport?.folder||destination(inventoryFolders,'Unimportant')}]);
+          setActiveInventoryCategoryId(itemImport?.folder||null);
+          if(itemImport){setItemImport(undefined);setStudio(null);return}
         }
         setActiveSheetTab('bio');
         setActiveBioSubTab('play');
@@ -7249,7 +6843,8 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
               setOtherAttrs(otherAttrs.map(apply));
               setResistances(resistances.map(apply));
               if(next.features&&!again)setFeatures(next.features);
-              setCharGeneralItems(next.generalItems);
+              if(next.generalItems.length)next.inventory=[...next.inventory,...next.generalItems.map(i=>({...i,folderId:destination(inventoryFolders,'Unimportant')}))];
+              setCharGeneralItems([]);
               setCharSpells(next.spells);
             }
             const natural20 = inCombat && rolls.some(result => result.natural20);
@@ -7333,16 +6928,6 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
           edit={setStudio} cast={(ref, count,index,units,ingredients,text) => void cast(ref, count, stepId,index,units,ingredients,text)} report={!stepId || castReport?.stepId===stepId ? castReport : null} busy={castBusy}
           resend={() => { if (castReport) void publishCast(castReport); }}/>
       );
-      const inventoryRootCategories = inventoryFolders.filter(folder => (folder.parentId ?? null) === null);
-      const activeInventoryCategory = activeInventoryCategoryId
-        ? inventoryFolders.find(folder => folder.id === activeInventoryCategoryId) || null
-        : null;
-      const visibleInventoryItems = charInventory
-        .filter(item => isFolderVisible(inventoryFolders, item.folderId))
-        .filter(item => activeInventoryCategoryId
-          ? isFolderInTree(inventoryFolders, activeInventoryCategoryId, item.folderId)
-          : item.folderId === null
-        );
       const spellRootCategories = spellFolders.filter(folder => (folder.parentId ?? null) === null);
       const activeSpellCategory = activeSpellCategoryId
         ? spellFolders.find(folder => folder.id === activeSpellCategoryId) || null
@@ -7365,7 +6950,6 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
         const haystack=[s.name,...s.tags||[],category.name].join(' ').toLowerCase();
         return statusQuery.trim().toLowerCase().split(/\s+/).every(t=>haystack.includes(t));
       });
-
 
       const attributeEffectHistory: Record<string, Array<{ label: string; value: number; sourceAnchorId?: string }>> = {};
       const pushAttributeHistory = (targetId: string, label: string, value: number, sourceAnchorId?: string) => {
@@ -7501,15 +7085,12 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
         })
         .sort((left, right) => left.referenceId.localeCompare(right.referenceId));
 
-
       const jumpToHistorySource = (anchorId: string) => {
         const element = document.getElementById(anchorId);
         if (element) {
           element.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }
       };
-
-
 
       const openHistoryPopover = (referenceId: string) => {
         if (historyCloseTimeoutRef.current) {
@@ -8521,8 +8102,8 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
             addRollResults(initiative,true);
             setActionNotice('Savaş başladı.');
           }}/>}
-        {isCharacterOwner && studio === 'import' && <ActionStudio choices={choices}
-          close={() => setStudio(null)} onImport={importBlueprint}/>}
+        {isCharacterOwner && studio === 'import' && <ActionStudio choices={choices} initial={itemImport?.raw}
+          close={() => {setItemImport(undefined);setStudio(null)}} onImport={importBlueprint}/>}
         {isCharacterOwner && studio && studio !== 'import' && editingEntry && editingEntry.actions?.some(a => a.id === studio.actionId) &&
           <ActionEditor key={actionKey(studio)} entry={editingEntry} target={studio} choices={choices} bars={bars}
             values={finalContext} modifier={rollModifier} bardBonus={instrument.bonus}
@@ -9024,56 +8605,6 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
           </div>
         )}
 
-        {activeSheetTab === 'inventory' && (
-        <div className="sticky top-[9.35rem] z-20 mb-6 rounded-2xl border border-sky-800/30 bg-stone-950/88 px-3 py-3 shadow-[0_10px_24px_rgba(0,0,0,0.22)] backdrop-blur-md overflow-visible">
-          <div className="flex items-center justify-between gap-3 overflow-visible">
-          <div className="flex gap-2 overflow-x-auto overflow-y-visible py-0.5">
-            <button
-              aria-pressed={activeInventoryCategoryId===null} onClick={() => setActiveInventoryCategoryId(null)}
-              className={`shrink-0 rounded-xl border px-4 py-2 text-sm font-bold leading-none transition-all cursor-pointer ${
-                !activeInventoryCategoryId
-                  ? 'border-sky-300/60 bg-sky-900/45 text-sky-100 shadow-[0_0_16px_rgba(56,189,248,0.16)]'
-                  : 'border-stone-700/60 bg-stone-900/55 text-stone-400 hover:border-sky-700/45 hover:text-sky-200'
-              }`}
-              style={{ fontFamily: "'Cinzel', serif" }}
-            >
-              Main
-            </button>
-            {core&&<button className="sv-economy" aria-pressed={activeInventoryCategoryId==='__economy'} onClick={()=>setActiveInventoryCategoryId('__economy')}>Economy</button>}
-            {inventoryRootCategories.map((folder) => (
-              <button
-                key={folder.id}
-                aria-pressed={activeInventoryCategoryId===folder.id} onClick={() => setActiveInventoryCategoryId(folder.id)}
-                className={`shrink-0 rounded-xl border px-4 py-2 text-sm font-bold leading-none transition-all cursor-pointer ${
-                  activeInventoryCategoryId === folder.id
-                    ? 'text-sky-50 shadow-[0_0_16px_rgba(56,189,248,0.16)]'
-                    : 'bg-stone-900/55 text-stone-300 hover:text-sky-100'
-                }`}
-                style={{
-                  fontFamily: "'Cinzel', serif",
-                  borderColor: activeInventoryCategoryId === folder.id ? `${folder.color || '#0284c7'}cc` : `${folder.color || '#334155'}66`,
-                  background: activeInventoryCategoryId === folder.id
-                    ? `linear-gradient(135deg, ${folder.color || '#0284c7'}66, rgba(12, 10, 9, 0.72))`
-                    : `linear-gradient(135deg, ${folder.color || '#334155'}22, rgba(12, 10, 9, 0.52))`,
-                }}
-              >
-                {folder.name || 'Untitled Category'}
-              </button>
-            ))}
-          </div>
-          {canEditInventory && (
-            <button
-              onClick={() => importSharedEntry('item')}
-              className="shrink-0 rounded-xl border border-sky-700/50 bg-sky-900/35 px-4 py-2 text-sm font-bold leading-none text-sky-100 hover:bg-sky-900/55 cursor-pointer"
-              style={{ fontFamily: "'Cinzel', serif" }}
-            >
-              Import
-            </button>
-          )}
-          </div>
-        </div>
-        )}
-
         {activeSheetTab === 'spells' && (
         <div className="sticky top-[9.35rem] z-20 mb-6 rounded-2xl border border-violet-800/30 bg-stone-950/88 px-3 py-3 shadow-[0_10px_24px_rgba(0,0,0,0.22)] backdrop-blur-md overflow-visible">
           <div className="flex items-center justify-between gap-3 overflow-visible">
@@ -9130,7 +8661,6 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
               <i style={{backgroundColor:f.color}}/>{f.name}<small>{statusCounts.get(f.id)||0}</small>
             </button>)}
         </div>}
-
 
         <div className="folio-body space-y-8">
           {activeSheetTab==='bio'&&activeBioSubTab==='tags'&&<CombatTags identity={[bound?.race??editRace,...core&&system?core.classes.map(c=>system.classes.find(v=>v.id===c.id)?.name||''):[editClass]].filter(Boolean)} features={features} folders={inventoryFolders} tags={charTags} change={setCharTags} inventory={charInventory} gear={setCharInventory} statuses={charStatuses} update={setCharStatuses} editable={isCharacterOwner}/>}
@@ -10905,1077 +10435,379 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
               </div>
             </>}
 
-                {activeSheetTab==='inventory'&&activeInventoryCategoryId==='__economy'&&<div className="cs-core sv-profile"><h3>Economy</h3>
-                  <label>Gold<input type="number" disabled={!isCharacterOwner} value={gold} onFocus={e=>e.target.select()} onChange={e=>{const n=Number(e.target.value);if(Number.isFinite(n))setGold(n)}}/></label>
-                  <small>Bonuslarla birlikte {finalContext.gold??gold} Gold</small></div>}
-                {activeSheetTab==='inventory'&&activeInventoryCategoryId!=='__economy'&&(
-                <div className="rounded-2xl border border-sky-800/30 bg-gradient-to-br from-sky-950/28 via-black/20 to-cyan-950/18 p-6 relative overflow-hidden shadow-[0_18px_50px_rgba(8,47,73,0.16)]">
+                {activeSheetTab==='inventory'&&<InventoryDesk key={selectedCharacter.id}
+                  items={charInventory} folders={inventoryFolders} folder={activeInventoryCategoryId} go={setActiveInventoryCategoryId}
+                  data={{...selectedCharacter,...sheet,combos,favoriteActions:pins}} config={system?.equipmentSlots}
+                  money={{gold,accounts}} pay={v=>{setGold(v.gold);setAccounts(v.accounts)}} testing={testing}
+                  choices={choices} values={finalContext} immune={curseImmune} edit={canEditInventory}
+                  change={updateInventoryItem} set={setCharInventory} setFolders={setInventoryFolders}
+                  visible={id=>isFolderVisible(inventoryFolders,id)}
+                  load={async(raw,folder,blueprint)=>{
+                    if(blueprint){setItemImport({raw,folder});setStudio('import')}
+                    else await importSharedEntryPayload({...JSON.parse(raw),folderName:inventoryFolders.find(f=>f.id===folder)?.name},'item',folder)
+                  }}
+                  play={(item,action)=><>{actionButtons(item,action,'inventory')}
+                    {!action.automation&&item.actions?.find(a=>a.id===action.id)?.macros?.map(m=><button key={m.id} onClick={()=>void rollInventoryActionMacro(item,action,m)}>{m.name} · Roll</button>)}
+                    {!canEditInventory&&<BattleSettingsEditor action={action} bars={bars} disabled onChange={()=>{}}/>}
+                  </>}
+                  library={()=>openHomebrewLibrary('inventory')}
+                  menu={item=><>
+          <button
+            onClick={() => shareInventoryItem(item)}
+            className="inline-flex items-center gap-1 px-2 py-1 text-xs text-sky-300 hover:text-sky-200 border border-sky-800/30 rounded hover:bg-sky-900/20 cursor-pointer"
+          >
+            <Share2 size={12} /> Share
+          </button>
+          <button
+            onClick={() => openHomebrewViewer('inventory-item', item.id)}
+            className="inline-flex items-center gap-1 px-2 py-1 text-xs text-indigo-300 hover:text-indigo-200 border border-indigo-800/30 rounded hover:bg-indigo-900/20 cursor-pointer"
+          >
+            <Share2 size={12} /> Share Web
+          </button>
+          <button
+            onClick={() => void copyEntryId(item.id)}
+            className="inline-flex items-center gap-1 px-2 py-1 text-xs text-amber-300 hover:text-amber-200 border border-amber-800/30 rounded hover:bg-amber-900/20 cursor-pointer"
+            title={`Copy ID: ${item.id}`}
+          >
+            <Copy size={12} /> ID
+          </button>
+          <button
+            onClick={() => exportCharacterEntry('item', item, inventoryFolders.find(folder => folder.id === item.folderId)?.name || null)}
+            className="inline-flex items-center gap-1 px-2 py-1 text-xs text-emerald-300 hover:text-emerald-200 border border-emerald-800/30 rounded hover:bg-emerald-900/20 cursor-pointer"
+          >
+            Export
+          </button>
+          <button
+            onClick={() => openSendToParty('item', item)}
+            className="inline-flex items-center gap-1 px-2 py-1 text-xs text-cyan-300 hover:text-cyan-200 border border-cyan-800/30 rounded hover:bg-cyan-900/20 cursor-pointer"
+          >
+            Send to Party
+          </button>
+                  </>}
+                  tools={(item,tab)=><>
+                  {tab==='General'&&<>
+      {renderHomebrewImageControls(
+        'inventory-item',
+        item.id,
+        item.homebrewImageUrl,
+        item.homebrewImageThumbUrl,
+        canEditInventory
+      )}
+                  </>}
+                  {tab==='Advanced'&&<>
+      {renderLocalVariablesEditor(
+        item.localVariables,
+        (kind) => addInventoryLocalVariable(item.id, kind),
+        (variableIndex, updater) => updateInventoryLocalVariable(item.id, variableIndex, updater),
+        (variableIndex) => removeInventoryLocalVariable(item.id, variableIndex),
+        canEditInventory
+      )}
 
-                  <div className="flex items-center justify-between border-b border-sky-800/30 pb-3 mb-4 relative z-10">
-                    <div>
+      {renderEmbeddedScriptsEditor(
+        item.scripts,
+        () => importScriptEntry(
+          script => updateInventoryItem(item.id, current => ({ ...current, scripts: [...(current.scripts || []), script] })),
+          item.localVariables
+        ),
+        (scriptIndex) => updateInventoryItem(item.id, current => ({ ...current, scripts: (current.scripts || []).filter((_, index) => index !== scriptIndex) })),
+        canEditInventory
+      )}
 
-                      <h3 className="text-xl font-bold text-sky-100" style={{ fontFamily: "'Cinzel', serif" }}>
-                        ✦ Inventory
-                      </h3>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {isCharacterOwner&&<button className="sheet-import" onClick={() => setStudio('import')}><Upload size={14}/> Import JSON</button>}
+      <div className="bg-black/20 p-3 rounded-lg border border-amber-800/10">
+        <div className="flex justify-between items-center mb-2">
+          <label className="text-sm font-bold text-stone-300">Item Macros</label>
+          {canEditInventory && (
+            <button
+              onClick={() => addInventoryMacro(item.id)}
+              className="text-xs bg-amber-900/20 hover:bg-amber-900/40 px-2 py-1 rounded text-amber-300 cursor-pointer"
+            >
+              + Add Macro
+            </button>
+          )}
+        </div>
+        {(item.macros || []).length === 0 ? (
+          <span className="text-[10px] text-stone-600 italic">No macros added.</span>
+        ) : (
+          <div className="space-y-2">
+            {(item.macros || []).map((macro) => (
+              <div key={macro.id} className="grid grid-cols-1 md:grid-cols-[140px_1fr_auto_auto] gap-2 items-center">
+                <input
+                  type="text"
+                  value={macro.name}
+                  onChange={(e) => updateInventoryMacro(item.id, macro.id, current => ({ ...current, name: e.target.value }))}
+                  disabled={!canEditInventory}
+                  className="bg-stone-900 border border-stone-800 rounded px-2 py-1.5 text-sm text-amber-100 focus:outline-none disabled:opacity-60"
+                  placeholder="Attack Roll"
+                />
+                <input
+                  type="text"
+                  value={macro.formula}
+                  onChange={(e) => updateInventoryMacro(item.id, macro.id, current => ({ ...current, formula: e.target.value }))}
+                  disabled={!canEditInventory}
+                  className="bg-stone-900 border border-stone-800 rounded px-2 py-1.5 text-sm text-emerald-300 font-mono focus:outline-none disabled:opacity-60"
+                  placeholder="1d20 + @dex_mod"
+                />
+                <button
+                  onClick={() => rollInventoryMacro(item, macro)}
+                  className="flex items-center gap-1 px-3 py-1 bg-amber-700/40 text-amber-200 rounded border border-amber-600/40 hover:bg-amber-700/60 transition-colors text-xs font-bold cursor-pointer"
+                >
+                  <Dices size={12} /> Roll
+                </button>
+                {canEditInventory ? (
+                  <button
+                    onClick={() => removeInventoryMacro(item.id, macro.id)}
+                    className="text-stone-600 hover:text-red-400 cursor-pointer justify-self-end"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                ) : (
+                  <div />
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+                  </>}
+                  {tab==='Resources'&&item.actions?.map(a=><div key={a.id}><b>{a.name}</b>{renderActionUsageControls(a,up=>updateInventoryAction(item.id,a.id,up),canEditInventory)}</div>)}
+                  {tab==='Actions'&&<>
+      <div className="bg-black/20 p-3 rounded-lg border border-amber-800/10">
+        <div className="flex justify-between items-center mb-2">
+          <label className="text-sm font-bold text-stone-300">Actions</label>
+          {canEditInventory && (
+            <button
+              onClick={() => addInventoryAction(item.id)}
+              className="text-xs bg-amber-900/20 hover:bg-amber-900/40 px-2 py-1 rounded text-amber-300 cursor-pointer"
+            >
+              + Add Action
+            </button>
+          )}
+        </div>
+        {(item.actions || []).length === 0 ? (
+          <span className="text-xs text-stone-600 italic">No actions added.</span>
+        ) : (
+          <div className="space-y-3">
+            {(item.actions || []).map((action) => {
+              const isExpanded = expandedInventoryActionDescriptions.includes(action.id);
+              return (
+                <div key={action.id} className="rounded-lg border border-amber-800/15 bg-amber-950/10 p-3">
+                  <div className="iv-row"><strong>{action.name}</strong><button onClick={()=>setStudio({source:'inventory',entryId:item.id,actionId:action.id})}>Edit action</button></div><details><summary>Quick fields & effects</summary>
+                  <div className="flex flex-wrap gap-2 items-start mb-2">
+                    {renderActionField('Name', (
+                      <input
+                        type="text"
+                        value={action.name}
+                        onChange={(e) => updateInventoryAction(item.id, action.id, current => ({ ...current, name: e.target.value }))}
+                        disabled={!canEditInventory}
+                        placeholder="Action name"
+                        className="bg-stone-900 border border-stone-800 rounded px-3 py-2 text-sm text-amber-100 focus:outline-none disabled:opacity-60"
+                      />
+                    ), 'min-w-[180px]')}
+                    {renderActionField('Cost', (
+                      <input
+                        type="text"
+                        value={action.cost}
+                        onChange={(e) => updateInventoryAction(item.id, action.id, current => ({ ...current, cost: e.target.value }))}
+                        disabled={!canEditInventory}
+                        placeholder="Cost"
+                        className="bg-stone-900 border border-stone-800 rounded px-3 py-2 text-sm text-amber-100 focus:outline-none disabled:opacity-60"
+                      />
+                    ), 'min-w-[140px]')}
+                    {renderActionUsageControls(action, updater => updateInventoryAction(item.id, action.id, updater), canEditInventory)}
+                    <button
+                      onClick={() => shareInventoryAction(item, action)}
+                      className="inline-flex items-center gap-1 px-3 py-2 bg-sky-900/30 border border-sky-800/40 rounded text-sm text-sky-200 hover:bg-sky-900/50 cursor-pointer"
+                    >
+                      <Share2 size={14} /> Share
+                    </button>
+                    {canEditInventory && (
                       <button
-                        onClick={() => openHomebrewLibrary('inventory')}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-indigo-900/30 border border-indigo-800/40 rounded text-xs text-indigo-200 hover:bg-indigo-900/50 cursor-pointer"
+                        onClick={() => removeInventoryAction(item.id, action.id)}
+                        className="p-2 text-stone-500 hover:text-red-400 cursor-pointer"
                       >
-                        <Share2 size={13} /> Share Web
+                        <Trash2 size={14} />
                       </button>
-                      {canEditInventory && activeInventoryCategoryId && (
+                    )}
+                  </div>
+                  <textarea
+                    ref={(el) => { inventoryActionDescriptionRefs.current[action.id] = el; }}
+                    value={action.description}
+                    onChange={(e) => updateInventoryAction(item.id, action.id, current => ({ ...current, description: e.target.value }))}
+                    disabled={!canEditInventory}
+                    rows={isExpanded ? 2 : 6}
+                    placeholder="Action description"
+                    className="w-full bg-stone-900 border border-stone-800 rounded px-4 py-3 text-base text-amber-100 focus:outline-none resize-none disabled:opacity-60"
+                  />
+                  <BattleSettingsEditor action={action} bars={bars} disabled={!canEditInventory} onImportStatus={importStatusApplyEffect} onChange={(battleSettings, effects) => updateInventoryAction(item.id, action.id, current => ({ ...current, battleSettings, ...(effects ? { effects } : {}) }))} />
+                  <button
+                    onClick={() => toggleInventoryActionDescription(action.id)}
+                    className="mt-2 text-base text-amber-300 hover:text-amber-200 cursor-pointer"
+                  >
+                    {isExpanded ? 'Show More' : 'Hide'}
+                  </button>
+                  <div className="mt-3 rounded-lg border border-amber-800/10 bg-black/20 p-3">
+                    <div className="flex justify-between items-center mb-2">
+                      <label className="text-sm font-bold text-stone-300">Action Macros</label>
+                      {canEditInventory && (
                         <button
-                          onClick={() => addInventoryItem(activeInventoryCategoryId)}
-                          className="px-2 py-1 bg-amber-900/40 border border-amber-800/40 rounded text-xs text-amber-200 hover:bg-amber-900/60 cursor-pointer"
+                          onClick={() => addInventoryActionMacro(item.id, action.id)}
+                          className="text-xs bg-amber-900/20 hover:bg-amber-900/40 px-2 py-1 rounded text-amber-300 cursor-pointer"
                         >
-                          + Add Item to {activeInventoryCategory?.name || 'Category'}
+                          + Add Macro
                         </button>
                       )}
                     </div>
-                  </div>
-
-                  {!canEditInventory && (
-                    <div className="mb-3 text-sm text-stone-500 italic">
-                      Inventory can be edited by the owner, or by anyone when the character is public.
-                    </div>
-                  )}
-
-                  {!activeInventoryCategoryId && renderFolderTree(inventoryFolders, {
-                    editable: canEditInventory,
-                    emptyLabel: 'No inventory categories yet. Add a folder here and it will become an inventory tab.',
-                    title: 'Inventory Categories',
-                    description: 'Root folders appear as inventory category tabs. Subfolders stay inside their category.',
-                    addLabel: '+ Add Category',
-                    showChildren: false,
-                    onAddRoot: () => addInventoryFolder(),
-                    onAddChild: (parentId) => addInventoryFolder(parentId),
-                    onMove: moveInventoryFolder,
-                    onUpdate: updateInventoryFolder,
-                    onRemove: removeInventoryFolder,
-                  })}
-
-                  {!activeInventoryCategoryId && (
-                  <div className="mb-6 rounded-xl border border-amber-800/20 bg-black/20 p-4">
-                    <div className="flex items-center justify-between mb-3">
-                      <div>
-                        <h4 className="text-lg font-bold text-amber-200" style={{ fontFamily: "'Cinzel', serif" }}>General Items</h4>
-                        <p className="text-sm text-stone-500">Simple shared items like potions, rations, or keys.</p>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => openHomebrewLibrary('general-items')}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-indigo-900/30 border border-indigo-800/40 rounded text-xs text-indigo-200 hover:bg-indigo-900/50 cursor-pointer"
-                        >
-                          <Share2 size={13} /> Share Web
-                        </button>
-                        {canEditInventory && (
-                          <button
-                            onClick={addGeneralItem}
-                            className="px-2 py-1 bg-amber-900/40 border border-amber-800/40 rounded text-sm text-amber-200 hover:bg-amber-900/60 cursor-pointer"
-                          >
-                            + Add General Item
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                    {charGeneralItems.length === 0 ? (
-                      <div className="text-sm text-stone-500 italic border border-dashed border-stone-700 rounded-lg px-3 py-4 text-center">
-                        No general items yet.
-                      </div>
+                    {(action.macros || []).length === 0 ? (
+                      <span className="text-xs text-stone-600 italic">No macros added.</span>
                     ) : (
                       <div className="space-y-2">
-                        {charGeneralItems.map((item, itemIndex) => {
-                          const itemState = normalizeGeneralItem(item);
-                          const isExpanded = expandedGeneralItemDescriptions.includes(item.id);
-                          const rarityKey = itemState.rarity || 'common';
-                          const rarityStyle = INVENTORY_RARITY_STYLES[rarityKey];
-                          return (
-                            <div id={`general-item-${item.id}`} key={item.id} className={`relative border rounded-xl p-4 shadow-lg flex flex-col gap-3 transition-all ${rarityStyle.card} ${itemState.equipped ? 'ring-1 ring-amber-300/40 shadow-amber-300/10' : ''}`}>
-                              <div className="flex items-start justify-between gap-3">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span className={`px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.2em] border rounded-full ${rarityStyle.badge}`}>
-                                    {rarityStyle.label}
-                                  </span>
-                                  {itemState.equipped && (
-                                    <span className="px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.2em] border rounded-full bg-amber-400/20 text-amber-100 border-amber-300/40">
-                                      Equipped
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="flex items-center gap-1">
-                                  <button
-                                    onClick={() => updateGeneralItem(item.id, current => ({ ...current, hidden: !current.hidden }))}
-                                    className="px-2 py-1 text-xs text-amber-200 border border-amber-800/40 rounded hover:bg-amber-900/20 cursor-pointer"
-                                  >
-                                    {itemState.hidden ? 'Show' : 'Hide'}
-                                  </button>
-                                  <button
-                                    onClick={() => shareGeneralItem(itemState)}
-                                    className="inline-flex items-center gap-1 px-2 py-1 text-xs text-sky-300 hover:text-sky-200 border border-sky-800/30 rounded hover:bg-sky-900/20 cursor-pointer"
-                                  >
-                                    <Share2 size={12} /> Share
-                                  </button>
-                                  <button
-                                    onClick={() => openHomebrewViewer('general-item', item.id)}
-                                    className="inline-flex items-center gap-1 px-2 py-1 text-xs text-indigo-300 hover:text-indigo-200 border border-indigo-800/30 rounded hover:bg-indigo-900/20 cursor-pointer"
-                                  >
-                                    <Share2 size={12} /> Share Web
-                                  </button>
-                                  <button
-                                    onClick={() => void copyEntryId(item.id)}
-                                    className="inline-flex items-center gap-1 px-2 py-1 text-xs text-amber-300 hover:text-amber-200 border border-amber-800/30 rounded hover:bg-amber-900/20 cursor-pointer"
-                                    title={`Copy ID: ${item.id}`}
-                                  >
-                                    <Copy size={12} /> ID
-                                  </button>
-                                  <button
-                                    onClick={() => exportCharacterEntry('item', itemState, null)}
-                                    className="inline-flex items-center gap-1 px-2 py-1 text-xs text-emerald-300 hover:text-emerald-200 border border-emerald-800/30 rounded hover:bg-emerald-900/20 cursor-pointer"
-                                  >
-                                    Export
-                                  </button>
-                                  <button
-                                    onClick={() => openSendToParty('item', itemState)}
-                                    className="inline-flex items-center gap-1 px-2 py-1 text-xs text-cyan-300 hover:text-cyan-200 border border-cyan-800/30 rounded hover:bg-cyan-900/20 cursor-pointer"
-                                  >
-                                    Send to Party
-                                  </button>
-                                  {canEditInventory ? (
-                                    <>
-                                      <button
-                                        onClick={() => moveGeneralItem(item.id, 'up')}
-                                        disabled={itemIndex === 0}
-                                        className="p-1 text-stone-500 hover:text-amber-300 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
-                                      >
-                                        <ArrowUp size={15} />
-                                      </button>
-                                      <button
-                                        onClick={() => moveGeneralItem(item.id, 'down')}
-                                        disabled={itemIndex === charGeneralItems.length - 1}
-                                        className="p-1 text-stone-500 hover:text-amber-300 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
-                                      >
-                                        <ArrowDown size={15} />
-                                      </button>
-                                      <button
-                                        onClick={() => removeGeneralItem(item.id)}
-                                        className="p-1 text-stone-600 hover:text-red-400 cursor-pointer"
-                                      >
-                                        <Trash2 size={16} />
-                                      </button>
-                                    </>
-                                  ) : null}
-                                </div>
-                              </div>
-
-                              <div className="flex flex-wrap gap-3 items-end">
-                                {renderActionField('Item Name', (
-                                  <input
-                                    type="text"
-                                    value={itemState.name}
-                                    onChange={(e) => updateGeneralItem(item.id, current => ({ ...current, name: e.target.value }))}
-                                    disabled={!canEditInventory}
-                                    className="bg-stone-900/60 border border-stone-800 rounded px-3 py-2 text-sm text-amber-100 focus:outline-none focus:border-amber-500/40 disabled:opacity-60"
-                                    placeholder="Item name"
-                                  />
-                                ), 'min-w-[220px] flex-1')}
-                                {renderActionField('Quantity', (
-                                  <input
-                                    type="text"
-                                    inputMode="numeric"
-                                    pattern="[0-9]*"
-                                    min={0}
-                                    value={itemState.quantity}
-                                    onChange={(e) => updateGeneralItem(item.id, current => ({ ...current, quantity: parseWholeNumberInput(e.target.value) }))}
-                                    disabled={!canEditInventory}
-                                    className="min-w-0 w-full bg-stone-900/60 border border-stone-800 rounded px-3 py-2 text-sm text-amber-100 focus:outline-none focus:border-amber-500/40 disabled:opacity-60 font-mono"
-                                    placeholder="Qty"
-                                    />
-                                ), 'w-[11ch] flex-none')}
-                                {renderActionField('Equip', (
-                                  <button
-                                    onClick={() => canEditInventory && updateGeneralItem(item.id, current => ({ ...current, equipped: !current.equipped, status: !current.equipped ? 'equipped' : (current.status === 'equipped' ? 'unequipped' : current.status) }))}
-                                    disabled={!canEditInventory}
-                                    className={`grid h-[38px] w-full place-items-center rounded border transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${itemState.equipped ? 'bg-amber-400/20 border-amber-300/60 text-amber-100 shadow-[0_0_14px_rgba(251,191,36,0.35)]' : 'bg-stone-900/60 border-stone-700 text-stone-400 hover:text-amber-200'}`}
-                                    title={itemState.equipped ? 'Unequip item' : 'Equip item'}
-                                  >
-                                    <Shield size={15} />
-                                  </button>
-                                ), 'w-[44px] flex-none')}
-                                {renderActionField('Rarity', (
-                                  <select
-                                    value={rarityKey}
-                                    onChange={(e) => updateGeneralItem(item.id, current => ({ ...current, rarity: e.target.value as CharacterGeneralItem['rarity'] }))}
-                                    disabled={!canEditInventory}
-                                    className="bg-stone-900/60 border border-stone-800 rounded px-3 py-2 text-sm text-amber-100 focus:outline-none focus:border-amber-500/40 disabled:opacity-60"
-                                  >
-                                    {INVENTORY_RARITIES.map((rarity) => (
-                                      <option key={rarity} value={rarity}>
-                                        {INVENTORY_RARITY_STYLES[rarity].label}
-                                      </option>
-                                    ))}
-                                  </select>
-                                ), 'min-w-[180px]')}
-                                {renderActionField('Category', (
-                                  <select
-                                    value="general"
-                                    onChange={(e) => {
-                                      if (e.target.value !== 'general') {
-                                        moveGeneralItemToInventoryFolder(item.id, e.target.value);
-                                      }
-                                    }}
-                                    disabled={!canEditInventory}
-                                    className="bg-stone-900/60 border border-stone-800 rounded px-3 py-2 text-sm text-amber-100 focus:outline-none focus:border-amber-500/40 disabled:opacity-60"
-                                  >
-                                    <option value="general">General Items</option>
-                                    {getFolderOptions(inventoryFolders).map(option => (
-                                      <option key={option.id} value={option.id}>
-                                        {option.label}
-                                      </option>
-                                    ))}
-                                  </select>
-                                ), 'min-w-[200px]')}
-                              </div>
-                              {!itemState.hidden && (
-                              <>
-                                <div className="space-y-2">
-                                  <textarea
-                                    ref={(el) => { generalItemDescriptionRefs.current[item.id] = el; }}
-                                    value={itemState.description}
-                                    onChange={(e) => updateGeneralItem(item.id, current => ({ ...current, description: e.target.value }))}
-                                    disabled={!canEditInventory}
-                                    rows={isExpanded ? 2 : 6}
-                                    placeholder="Description, lore, notes..."
-                                    className="w-full bg-stone-900/60 border border-stone-800 rounded px-4 py-3 text-base text-amber-100 focus:outline-none focus:border-amber-500/40 resize-none disabled:opacity-60"
-                                  />
-                                  <div className="flex items-center gap-3">
-                                    <button onClick={() => toggleGeneralItemDescription(item.id)} className="text-base text-amber-300 hover:text-amber-200 cursor-pointer">
-                                      {isExpanded ? 'Show More' : 'Hide'}
-                                    </button>
-                                  </div>
-                                </div>
-                                {renderHomebrewImageControls(
-                                  'general-item',
-                                  item.id,
-                                  itemState.homebrewImageUrl,
-                                  itemState.homebrewImageThumbUrl,
-                                  canEditInventory
-                                )}
-                                {renderLocalVariablesEditor(
-                                  itemState.localVariables,
-                                  (kind) => addGeneralLocalVariable(item.id, kind),
-                                  (variableIndex, updater) => updateGeneralLocalVariable(item.id, variableIndex, updater),
-                                  (variableIndex) => removeGeneralLocalVariable(item.id, variableIndex),
-                                  canEditInventory
-                                )}
-                                {renderEmbeddedScriptsEditor(
-                                  itemState.scripts,
-                                  () => importScriptEntry(
-                                    script => updateGeneralItem(item.id, current => ({ ...current, scripts: [...(current.scripts || []), script] })),
-                                    itemState.localVariables
-                                  ),
-                                  (scriptIndex) => updateGeneralItem(item.id, current => ({ ...current, scripts: (current.scripts || []).filter((_, index) => index !== scriptIndex) })),
-                                  canEditInventory
-                                )}
-                                <div className="bg-black/20 p-3 rounded-lg border border-amber-800/10">
-                                  <div className="flex items-center justify-between mb-2">
-                                    <label className="text-sm font-bold text-stone-300">Item Macros</label>
-                                    {canEditInventory && (
-                                      <button onClick={() => addGeneralMacro(item.id)} className="text-xs bg-amber-900/20 hover:bg-amber-900/40 px-2 py-1 rounded text-amber-300 cursor-pointer">
-                                        + Add Macro
-                                      </button>
-                                    )}
-                                  </div>
-                                  {(itemState.macros || []).length === 0 ? (
-                                    <span className="text-[10px] text-stone-600 italic">No macros added.</span>
-                                  ) : (
-                                    <div className="space-y-2">
-                                      {(itemState.macros || []).map((macro) => (
-                                        <div key={macro.id} className="grid grid-cols-1 md:grid-cols-[140px_1fr_auto_auto] gap-2 items-center">
-                                          <input value={macro.name} onChange={(e) => updateGeneralMacro(item.id, macro.id, current => ({ ...current, name: e.target.value }))} disabled={!canEditInventory} className="bg-stone-900 border border-stone-800 rounded px-2 py-1.5 text-sm text-amber-100 focus:outline-none disabled:opacity-60" />
-                                          <input value={macro.formula} onChange={(e) => updateGeneralMacro(item.id, macro.id, current => ({ ...current, formula: e.target.value }))} disabled={!canEditInventory} className="bg-stone-900 border border-stone-800 rounded px-2 py-1.5 text-sm text-emerald-300 font-mono focus:outline-none disabled:opacity-60" />
-                                          <button onClick={() => rollGeneralMacro(itemState, macro)} className="flex items-center gap-1 px-3 py-1 bg-amber-700/40 text-amber-200 rounded border border-amber-600/40 hover:bg-amber-700/60 transition-colors text-xs font-bold cursor-pointer">
-                                            <Dices size={12} /> Roll
-                                          </button>
-                                          {canEditInventory && (
-                                            <button onClick={() => removeGeneralMacro(item.id, macro.id)} className="text-stone-600 hover:text-red-400 cursor-pointer justify-self-end">
-                                              <Trash2 size={14} />
-                                            </button>
-                                          )}
-                                        </div>
-                                      ))}
-                                    </div>
-                                  )}
-                                </div>
-                                <div className="bg-black/20 p-3 rounded-lg border border-amber-800/10">
-                                  <div className="flex items-center justify-between mb-2">
-                                    <label className="text-sm font-bold text-stone-300">Actions</label>
-                                    {canEditInventory && (
-                                      <button onClick={() => addGeneralAction(item.id)} className="text-xs bg-amber-900/20 hover:bg-amber-900/40 px-2 py-1 rounded text-amber-300 cursor-pointer">
-                                        + Add Action
-                                      </button>
-                                    )}
-                                  </div>
-                                  {(itemState.actions || []).length === 0 ? (
-                                    <span className="text-[10px] text-stone-600 italic">No actions added.</span>
-                                  ) : (
-                                    <div className="space-y-3">
-                                      {(itemState.actions || []).map((action) => {
-                                        const isActionExpanded = expandedInventoryActionDescriptions.includes(action.id);
-                                        return (
-                                          <div key={action.id} className="rounded-lg border border-amber-800/15 bg-amber-950/10 p-3">
-                                            {actionButtons(itemState, action, 'generalItems')}
-                                            <div className="flex flex-wrap gap-2 items-start mb-2">
-                                              {renderActionField('Name', (
-                                                <input value={action.name} onChange={(e) => updateGeneralAction(item.id, action.id, current => ({ ...current, name: e.target.value }))} disabled={!canEditInventory} className="bg-stone-900 border border-stone-800 rounded px-3 py-2 text-sm text-amber-100 focus:outline-none disabled:opacity-60" placeholder="Action name" />
-                                              ), 'min-w-[180px]')}
-                                              {renderActionField('Cost', (
-                                                <input value={action.cost} onChange={(e) => updateGeneralAction(item.id, action.id, current => ({ ...current, cost: e.target.value }))} disabled={!canEditInventory} className="bg-stone-900 border border-stone-800 rounded px-3 py-2 text-sm text-amber-100 focus:outline-none disabled:opacity-60" placeholder="Cost" />
-                                              ), 'min-w-[140px]')}
-                                              {renderActionUsageControls(action, updater => updateGeneralAction(item.id, action.id, updater), canEditInventory)}
-                                              {canEditInventory && (
-                                                <button onClick={() => removeGeneralAction(item.id, action.id)} className="p-2 text-stone-500 hover:text-red-400 cursor-pointer">
-                                                  <Trash2 size={14} />
-                                                </button>
-                                              )}
-                                            </div>
-                                            <textarea
-                                              ref={(el) => { inventoryActionDescriptionRefs.current[action.id] = el; }}
-                                              value={action.description}
-                                              onChange={(e) => updateGeneralAction(item.id, action.id, current => ({ ...current, description: e.target.value }))}
-                                              disabled={!canEditInventory}
-                                              rows={isActionExpanded ? 2 : 6}
-                                              className="w-full bg-stone-900 border border-stone-800 rounded px-3 py-2 text-sm text-amber-100 focus:outline-none resize-none disabled:opacity-60"
-                                              placeholder="Action description"
-                                            />
-                                            <BattleSettingsEditor action={action} bars={bars} disabled={!canEditInventory} onImportStatus={importStatusApplyEffect} onChange={(battleSettings, effects) => updateGeneralAction(item.id, action.id, current => ({ ...current, battleSettings, ...(effects ? { effects } : {}) }))} />
-                                            <button onClick={() => toggleInventoryActionDescription(action.id)} className="mt-2 text-sm text-amber-300 hover:text-amber-200 cursor-pointer">
-                                              {isActionExpanded ? 'Show More' : 'Hide'}
-                                            </button>
-                                            <div className="mt-3 rounded-lg border border-amber-800/10 bg-black/20 p-3">
-                                              <div className="flex items-center justify-between mb-2">
-                                                <label className="text-sm font-bold text-stone-300">Action Macros</label>
-                                                {canEditInventory && (
-                                                  <button onClick={() => addGeneralActionMacro(item.id, action.id)} className="text-xs bg-amber-900/20 hover:bg-amber-900/40 px-2 py-1 rounded text-amber-300 cursor-pointer">
-                                                    + Add Macro
-                                                  </button>
-                                                )}
-                                              </div>
-                                              {(action.macros || []).length === 0 ? (
-                                                <span className="text-xs text-stone-600 italic">No macros added.</span>
-                                              ) : (
-                                                <div className="space-y-2">
-                                                  {(action.macros || []).map((macro) => (
-                                                    <div key={macro.id} className="grid grid-cols-1 md:grid-cols-[140px_1fr_auto_auto] gap-2 items-center">
-                                                      <input value={macro.name} onChange={(e) => updateGeneralActionMacro(item.id, action.id, macro.id, current => ({ ...current, name: e.target.value }))} disabled={!canEditInventory} className="bg-stone-900 border border-stone-800 rounded px-2 py-1.5 text-sm text-amber-100 focus:outline-none disabled:opacity-60" />
-                                                      <input value={macro.formula} onChange={(e) => updateGeneralActionMacro(item.id, action.id, macro.id, current => ({ ...current, formula: e.target.value }))} disabled={!canEditInventory} className="bg-stone-900 border border-stone-800 rounded px-2 py-1.5 text-sm text-emerald-300 font-mono focus:outline-none disabled:opacity-60" />
-                                                      <button onClick={() => rollGeneralActionMacro(itemState, action, macro)} className="flex items-center gap-1 px-3 py-1 bg-amber-700/40 text-amber-200 rounded border border-amber-600/40 hover:bg-amber-700/60 transition-colors text-xs font-bold cursor-pointer">
-                                                        <Dices size={12} /> Roll
-                                                      </button>
-                                                      {canEditInventory && (
-                                                        <button onClick={() => removeGeneralActionMacro(item.id, action.id, macro.id)} className="text-stone-600 hover:text-red-400 cursor-pointer justify-self-end">
-                                                          <Trash2 size={14} />
-                                                        </button>
-                                                      )}
-                                                    </div>
-                                                  ))}
-                                                </div>
-                                              )}
-                                            </div>
-                                            <div className="mt-3 rounded-lg border border-amber-800/10 bg-black/20 p-3">
-                                              <div className="flex items-center justify-between mb-2">
-                                                <label className="text-sm font-bold text-stone-300">Action Effects</label>
-                                                {canEditInventory && (
-                                                  <div className="flex flex-wrap gap-2">
-                                                    <button onClick={() => addGeneralActionEffect(item.id, action.id)} className="text-xs bg-amber-900/20 hover:bg-amber-900/40 px-2 py-1 rounded text-amber-300 cursor-pointer">
-                                                      + Add Effect
-                                                    </button>
-                                                    <button
-                                                      onClick={() => importStatusApplyEffect(effect => updateGeneralAction(item.id, action.id, current => ({ ...current, effects: [...(current.effects || []), effect] })))}
-                                                      className="text-xs bg-indigo-900/20 hover:bg-indigo-900/40 px-2 py-1 rounded text-indigo-300 cursor-pointer"
-                                                    >
-                                                      + Add Status
-                                                    </button>
-                                                    <button
-                                                      onClick={() => updateGeneralAction(item.id, action.id, current => ({ ...current, effects: [...(current.effects || []), buildBarUpdateEffect()] }))}
-                                                      className="text-xs bg-cyan-900/20 hover:bg-cyan-900/40 px-2 py-1 rounded text-cyan-300 cursor-pointer"
-                                                    >
-                                                      + Bar Update
-                                                    </button>
-                                                    <button
-                                                      onClick={() => updateGeneralAction(item.id, action.id, current => ({ ...current, effects: [...(current.effects || []), buildItemUpdateEffect()] }))}
-                                                      className="text-xs bg-emerald-900/20 hover:bg-emerald-900/40 px-2 py-1 rounded text-emerald-300 cursor-pointer"
-                                                    >
-                                                      + Item Update
-                                                    </button>
-                                                  </div>
-                                                )}
-                                              </div>
-                                              {(action.effects || []).length === 0 ? (
-                                                <span className="text-[10px] text-stone-600 italic">No effects added.</span>
-                                              ) : (
-                                                <div className="space-y-2">
-                                                  {(action.effects || []).map((effect, effectIndex) => renderEffectEditorRow(
-                                                    effect,
-                                                    effectIndex,
-                                                    (index, updater) => updateGeneralActionEffect(item.id, action.id, index, updater),
-                                                    (index) => removeGeneralActionEffect(item.id, action.id, index),
-                                                    canEditInventory,
-                                                    'Target ID (e.g. str_mod)',
-                                                    'Value (e.g. +2)',
-                                                    itemState.localVariables
-                                                  ))}
-                                                </div>
-                                              )}
-                                            </div>
-                                          </div>
-                                        );
-                                      })}
-                                    </div>
-                                  )}
-                                </div>
-                                <div className="bg-black/20 p-3 rounded-lg border border-amber-800/10">
-                                  <div className="flex items-center justify-between mb-2">
-                                    <label className="text-sm font-bold text-stone-300">Effects {itemState.equipped ? '(Active)' : '(Inactive until equipped)'}</label>
-                                    {canEditInventory && (
-                                      <div className="flex flex-wrap gap-2">
-                                        <button onClick={() => addGeneralEffect(item.id)} className="text-xs bg-amber-900/20 hover:bg-amber-900/40 px-2 py-1 rounded text-amber-300 cursor-pointer">
-                                          + Add Effect
-                                        </button>
-                                        <button
-                                          onClick={() => importStatusApplyEffect(effect => updateGeneralItem(item.id, current => ({ ...current, effects: [...(current.effects || []), effect] })))}
-                                          className="text-xs bg-indigo-900/20 hover:bg-indigo-900/40 px-2 py-1 rounded text-indigo-300 cursor-pointer"
-                                        >
-                                          + Add Status
-                                        </button>
-                                        <button
-                                          onClick={() => updateGeneralItem(item.id, current => ({ ...current, effects: [...(current.effects || []), buildBarUpdateEffect()] }))}
-                                          className="text-xs bg-cyan-900/20 hover:bg-cyan-900/40 px-2 py-1 rounded text-cyan-300 cursor-pointer"
-                                        >
-                                          + Bar Update
-                                        </button>
-                                        <button
-                                          onClick={() => updateGeneralItem(item.id, current => ({ ...current, effects: [...(current.effects || []), buildItemUpdateEffect()] }))}
-                                          className="text-xs bg-emerald-900/20 hover:bg-emerald-900/40 px-2 py-1 rounded text-emerald-300 cursor-pointer"
-                                        >
-                                          + Item Update
-                                        </button>
-                                      </div>
-                                    )}
-                                  </div>
-                                  {(itemState.effects || []).length === 0 ? (
-                                    <span className="text-[10px] text-stone-600 italic">No effects added.</span>
-                                  ) : (
-                                    <div className="space-y-2">
-                                      {(itemState.effects || []).map((effect, effectIndex) => renderEffectEditorRow(
-                                        effect,
-                                        effectIndex,
-                                        (index, updater) => updateGeneralEffect(item.id, index, updater),
-                                        (index) => removeGeneralEffect(item.id, index),
-                                        canEditInventory,
-                                        'Target ID (e.g. str_mod)',
-                                        'Value (e.g. +2)',
-                                        itemState.localVariables,
-                                        true
-                                      ))}
-                                    </div>
-                                  )}
-                                </div>
-                              </>
-                              )}
-                            </div>
-                          );
-                        })}
+                        {(action.macros || []).map((macro) => (
+                          <div key={macro.id} className="grid grid-cols-1 md:grid-cols-[140px_1fr_auto_auto] gap-2 items-center">
+                            <input
+                              type="text"
+                              value={macro.name}
+                              onChange={(e) => updateInventoryActionMacro(item.id, action.id, macro.id, current => ({ ...current, name: e.target.value }))}
+                              disabled={!canEditInventory}
+                              className="bg-stone-900 border border-stone-800 rounded px-2 py-1.5 text-sm text-amber-100 focus:outline-none disabled:opacity-60"
+                            />
+                            <input
+                              type="text"
+                              value={macro.formula}
+                              onChange={(e) => updateInventoryActionMacro(item.id, action.id, macro.id, current => ({ ...current, formula: e.target.value }))}
+                              disabled={!canEditInventory}
+                              className="bg-stone-900 border border-stone-800 rounded px-2 py-1.5 text-sm text-emerald-300 font-mono focus:outline-none disabled:opacity-60"
+                            />
+                            <button
+                              onClick={() => rollInventoryActionMacro(item, action, macro)}
+                              className="flex items-center gap-1 px-3 py-1 bg-amber-700/40 text-amber-200 rounded border border-amber-600/40 hover:bg-amber-700/60 transition-colors text-xs font-bold cursor-pointer"
+                            >
+                              <Dices size={12} /> Roll
+                            </button>
+                            {canEditInventory && (
+                              <button
+                                onClick={() => removeInventoryActionMacro(item.id, action.id, macro.id)}
+                                className="text-stone-600 hover:text-red-400 cursor-pointer justify-self-end"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            )}
+                          </div>
+                        ))}
                       </div>
                     )}
                   </div>
-                  )}
-
-                  {activeInventoryCategoryId && (
-                  <div className="mb-6">
-                    {renderFolderTree(inventoryFolders, {
-                      editable: canEditInventory,
-                      emptyLabel: `No subfolders in ${activeInventoryCategory?.name || 'this category'} yet.`,
-                      title: `${activeInventoryCategory?.name || 'Category'} Subfolders`,
-                      description: 'Subfolders organize this category only and do not appear in the category bar.',
-                      addLabel: '+ Add Subfolder',
-                      rootParentId: activeInventoryCategoryId,
-                      onAddRoot: () => addInventoryFolder(activeInventoryCategoryId),
-                      onAddChild: (parentId) => addInventoryFolder(parentId),
-                      onMove: moveInventoryFolder,
-                      onUpdate: updateInventoryFolder,
-                      onRemove: removeInventoryFolder,
-                    })}
-                  </div>
-                  )}
-
-                  {activeInventoryCategoryId && visibleInventoryItems.length === 0 ? (
-                    <div className="text-sm text-stone-500 italic border border-dashed border-stone-700 rounded-lg px-3 py-4 text-center">
-                      No items in {activeInventoryCategory?.name || 'this category'} yet.
-                    </div>
-                  ) : activeInventoryCategoryId ? (
-                    <div className="space-y-4">
-                      {visibleInventoryItems
-                        .sort((a, b) => {
-                          const orderA = getFolderOrderIndex(inventoryFolders, a.folderId);
-                          const orderB = getFolderOrderIndex(inventoryFolders, b.folderId);
-                          if (orderA !== orderB) return orderA - orderB;
-                          return charInventory.findIndex(item => item.id === a.id) - charInventory.findIndex(item => item.id === b.id);
-                        })
-                        .map((item, itemIndex, visibleInventory) => {
-                        const collapsedAncestorId = getCollapsedFolderAncestor(inventoryFolders, collapsedInventoryFolders, item.folderId);
-                        const effectiveFolderId = collapsedAncestorId ?? item.folderId ?? null;
-                        const previousCollapsedAncestorId = itemIndex > 0 ? getCollapsedFolderAncestor(inventoryFolders, collapsedInventoryFolders, visibleInventory[itemIndex - 1].folderId) : null;
-                        const previousFolderId = itemIndex > 0 ? (previousCollapsedAncestorId ?? visibleInventory[itemIndex - 1].folderId ?? null) : null;
-                        const rarityKey = item.rarity || 'common';
-                        const rarityStyle = INVENTORY_RARITY_STYLES[rarityKey];
-                        const isDescriptionExpanded = expandedInventoryDescriptions.includes(item.id);
-                        const isCollapsed = collapsedInventoryItems.includes(item.id);
-                        const folderLabel = getFolderPathLabel(inventoryFolders, effectiveFolderId);
-                        const folderDepth = getFolderDepth(inventoryFolders, effectiveFolderId);
-                        const isFolderSectionCollapsed = !!collapsedAncestorId;
-                        const shouldShowFolderHeader = !!folderLabel && effectiveFolderId !== activeInventoryCategoryId;
-                        return (
-                        <React.Fragment key={item.id}>
-                        {shouldShowFolderHeader && previousFolderId !== effectiveFolderId && (
-                          <div
-                            className="relative rounded-lg border px-4 py-2 text-sm font-bold tracking-wide text-amber-100 flex items-center justify-between gap-3"
-                            style={{
-                              marginLeft: `${Math.max(0, folderDepth - 1) * 20}px`,
-                              borderColor: `${inventoryFolders.find(folder => folder.id === effectiveFolderId)?.color || '#b45309'}55`,
-                              background: `${inventoryFolders.find(folder => folder.id === effectiveFolderId)?.color || '#b45309'}18`,
-                            }}
+                  <div className="mt-3 rounded-lg border border-amber-800/10 bg-black/20 p-3">
+                    <div className="flex justify-between items-center mb-2">
+                      <label className="text-sm font-bold text-stone-300">Effects</label>
+                      {canEditInventory && (
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            onClick={() => addInventoryActionEffect(item.id, action.id)}
+                            className="text-xs bg-amber-900/20 hover:bg-amber-900/40 px-2 py-1 rounded text-amber-300 cursor-pointer"
                           >
-                            {folderDepth > 0 && (
-                              <div
-                                className="absolute -left-4 top-1/2 h-px w-4"
-                                style={{ backgroundColor: `${inventoryFolders.find(folder => folder.id === effectiveFolderId)?.color || '#b45309'}88` }}
-                              />
-                            )}
-                            <span>{folderLabel}</span>
-                            <button
-                              onClick={() => effectiveFolderId && setCollapsedInventoryFolders(prev => prev.includes(effectiveFolderId) ? prev.filter(id => id !== effectiveFolderId) : [...prev, effectiveFolderId])}
-                              className="px-2 py-1 text-xs text-amber-200 border border-amber-800/40 rounded hover:bg-amber-900/20 cursor-pointer shrink-0"
-                            >
-                              {isFolderSectionCollapsed ? 'Show' : 'Collapse'}
-                            </button>
-                          </div>
-                        )}
-                        {!isFolderSectionCollapsed && (
-                        <div className="relative" style={{ marginLeft: `${folderDepth * 20}px` }}>
-                        {effectiveFolderId && (
-                          <div
-                            className="absolute -left-4 top-0 bottom-0 w-px"
-                            style={{ background: `linear-gradient(to bottom, ${inventoryFolders.find(folder => folder.id === effectiveFolderId)?.color || '#b45309'}aa, ${inventoryFolders.find(folder => folder.id === effectiveFolderId)?.color || '#b45309'}22)` }}
-                          />
-                        )}
-                        <div id={`inventory-item-${item.id}`} className={`relative border rounded-xl p-4 shadow-lg flex flex-col gap-3 transition-all ${rarityStyle.card} ${item.equipped ? 'ring-1 ring-amber-300/40 shadow-amber-300/10' : ''}`}>
-                          {effectiveFolderId && (
-                            <div
-                              className="absolute -left-4 top-7 h-px w-4"
-                              style={{ backgroundColor: `${inventoryFolders.find(folder => folder.id === effectiveFolderId)?.color || '#b45309'}88` }}
-                            />
-                          )}
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className={`px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.2em] border rounded-full ${rarityStyle.badge}`}>
-                                {rarityStyle.label}
-                              </span>
-                              {item.equipped && (
-                                <span className="px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.2em] border rounded-full bg-amber-400/20 text-amber-100 border-amber-300/40">
-                                  Equipped
-                                </span>
-                              )}
-                            </div>
-                            <div className="flex items-center gap-1">
-                              <button
-                                onClick={() => toggleInventoryItemCollapsed(item.id)}
-                                className="px-2 py-1 text-xs text-amber-200 border border-amber-800/40 rounded hover:bg-amber-900/20 cursor-pointer"
-                              >
-                                {isCollapsed ? 'Show' : 'Hide'}
-                              </button>
-                              <button
-                                onClick={() => shareInventoryItem(item)}
-                                className="inline-flex items-center gap-1 px-2 py-1 text-xs text-sky-300 hover:text-sky-200 border border-sky-800/30 rounded hover:bg-sky-900/20 cursor-pointer"
-                              >
-                                <Share2 size={12} /> Share
-                              </button>
-                              <button
-                                onClick={() => openHomebrewViewer('inventory-item', item.id)}
-                                className="inline-flex items-center gap-1 px-2 py-1 text-xs text-indigo-300 hover:text-indigo-200 border border-indigo-800/30 rounded hover:bg-indigo-900/20 cursor-pointer"
-                              >
-                                <Share2 size={12} /> Share Web
-                              </button>
-                              <button
-                                onClick={() => void copyEntryId(item.id)}
-                                className="inline-flex items-center gap-1 px-2 py-1 text-xs text-amber-300 hover:text-amber-200 border border-amber-800/30 rounded hover:bg-amber-900/20 cursor-pointer"
-                                title={`Copy ID: ${item.id}`}
-                              >
-                                <Copy size={12} /> ID
-                              </button>
-                              <button
-                                onClick={() => exportCharacterEntry('item', item, inventoryFolders.find(folder => folder.id === item.folderId)?.name || null)}
-                                className="inline-flex items-center gap-1 px-2 py-1 text-xs text-emerald-300 hover:text-emerald-200 border border-emerald-800/30 rounded hover:bg-emerald-900/20 cursor-pointer"
-                              >
-                                Export
-                              </button>
-                              <button
-                                onClick={() => openSendToParty('item', item)}
-                                className="inline-flex items-center gap-1 px-2 py-1 text-xs text-cyan-300 hover:text-cyan-200 border border-cyan-800/30 rounded hover:bg-cyan-900/20 cursor-pointer"
-                              >
-                                Send to Party
-                              </button>
-                              {canEditInventory ? (
-                                <>
-                                  <button
-                                    onClick={() => moveInventoryItem(item.id, 'up')}
-                                    disabled={itemIndex === 0}
-                                    className="p-1 text-stone-500 hover:text-amber-300 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
-                                  >
-                                    <ArrowUp size={15} />
-                                  </button>
-                                  <button
-                                    onClick={() => moveInventoryItem(item.id, 'down')}
-                                    disabled={itemIndex === visibleInventory.length - 1}
-                                    className="p-1 text-stone-500 hover:text-amber-300 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
-                                  >
-                                    <ArrowDown size={15} />
-                                  </button>
-                                  <button
-                                    disabled={boundSword(item,curseImmune)}
-                                    onClick={() => removeInventoryItem(item.id)}
-                                    className="p-1 text-stone-600 hover:text-red-400 cursor-pointer"
-                                  >
-                                    <Trash2 size={16} />
-                                  </button>
-                                </>
-                              ) : null}
-                            </div>
-                          </div>
-
-                          <div className="flex flex-wrap gap-3 items-end">
-                            {renderActionField('Item Name', (
-                              <input
-                                type="text"
-                                value={item.name}
-                                onChange={(e) => updateInventoryItem(item.id, current => ({ ...current, name: e.target.value }))}
-                                disabled={!canEditInventory}
-                                className="bg-stone-900/60 border border-stone-800 rounded px-3 py-2 text-sm text-amber-100 focus:outline-none focus:border-amber-500/40 disabled:opacity-60"
-                                placeholder="Item name"
-                              />
-                            ), 'min-w-[220px] flex-1')}
-                            {renderActionField('Quantity', (
-                                <input
-                                  type="text"
-                                  inputMode="numeric"
-                                  pattern="[0-9]*"
-                                  min={0}
-                                  value={item.quantity}
-                                  onChange={(e) => updateInventoryItem(item.id, current => ({ ...current, quantity: parseWholeNumberInput(e.target.value) }))}
-                                  disabled={!canEditInventory||boundSword(item,curseImmune)}
-                                  className="min-w-0 w-full bg-stone-900/60 border border-stone-800 rounded px-3 py-2 text-sm text-amber-100 focus:outline-none focus:border-amber-500/40 disabled:opacity-60 font-mono"
-                                  placeholder="Qty"
-                                />
-                            ), 'w-[11ch] flex-none')}
-                            {renderActionField('Equip', (
-                              <button
-                                onClick={() => canEditInventory && updateInventoryItem(item.id, current => ({ ...current, equipped: !current.equipped, status: !current.equipped ? 'equipped' : (current.status === 'equipped' ? 'unequipped' : current.status) }))}
-                                disabled={!canEditInventory||boundSword(item,curseImmune)}
-                                className={`grid h-[38px] w-full place-items-center rounded border transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${item.equipped ? 'bg-amber-400/20 border-amber-300/60 text-amber-100 shadow-[0_0_14px_rgba(251,191,36,0.35)]' : 'bg-stone-900/60 border-stone-700 text-stone-400 hover:text-amber-200'}`}
-                                title={boundSword(item,curseImmune)?'Lanet sürüyor · Play üzerinden laneti kaldır':item.equipped ? 'Unequip item' : 'Equip item'}
-                              >
-                                <Shield size={15} />
-                              </button>
-                            ), 'w-[44px] flex-none')}
-                            {renderActionField('Rarity', (
-                              <select
-                                value={rarityKey}
-                                onChange={(e) => updateInventoryItem(item.id, current => ({ ...current, rarity: e.target.value as CharacterInventoryItem['rarity'] }))}
-                                disabled={!canEditInventory}
-                                className="bg-stone-900/60 border border-stone-800 rounded px-3 py-2 text-sm text-amber-100 focus:outline-none focus:border-amber-500/40 disabled:opacity-60"
-                              >
-                                {INVENTORY_RARITIES.map((rarity) => (
-                                  <option key={rarity} value={rarity}>
-                                    {INVENTORY_RARITY_STYLES[rarity].label}
-                                  </option>
-                                ))}
-                              </select>
-                            ), 'min-w-[180px]')}
-                            {renderActionField('Category', (
-                              <select
-                                value={item.folderId ?? 'general'}
-                                onChange={(e) => {
-                                  if (e.target.value === 'general') {
-                                    moveInventoryItemToGeneralItems(item.id);
-                                    return;
-                                  }
-                                  updateInventoryItem(item.id, current => ({ ...current, folderId: e.target.value }));
-                                }}
-                                disabled={!canEditInventory}
-                                className="bg-stone-900/60 border border-stone-800 rounded px-3 py-2 text-sm text-amber-100 focus:outline-none focus:border-amber-500/40 disabled:opacity-60"
-                              >
-                                <option disabled={boundSword(item,curseImmune)} value="general">General Items</option>
-                                {getFolderOptions(inventoryFolders).map(option => (
-                                  <option key={option.id} value={option.id}>
-                                    {option.label}
-                                  </option>
-                                ))}
-                              </select>
-                            ), 'min-w-[200px]')}
-                          </div>
-
-                          {!isCollapsed && (
-                          <>
-                          <div className="space-y-2">
-                            <textarea
-                              ref={(el) => { inventoryDescriptionRefs.current[item.id] = el; }}
-                              value={item.description}
-                              onChange={(e) => updateInventoryItem(item.id, current => ({ ...current, description: e.target.value }))}
-                              disabled={!canEditInventory}
-                              placeholder="Description, lore, notes..."
-                              rows={isDescriptionExpanded ? 2 : 6}
-                              className="w-full bg-stone-900/60 border border-stone-800 rounded px-4 py-3 text-base text-amber-100 focus:outline-none focus:border-amber-500/40 resize-none disabled:opacity-60"
-                            />
-                            <div className="flex items-center gap-3">
-                              <button
-                                onClick={() => toggleInventoryDescription(item.id)}
-                                className="text-base text-amber-300 hover:text-amber-200 cursor-pointer"
-                              >
-                                {isDescriptionExpanded ? 'Show More' : 'Hide'}
-                              </button>
-                            </div>
-                          </div>
-
-                          {renderHomebrewImageControls(
-                            'inventory-item',
-                            item.id,
-                            item.homebrewImageUrl,
-                            item.homebrewImageThumbUrl,
-                            canEditInventory
-                          )}
-
-                          {renderLocalVariablesEditor(
-                            item.localVariables,
-                            (kind) => addInventoryLocalVariable(item.id, kind),
-                            (variableIndex, updater) => updateInventoryLocalVariable(item.id, variableIndex, updater),
-                            (variableIndex) => removeInventoryLocalVariable(item.id, variableIndex),
-                            canEditInventory
-                          )}
-
-                          {renderEmbeddedScriptsEditor(
-                            item.scripts,
-                            () => importScriptEntry(
-                              script => updateInventoryItem(item.id, current => ({ ...current, scripts: [...(current.scripts || []), script] })),
-                              item.localVariables
-                            ),
-                            (scriptIndex) => updateInventoryItem(item.id, current => ({ ...current, scripts: (current.scripts || []).filter((_, index) => index !== scriptIndex) })),
-                            canEditInventory
-                          )}
-
-                          <div className="bg-black/20 p-3 rounded-lg border border-amber-800/10">
-                            <div className="flex justify-between items-center mb-2">
-                              <label className="text-sm font-bold text-stone-300">Item Macros</label>
-                              {canEditInventory && (
-                                <button
-                                  onClick={() => addInventoryMacro(item.id)}
-                                  className="text-xs bg-amber-900/20 hover:bg-amber-900/40 px-2 py-1 rounded text-amber-300 cursor-pointer"
-                                >
-                                  + Add Macro
-                                </button>
-                              )}
-                            </div>
-                            {(item.macros || []).length === 0 ? (
-                              <span className="text-[10px] text-stone-600 italic">No macros added.</span>
-                            ) : (
-                              <div className="space-y-2">
-                                {(item.macros || []).map((macro) => (
-                                  <div key={macro.id} className="grid grid-cols-1 md:grid-cols-[140px_1fr_auto_auto] gap-2 items-center">
-                                    <input
-                                      type="text"
-                                      value={macro.name}
-                                      onChange={(e) => updateInventoryMacro(item.id, macro.id, current => ({ ...current, name: e.target.value }))}
-                                      disabled={!canEditInventory}
-                                      className="bg-stone-900 border border-stone-800 rounded px-2 py-1.5 text-sm text-amber-100 focus:outline-none disabled:opacity-60"
-                                      placeholder="Attack Roll"
-                                    />
-                                    <input
-                                      type="text"
-                                      value={macro.formula}
-                                      onChange={(e) => updateInventoryMacro(item.id, macro.id, current => ({ ...current, formula: e.target.value }))}
-                                      disabled={!canEditInventory}
-                                      className="bg-stone-900 border border-stone-800 rounded px-2 py-1.5 text-sm text-emerald-300 font-mono focus:outline-none disabled:opacity-60"
-                                      placeholder="1d20 + @dex_mod"
-                                    />
-                                    <button
-                                      onClick={() => rollInventoryMacro(item, macro)}
-                                      className="flex items-center gap-1 px-3 py-1 bg-amber-700/40 text-amber-200 rounded border border-amber-600/40 hover:bg-amber-700/60 transition-colors text-xs font-bold cursor-pointer"
-                                    >
-                                      <Dices size={12} /> Roll
-                                    </button>
-                                    {canEditInventory ? (
-                                      <button
-                                        onClick={() => removeInventoryMacro(item.id, macro.id)}
-                                        className="text-stone-600 hover:text-red-400 cursor-pointer justify-self-end"
-                                      >
-                                        <Trash2 size={14} />
-                                      </button>
-                                    ) : (
-                                      <div />
-                                    )}
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                          <div className="bg-black/20 p-3 rounded-lg border border-amber-800/10">
-                            <div className="flex justify-between items-center mb-2">
-                              <label className="text-sm font-bold text-stone-300">Actions</label>
-                              {canEditInventory && (
-                                <button
-                                  onClick={() => addInventoryAction(item.id)}
-                                  className="text-xs bg-amber-900/20 hover:bg-amber-900/40 px-2 py-1 rounded text-amber-300 cursor-pointer"
-                                >
-                                  + Add Action
-                                </button>
-                              )}
-                            </div>
-                            {(item.actions || []).length === 0 ? (
-                              <span className="text-xs text-stone-600 italic">No actions added.</span>
-                            ) : (
-                              <div className="space-y-3">
-                                {(item.actions || []).map((action) => {
-                                  const isExpanded = expandedInventoryActionDescriptions.includes(action.id);
-                                  return (
-                                    <div key={action.id} className="rounded-lg border border-amber-800/15 bg-amber-950/10 p-3">
-                                      {actionButtons(item, action, 'inventory')}
-                                      <div className="flex flex-wrap gap-2 items-start mb-2">
-                                        {renderActionField('Name', (
-                                          <input
-                                            type="text"
-                                            value={action.name}
-                                            onChange={(e) => updateInventoryAction(item.id, action.id, current => ({ ...current, name: e.target.value }))}
-                                            disabled={!canEditInventory}
-                                            placeholder="Action name"
-                                            className="bg-stone-900 border border-stone-800 rounded px-3 py-2 text-sm text-amber-100 focus:outline-none disabled:opacity-60"
-                                          />
-                                        ), 'min-w-[180px]')}
-                                        {renderActionField('Cost', (
-                                          <input
-                                            type="text"
-                                            value={action.cost}
-                                            onChange={(e) => updateInventoryAction(item.id, action.id, current => ({ ...current, cost: e.target.value }))}
-                                            disabled={!canEditInventory}
-                                            placeholder="Cost"
-                                            className="bg-stone-900 border border-stone-800 rounded px-3 py-2 text-sm text-amber-100 focus:outline-none disabled:opacity-60"
-                                          />
-                                        ), 'min-w-[140px]')}
-                                        {renderActionUsageControls(action, updater => updateInventoryAction(item.id, action.id, updater), canEditInventory)}
-                                        <button
-                                          onClick={() => shareInventoryAction(item, action)}
-                                          className="inline-flex items-center gap-1 px-3 py-2 bg-sky-900/30 border border-sky-800/40 rounded text-sm text-sky-200 hover:bg-sky-900/50 cursor-pointer"
-                                        >
-                                          <Share2 size={14} /> Share
-                                        </button>
-                                        {canEditInventory && (
-                                          <button
-                                            onClick={() => removeInventoryAction(item.id, action.id)}
-                                            className="p-2 text-stone-500 hover:text-red-400 cursor-pointer"
-                                          >
-                                            <Trash2 size={14} />
-                                          </button>
-                                        )}
-                                      </div>
-                                      <textarea
-                                        ref={(el) => { inventoryActionDescriptionRefs.current[action.id] = el; }}
-                                        value={action.description}
-                                        onChange={(e) => updateInventoryAction(item.id, action.id, current => ({ ...current, description: e.target.value }))}
-                                        disabled={!canEditInventory}
-                                        rows={isExpanded ? 2 : 6}
-                                        placeholder="Action description"
-                                        className="w-full bg-stone-900 border border-stone-800 rounded px-4 py-3 text-base text-amber-100 focus:outline-none resize-none disabled:opacity-60"
-                                      />
-                                      <BattleSettingsEditor action={action} bars={bars} disabled={!canEditInventory} onImportStatus={importStatusApplyEffect} onChange={(battleSettings, effects) => updateInventoryAction(item.id, action.id, current => ({ ...current, battleSettings, ...(effects ? { effects } : {}) }))} />
-                                      <button
-                                        onClick={() => toggleInventoryActionDescription(action.id)}
-                                        className="mt-2 text-base text-amber-300 hover:text-amber-200 cursor-pointer"
-                                      >
-                                        {isExpanded ? 'Show More' : 'Hide'}
-                                      </button>
-                                      <div className="mt-3 rounded-lg border border-amber-800/10 bg-black/20 p-3">
-                                        <div className="flex justify-between items-center mb-2">
-                                          <label className="text-sm font-bold text-stone-300">Action Macros</label>
-                                          {canEditInventory && (
-                                            <button
-                                              onClick={() => addInventoryActionMacro(item.id, action.id)}
-                                              className="text-xs bg-amber-900/20 hover:bg-amber-900/40 px-2 py-1 rounded text-amber-300 cursor-pointer"
-                                            >
-                                              + Add Macro
-                                            </button>
-                                          )}
-                                        </div>
-                                        {(action.macros || []).length === 0 ? (
-                                          <span className="text-xs text-stone-600 italic">No macros added.</span>
-                                        ) : (
-                                          <div className="space-y-2">
-                                            {(action.macros || []).map((macro) => (
-                                              <div key={macro.id} className="grid grid-cols-1 md:grid-cols-[140px_1fr_auto_auto] gap-2 items-center">
-                                                <input
-                                                  type="text"
-                                                  value={macro.name}
-                                                  onChange={(e) => updateInventoryActionMacro(item.id, action.id, macro.id, current => ({ ...current, name: e.target.value }))}
-                                                  disabled={!canEditInventory}
-                                                  className="bg-stone-900 border border-stone-800 rounded px-2 py-1.5 text-sm text-amber-100 focus:outline-none disabled:opacity-60"
-                                                />
-                                                <input
-                                                  type="text"
-                                                  value={macro.formula}
-                                                  onChange={(e) => updateInventoryActionMacro(item.id, action.id, macro.id, current => ({ ...current, formula: e.target.value }))}
-                                                  disabled={!canEditInventory}
-                                                  className="bg-stone-900 border border-stone-800 rounded px-2 py-1.5 text-sm text-emerald-300 font-mono focus:outline-none disabled:opacity-60"
-                                                />
-                                                <button
-                                                  onClick={() => rollInventoryActionMacro(item, action, macro)}
-                                                  className="flex items-center gap-1 px-3 py-1 bg-amber-700/40 text-amber-200 rounded border border-amber-600/40 hover:bg-amber-700/60 transition-colors text-xs font-bold cursor-pointer"
-                                                >
-                                                  <Dices size={12} /> Roll
-                                                </button>
-                                                {canEditInventory && (
-                                                  <button
-                                                    onClick={() => removeInventoryActionMacro(item.id, action.id, macro.id)}
-                                                    className="text-stone-600 hover:text-red-400 cursor-pointer justify-self-end"
-                                                  >
-                                                    <Trash2 size={14} />
-                                                  </button>
-                                                )}
-                                              </div>
-                                            ))}
-                                          </div>
-                                        )}
-                                      </div>
-                                      <div className="mt-3 rounded-lg border border-amber-800/10 bg-black/20 p-3">
-                                        <div className="flex justify-between items-center mb-2">
-                                          <label className="text-sm font-bold text-stone-300">Effects</label>
-                                          {canEditInventory && (
-                                            <div className="flex flex-wrap gap-2">
-                                              <button
-                                                onClick={() => addInventoryActionEffect(item.id, action.id)}
-                                                className="text-xs bg-amber-900/20 hover:bg-amber-900/40 px-2 py-1 rounded text-amber-300 cursor-pointer"
-                                              >
-                                                + Add Effect
-                                              </button>
-                                              <button
-                                                onClick={() => importStatusApplyEffect(effect => updateInventoryAction(item.id, action.id, current => ({ ...current, effects: [...(current.effects || []), effect] })))}
-                                                className="text-xs bg-indigo-900/20 hover:bg-indigo-900/40 px-2 py-1 rounded text-indigo-300 cursor-pointer"
-                                              >
-                                                + Add Status
-                                              </button>
-                                              <button
-                                                onClick={() => updateInventoryAction(item.id, action.id, current => ({ ...current, effects: [...(current.effects || []), buildBarUpdateEffect()] }))}
-                                                className="text-xs bg-cyan-900/20 hover:bg-cyan-900/40 px-2 py-1 rounded text-cyan-300 cursor-pointer"
-                                              >
-                                                + Bar Update
-                                              </button>
-                                              <button
-                                                onClick={() => updateInventoryAction(item.id, action.id, current => ({ ...current, effects: [...(current.effects || []), buildItemUpdateEffect()] }))}
-                                                className="text-xs bg-emerald-900/20 hover:bg-emerald-900/40 px-2 py-1 rounded text-emerald-300 cursor-pointer"
-                                              >
-                                                + Item Update
-                                              </button>
-                                            </div>
-                                          )}
-                                        </div>
-                                        {(action.effects || []).length === 0 ? (
-                                          <span className="text-[10px] text-stone-600 italic">No effects added.</span>
-                                        ) : (
-                                          <div className="space-y-2">
-                                            {(action.effects || []).map((effect, effectIndex) => renderEffectEditorRow(
-                                              effect,
-                                              effectIndex,
-                                              (index, updater) => updateInventoryActionEffect(item.id, action.id, index, updater),
-                                              (index) => removeInventoryActionEffect(item.id, action.id, index),
-                                              canEditInventory,
-                                              'Target ID (e.g. str_mod)',
-                                              'Value (e.g. +2)',
-                                              item.localVariables
-                                            ))}
-                                          </div>
-                                        )}
-                                      </div>
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                            )}
-                          </div>
-                          <div className="bg-black/20 p-3 rounded-lg border border-amber-800/10">
-                            <div className="flex justify-between items-center mb-2">
-                              <label className="text-sm font-bold text-stone-300">
-                                Effects {item.equipped ? '(Active)' : '(Inactive until equipped)'}
-                              </label>
-                              {canEditInventory && (
-                                <div className="flex flex-wrap gap-2">
-                                  <button
-                                    onClick={() => addInventoryEffect(item.id)}
-                                    className="text-xs bg-amber-900/20 hover:bg-amber-900/40 px-2 py-1 rounded text-amber-300 cursor-pointer"
-                                  >
-                                    + Add Effect
-                                  </button>
-                                  <button
-                                    onClick={() => importStatusApplyEffect(effect => updateInventoryItem(item.id, current => ({ ...current, effects: [...(current.effects || []), effect] })))}
-                                    className="text-xs bg-indigo-900/20 hover:bg-indigo-900/40 px-2 py-1 rounded text-indigo-300 cursor-pointer"
-                                  >
-                                    + Add Status
-                                  </button>
-                                  <button
-                                    onClick={() => updateInventoryItem(item.id, current => ({ ...current, effects: [...(current.effects || []), buildBarUpdateEffect()] }))}
-                                    className="text-xs bg-cyan-900/20 hover:bg-cyan-900/40 px-2 py-1 rounded text-cyan-300 cursor-pointer"
-                                  >
-                                    + Bar Update
-                                  </button>
-                                  <button
-                                    onClick={() => updateInventoryItem(item.id, current => ({ ...current, effects: [...(current.effects || []), buildItemUpdateEffect()] }))}
-                                    className="text-xs bg-emerald-900/20 hover:bg-emerald-900/40 px-2 py-1 rounded text-emerald-300 cursor-pointer"
-                                  >
-                                    + Item Update
-                                  </button>
-                                </div>
-                              )}
-                            </div>
-                            {(item.effects || []).length === 0 ? (
-                              <span className="text-[10px] text-stone-600 italic">No effects added.</span>
-                            ) : (
-                              <div className="space-y-2">
-                                {(item.effects || []).map((effect, effectIndex) => renderEffectEditorRow(
-                                  effect,
-                                  effectIndex,
-                                  (index, updater) => updateInventoryEffect(item.id, index, updater),
-                                  (index) => removeInventoryEffect(item.id, index),
-                                  canEditInventory,
-                                  'Target ID (e.g. str_mod)',
-                                  'Value (e.g. +2)',
-                                  item.localVariables,
-                                  true
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                          </>
-                          )}
+                            + Add Effect
+                          </button>
+                          <button
+                            onClick={() => importStatusApplyEffect(effect => updateInventoryAction(item.id, action.id, current => ({ ...current, effects: [...(current.effects || []), effect] })))}
+                            className="text-xs bg-indigo-900/20 hover:bg-indigo-900/40 px-2 py-1 rounded text-indigo-300 cursor-pointer"
+                          >
+                            + Add Status
+                          </button>
+                          <button
+                            onClick={() => updateInventoryAction(item.id, action.id, current => ({ ...current, effects: [...(current.effects || []), buildBarUpdateEffect()] }))}
+                            className="text-xs bg-cyan-900/20 hover:bg-cyan-900/40 px-2 py-1 rounded text-cyan-300 cursor-pointer"
+                          >
+                            + Bar Update
+                          </button>
+                          <button
+                            onClick={() => updateInventoryAction(item.id, action.id, current => ({ ...current, effects: [...(current.effects || []), buildItemUpdateEffect()] }))}
+                            className="text-xs bg-emerald-900/20 hover:bg-emerald-900/40 px-2 py-1 rounded text-emerald-300 cursor-pointer"
+                          >
+                            + Item Update
+                          </button>
                         </div>
-                        </div>
-                        )}
-                        </React.Fragment>
-                      )})}
+                      )}
                     </div>
-                  ) : (
-                    <div className="text-sm text-stone-500 italic border border-dashed border-stone-700 rounded-lg px-3 py-4 text-center">
-                      Select an inventory category to view or add items.
-                    </div>
-                  )}
+                    {(action.effects || []).length === 0 ? (
+                      <span className="text-[10px] text-stone-600 italic">No effects added.</span>
+                    ) : (
+                      <div className="space-y-2">
+                        {(action.effects || []).map((effect, effectIndex) => renderEffectEditorRow(
+                          effect,
+                          effectIndex,
+                          (index, updater) => updateInventoryActionEffect(item.id, action.id, index, updater),
+                          (index) => removeInventoryActionEffect(item.id, action.id, index),
+                          canEditInventory,
+                          'Target ID (e.g. str_mod)',
+                          'Value (e.g. +2)',
+                          item.localVariables
+                        ))}
+                      </div>
+                    )}
+                  </div></details>
                 </div>
-                )}
+              );
+            })}
+          </div>
+        )}
+      </div>
+                  </>}
+                  {tab==='Effects'&&<>
+      <div className="bg-black/20 p-3 rounded-lg border border-amber-800/10">
+        <div className="flex justify-between items-center mb-2">
+          <label className="text-sm font-bold text-stone-300">
+            Effects {item.equipped ? '(Active)' : '(Inactive until equipped)'}
+          </label>
+          {canEditInventory && (
+            <div className="flex flex-wrap gap-2">
+              <button
+                onClick={() => addInventoryEffect(item.id)}
+                className="text-xs bg-amber-900/20 hover:bg-amber-900/40 px-2 py-1 rounded text-amber-300 cursor-pointer"
+              >
+                + Add Effect
+              </button>
+              <button
+                onClick={() => importStatusApplyEffect(effect => updateInventoryItem(item.id, current => ({ ...current, effects: [...(current.effects || []), effect] })))}
+                className="text-xs bg-indigo-900/20 hover:bg-indigo-900/40 px-2 py-1 rounded text-indigo-300 cursor-pointer"
+              >
+                + Add Status
+              </button>
+              <button
+                onClick={() => updateInventoryItem(item.id, current => ({ ...current, effects: [...(current.effects || []), buildBarUpdateEffect()] }))}
+                className="text-xs bg-cyan-900/20 hover:bg-cyan-900/40 px-2 py-1 rounded text-cyan-300 cursor-pointer"
+              >
+                + Bar Update
+              </button>
+              <button
+                onClick={() => updateInventoryItem(item.id, current => ({ ...current, effects: [...(current.effects || []), buildItemUpdateEffect()] }))}
+                className="text-xs bg-emerald-900/20 hover:bg-emerald-900/40 px-2 py-1 rounded text-emerald-300 cursor-pointer"
+              >
+                + Item Update
+              </button>
+            </div>
+          )}
+        </div>
+        {(item.effects || []).length === 0 ? (
+          <span className="text-[10px] text-stone-600 italic">No effects added.</span>
+        ) : (
+          <div className="space-y-2">
+            {(item.effects || []).map((effect, effectIndex) => renderEffectEditorRow(
+              effect,
+              effectIndex,
+              (index, updater) => updateInventoryEffect(item.id, index, updater),
+              (index) => removeInventoryEffect(item.id, index),
+              canEditInventory,
+              'Target ID (e.g. str_mod)',
+              'Value (e.g. +2)',
+              item.localVariables,
+              true
+            ))}
+          </div>
+        )}
+      </div>
+                  </>}
+                  </>}
+                />}
 
                 {activeSheetTab === 'spells' && (
                 <div className="rounded-2xl border border-violet-800/30 bg-gradient-to-br from-violet-950/30 via-black/22 to-fuchsia-950/16 p-6 relative overflow-hidden shadow-[0_18px_50px_rgba(76,29,149,0.18)]">

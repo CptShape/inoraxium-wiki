@@ -98,6 +98,7 @@ export interface CharacterAction {
   dose?:{id:string;quantity:number};
   spend?:{label:string;bar:string;min:number;gain?:boolean};
   combatOnly?:boolean;
+  requiresGearId?:string;
   requiresEquipped?:boolean;
   manualOutcome?:boolean;
   battleEvent?: import('../lib/battleEvents').EventTemplate[];
@@ -253,6 +254,14 @@ export interface CharacterGeneralItem {
 }
 
 export interface CharacterInventoryItem {
+  slot?:string;
+  equippable?:boolean;
+  requiresEquipped?:boolean;
+  consumable?:boolean;
+  bound?:boolean;
+  favorite?:boolean;
+  itemTags?:string[];
+  accountKind?:'account'|'investment';
   injection?:{kind:'heal'|'healPercent'|'status';amount:number};
   liquidId?:string;
   groupActions?:boolean;
@@ -442,7 +451,7 @@ export const CHARACTER_CATEGORIES = { player: 'Player Characters', npc: 'NPC', m
 export type CharacterCategory = keyof typeof CHARACTER_CATEGORIES;
 
 export interface CharacterData {
-  economy?:{gold:number};
+  economy?:{gold:number;accounts?:{id:string;name:string;kind:'account'|'investment';amount:number}[]};
   systemId?: string;
   core?: import('../lib/characterSystems').CoreProfile;
   favoriteActions?: string[];
