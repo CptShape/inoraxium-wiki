@@ -1,5 +1,5 @@
 import {systemFor} from './characterSystems';
-import {bleedParams,targetParams} from './statusCatalog';
+import {bleedParams,targetParams,policyFor,effectiveTags,classifyStatus} from './statusCatalog';
 import {recover,fatigue} from './exhaustion';
 import {bladeClone,potionRules,rememberHit,lastHit,writeHit,type Hit} from './polymorph';
 import {equipmentFailure,hasCore,revealMist} from './engineer';
@@ -379,7 +379,7 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
       messages.push('INT '+actor+(willing?' / DC ':' / CON ')+opponent);
       if(opponent>actor||sheet.tags?.includes('Yaşlanmaz')||sheet.features?.some(t=>t.active!==false&&t.grantedTraits?.includes('Yaşlanmaz')))continue;
 
-      op.status={name:'Age Manipulation · '+origin.age,description:'Yeni yaş '+origin.age+(origin.extreme?' · Çocuk veya yaşlı':''),tags:['Magic','Transformation',...(origin.extreme?['Debuff']:[])],
+      op.status={ruleId:op.status?.ruleId??policyFor({name:'Age Manipulation'}).id,name:'Age Manipulation · '+origin.age,description:'Yeni yaş '+origin.age+(origin.extreme?' · Çocuk veya yaşlı':''),tags:['Magic','Transformation',...(origin.extreme?['Debuff']:[])],
         modifiers:origin.extreme?Object.fromEntries(stats.filter(k=>k!=='wis').map(k=>[k+'_mod',-3])):{}};
     }
     if(op.projectile&&field&&(!op.spell||(op.level||0)<3)){landed=false;capture();messages.push('Projectile durduruldu');continue}
@@ -469,13 +469,14 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
       if(delta)sheet=setBattleAp(sheet,'movement',current+delta);
       messages.push('MAP '+delta);
     } else if(op.kind==='bleed'){
-      if(prevent('Kanama',['Bleed']))continue;
+      const tags=effectiveTags(['Bleed','Debuff'],policies?.bleed);
+      if(prevent('Kanama',tags))continue;
       const id=crypto.randomUUID();
       const hit=bleedParams(op.rounds,amount,policies?.bleed);
       const old=(sheet.statuses||[]).filter(s=>s.active!==false&&(s.ruleId==='bleed'||!s.ruleId&&s.name==='Kanama'&&s.turnDamage!==undefined));
       if(hit.stack==='strongest'&&old.some(s=>(s.turnDamage||0)>hit.amount)){messages.push('Daha güçlü kanama sürüyor');continue}
       if(hit.stack!=='separate')for(const s of old)remove(s);
-      sheet={...sheet,statuses:[...sheet.statuses||[],{id,ruleId:'bleed',name:'Kanama',tags:['Bleed','Debuff'],durationType:'round',duration:String(hit.rounds),
+      sheet={...sheet,statuses:[...sheet.statuses||[],{id,ruleId:'bleed',name:'Kanama',tags,...(policies?.bleed?.spellLevel!=null?{spellLevel:policies.bleed.spellLevel}:{}),durationType:'round',duration:String(hit.rounds),
         durationEndBehavior:'delete',turnDamage:hit.amount,active:true,description:'Tur başı '+hit.amount+' hasar.',effects:[]}]};
       statuses.push(id);messages.push('Kanama '+hit.amount+' × '+hit.rounds+' tur');
     } else if (op.kind==='damage'||op.kind==='currentHpDamage') {
@@ -562,12 +563,14 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
       if(data.tags?.includes('Armor Corrosion')&&sheet.tags?.includes('Cüce metali')){messages.push('Cüce metali · Zırh erimesinden etkilenmedi');continue;}
       const prior=data.upgrade?sheet.statuses?.find(s=>s.active!==false&&s.name===data.name):undefined;
       const statusName=prior?data.upgrade!:data.name;
-      const tags=[...new Set([...(data.tags??infer(statusName)),...(op.spell?['Magic']:[])])];
+      const policy=policyFor(data,policies).p;
+      let tags=[...new Set([...(data.tags??infer(statusName)),...(op.spell?['Magic']:[])])];
       if(prior)for(const tag of infer(statusName))if(!tags.includes(tag))tags.push(tag);
       if(op.mechanic==='transform')tags.push('Polymorph');
       if(has(sheet.statuses,'Shape Lock')&&(tags.includes('Transformation')||tags.includes('Polymorph'))){
         notices.push('Şekil değiştirme engellendi');continue;
       }
+      tags=effectiveTags(tags,policy);
       if(prevent(statusName,tags))continue;
       if(tags.includes('Shape Lock')){
         clear(['Shape Lock','Transformation','Polymorph']);
@@ -614,8 +617,8 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
       }
       if(tagged(next,'Obscura')&&hasCore(sheet)&&origin.cloak){
         const id=crypto.randomUUID();
-        sheet={...sheet,statuses:[...sheet.statuses||[],{id,folderId:null,name:'Obscura · Görünmezlik',active:true,
-          description:'Hasar alınca veya verince sona erer.',tags:['Invisible','Obscura Cloak'],effects:[],duration:'1',durationType:'battle',durationEndBehavior:'delete'}]};
+        sheet={...sheet,statuses:[...sheet.statuses||[],classifyStatus({id,folderId:null,name:'Obscura · Görünmezlik',active:true,
+          description:'Hasar alınca veya verince sona erer.',tags:['Invisible','Obscura Cloak'],effects:[],duration:'1',durationType:'battle',durationEndBehavior:'delete'},policies)]};
         statuses.push(id);notices.push('PNEUMA Core · Görünmez');
       }
       if(tagged(next,'Retry'))next.pending='Başarısız sosyal denemeyi tekrarlarken avantajı hazırla';
@@ -633,7 +636,8 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
         next.durationType='long-rest';next.duration='1';
         next.description='Üzerinde büyü kullanıldığında kalkanı harcayarak engelleyebilirsin. Long Rest’e kadar sürer.';
       }
-      if(op.spell)next.spellLevel=op.level;
+      if(policy.spellLevel!==undefined){if(policy.spellLevel!==null)next.spellLevel=policy.spellLevel;}
+      else if(op.spell)next.spellLevel=op.level;
       next.folderId=null;
       if(origin.row){next.sourceRow=origin.row;next.sourceStamp=origin.stamp;next.battleId=origin.battle}
       if(data.upgrade)next.mental=prior?(next.name==='FRIEND'?'adv':next.name==='HOPELESS'?'disadv':undefined):

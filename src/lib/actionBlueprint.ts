@@ -1,4 +1,4 @@
-import {instanceParams,withStatus} from './statusCatalog';
+import {instanceParams,withStatus,classifyStatus} from './statusCatalog';
 import {systemFor} from './characterSystems';
 import {collapsed,thresholdsFor,bloodState} from './personalRules';
 import {isPotionFolder} from './inventoryFolders';
@@ -794,7 +794,11 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
       if(prior>=0)previous.splice(prior,1);
     }
   }
-  for(const s of applied){s.tags??=infer(s.name);if(originLevel!==undefined)s.spellLevel=originLevel;}
+  for(const [i,s] of applied.entries()){
+    s.tags??=infer(s.name);
+    if(originLevel!==undefined)s.spellLevel=originLevel;
+    applied[i]=classifyStatus(s,policy);
+  }
   const generalItems=sheet.generalItems.map(i=>update(i,'generalItems'));
   if(action.mechanic==='blightForge'){
     const forged=makeBlightGear(customText);

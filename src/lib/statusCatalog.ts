@@ -1,16 +1,25 @@
 import type {CharacterData,CharacterStatus} from '../types/character';
+import {infer,spellLevel} from './combatRules';
 import {infectionEvent} from './infection';
 import type {TargetStatus} from './battleEventSchema';
 
-export type StatusPolicy={name?:string;tags?:string[];rounds?:number;damage?:number;roll?:number;modifiers?:Record<string,number>;stack?:'separate'|'refresh'|'strongest'};
-export type IndexRow={defaults?:StatusPolicy;tunable?:string[];id:string;name:string;locked:boolean;count:number;inputs:string[];uses:string[];tags:string[]};
+// Undefined inherits the cast, null explicitly removes the spell classification, 0 is a cantrip.
+// Tag changes are deltas so that different sources of one status keep their own extra tags.
+export type StatusPolicy={spellLevel?:number|null;addTags?:string[];removeTags?:string[];name?:string;tags?:string[];rounds?:number;damage?:number;roll?:number;modifiers?:Record<string,number>;stack?:'separate'|'refresh'|'strongest'};
+export type SourceLevel=number|'?'|'none';
+export type IndexRow={levels?:SourceLevel[];defaults?:StatusPolicy;tunable?:string[];id:string;name:string;locked:boolean;count:number;inputs:string[];uses:string[];tags:string[]};
 export type Catalog=Record<string,IndexRow>;
 export function checkPolicies(policies:Record<string,StatusPolicy>={}){
   const int=(v:number,min=-1000000)=>Number.isSafeInteger(v)&&v>=min&&v<=1000000;
   for(const [key,p] of Object.entries(policies)){
+    if(p?.spellLevel!=null&&!int(p.spellLevel,0))throw Error('Büyü seviyesi sıfır veya pozitif bir tam sayı olmalı.');
+    for(const tags of [p?.addTags,p?.removeTags,p?.tags]){
+      if(tags!==undefined&&(!Array.isArray(tags)||tags.length>200||new Set(tags).size!==tags.length||
+        tags.some(t=>typeof t!=='string'||!t.trim()||t.trim()!==t||t.length>200)))throw Error('Geçersiz veya tekrarlayan statü etiketi.');
+    }
+    if(p?.removeTags?.some(t=>p.addTags?.includes(t)))throw Error('Bir etiket aynı anda eklenip kaldırılamaz.');
     if(!/^(bleed|st_[a-z0-9]+|custom_[a-f0-9-]+)$/.test(key)||!p||typeof p!=='object'||
       p.name!==undefined&&(!p.name.trim()||p.name.length>100||!(key.startsWith('custom_')||statusKey(p.name)===key))||
-      p.tags!==undefined&&(!Array.isArray(p.tags)||p.tags.length>100||p.tags.some(t=>typeof t!=='string'||!t.trim()||t.length>200))||
       p.rounds!==undefined&&!int(p.rounds,1)||p.damage!==undefined&&!int(p.damage,0)||
       p.roll!==undefined&&!int(p.roll)||p.stack!==undefined&&!['separate','refresh','strongest'].includes(p.stack)||
       Object.entries(p.modifiers||{}).some(([k,v])=>!/^([a-z][a-z0-9_]{0,69})$/.test(k)||['constructor','prototype'].includes(k)||!int(v)))
@@ -29,9 +38,25 @@ export function policyFor(s:{ruleId?:string;name?:string},policies?:Record<strin
  const id=s.ruleId||statusKey(s.name||'');
  return {id,p:policies?.[id]||{}};
 }
+export function effectiveTags(tags:string[],p:StatusPolicy={}):string[]{
+ const set=new Set(tags);
+ for(const t of p.addTags||[])set.add(t);
+ for(const t of p.removeTags||[])set.delete(t);
+ if(p.spellLevel===null)set.delete('Magic');
+ else if(p.spellLevel!==undefined)set.add('Magic');
+ return [...set];
+}
+export function classifyStatus(s:CharacterStatus,rules?:Record<string,StatusPolicy>):CharacterStatus{
+ const {id,p}=policyFor(s,rules);
+ if(!p.addTags&&!p.removeTags&&p.spellLevel===undefined)return s;
+ const result={...s,ruleId:id,tags:effectiveTags(s.tags??infer(s.name),p)};
+ if(p.spellLevel===null)delete result.spellLevel;
+ else if(p.spellLevel!==undefined)result.spellLevel=p.spellLevel;
+ return result;
+}
 export function targetParams(s:TargetStatus,policies?:Record<string,StatusPolicy>):TargetStatus{
  const {id,p}=policyFor(s,policies);
- return {...s,ruleId:id,...(p.rounds!==undefined?{rounds:p.rounds}:{}),...(p.damage!==undefined?{turnDamage:p.damage}:{}),
+ return {...s,ruleId:id,...(p.addTags||p.removeTags||p.spellLevel!==undefined?{tags:effectiveTags(s.tags??infer(s.name),p)}:{}),...(p.rounds!==undefined?{rounds:p.rounds}:{}),...(p.damage!==undefined?{turnDamage:p.damage}:{}),
    ...(p.roll!==undefined?{rollModifier:p.roll}:{}),...(p.modifiers?{modifiers:{...s.modifiers,...p.modifiers}}:{})};
 }
 // Apply the definition once when creating an instance. Already ticking durations and receipts stay immutable.
@@ -43,8 +68,8 @@ export function instanceParams(s:CharacterStatus,policies?:Record<string,StatusP
    if(i>=0)effects[i]={...effects[i],value:String(v)};
    else effects.push({id:crypto.randomUUID(),effectType:'attribute',targetId:k,active:true,value:String(v)});
  }
- return {...s,ruleId:id,effects,...(p.rounds!==undefined&&!(id==='bleed'&&s.durationType==='round'&&Number(s.duration)>0)?{duration:String(p.rounds),maxDuration:String(p.rounds),durationType:'round' as const}:{}),
-   ...(p.damage!==undefined?{turnDamage:p.damage}:{}),...(p.roll!==undefined?{rollModifier:p.roll}:{})};
+ return classifyStatus({...s,ruleId:id,effects,...(p.rounds!==undefined&&!(id==='bleed'&&s.durationType==='round'&&Number(s.duration)>0)?{duration:String(p.rounds),maxDuration:String(p.rounds),durationType:'round' as const}:{}),
+   ...(p.damage!==undefined?{turnDamage:p.damage}:{}),...(p.roll!==undefined?{rollModifier:p.roll}:{})},policies);
 }
 export function bleedParams(rounds:number|undefined,amount:number,policy?:StatusPolicy){
  return {rounds:rounds??policy?.rounds??2,amount:policy?.damage??amount,stack:policy?.stack||'separate'};
@@ -56,10 +81,20 @@ export function withStatus(list:CharacterStatus[],entry:CharacterStatus,policy?:
  return [...list.filter(s=>!bleeding(s)),entry];
 }
 export const bloodNames=['Blood Level (Slight weakness)','Blood Level (Dizzy)','Blood Level (Extreme Weakness)','Blood Level (Organ Failure)','Unconscious'];
-const automatic=['Sandevistan','Wrath · Ücretsiz saldırı kullanıldı','Tempting Ray','I.E.C. · İlk saldırı yapıldı','Pox-Seer',
- 'Body Elasticity','Nefes','Ferferi · Reaction tükendi','C.B.S. · Takip','Tempting Ray · Çekim','Silence','Atrophy','Extra Turn',
- 'Arındırıldı','Silah düştü','Obscura · Görünmezlik','Beyaz sis','Unknown Disease','Velocis · Açık','Stun','Sibbir · Korku',
- 'Stun · Sahte anılar','Geri itilme','Sonraki zar · Dezavantaj','Sonraki zar · Avantaj'];
+// Source classifications for statuses emitted directly in code (no stored action template).
+const automatic:Record<string,[string[],SourceLevel?]>={
+ 'Sandevistan':[['Sandevistan','Buff','Equipment']],'Wrath · Ücretsiz saldırı kullanıldı':[['Opportunity Spent']],
+ 'Tempting Ray':[['Magic','Tempting Ray'],4],'I.E.C. · İlk saldırı yapıldı':[['Coils Used']],
+ 'Pox-Seer':[['Vision','Pox-Seer','Magic'],4],'Body Elasticity':[['Body Elasticity']],
+ 'Nefes':[['Breath']],'Ferferi · Reaction tükendi':[['Ring Exhausted']],'C.B.S. · Takip':[['CBS Source']],
+ 'Tempting Ray · Çekim':[['Ray Pull','Debuff','Magic'],4],'Silence':[['Silence','Debuff']],'Atrophy':[['Debuff','Physical']],
+ 'Extra Turn':[['Extra Turn']],'Arındırıldı':[['Cleansed']],'Silah düştü':[['Disarmed','Debuff']],
+ 'Obscura · Görünmezlik':[['Invisible','Obscura Cloak']],'Beyaz sis':[['Mist','Magic','Buff']],
+ 'Unknown Disease':[['Disease','Debuff','Magic'],4],'Velocis · Açık':[['Velocis','Velocis Open']],
+ 'Stun':[['Stun','Debuff']],'Sibbir · Korku':[['Scared','Skip Turn','Debuff']],
+ 'Stun · Sahte anılar':[['Stun','Debuff','Magic'],'?'],'Geri itilme':[['Magic'],'?'],
+ 'Sonraki zar · Dezavantaj':[['Potion Roll']],'Sonraki zar · Avantaj':[['Potion Roll']]
+};
 const numeric=(x:unknown)=>typeof x==='number'&&Number.isSafeInteger(x)&&Math.abs(x)<=1000000;
 export function catalogOf(sheets:CharacterData[],bind=false,includeRuntime=false){
  const index:Catalog={};
@@ -70,10 +105,20 @@ export function catalogOf(sheets:CharacterData[],bind=false,includeRuntime=false
  const bleeding=row('Kanama','bleed');
  bleeding.inputs=['Tur','Tur başı hasarı'];bleeding.tags=['Bleed','Debuff'];
  const add=(a:string[],v:string)=>{if(!a.includes(v))a.push(v)};
- const walk=(src:unknown,key:string,source:string,mechanic=false)=>{
+ const levelOf=(value:unknown):SourceLevel=>/cantrip/i.test(String(value))?0:spellLevel(String(value))??'?';
+ const mark=(r:IndexRow,level:SourceLevel)=>{r.levels??=[];if(!r.levels.includes(level))r.levels.push(level)};
+ mark(bleeding,'none');
+ const resolutionLevels=new Set<SourceLevel>();
+ const walk=(src:unknown,key:string,source:string,mechanic=false,level:SourceLevel='none')=>{
    if(!src||typeof src!=='object')return;
-   if(Array.isArray(src)){for(const v of src)walk(v,key,source,mechanic);return}
+   if(Array.isArray(src)){for(const v of src)walk(v,key,source,mechanic,level);return}
    const x=src as Record<string,unknown>;
+   if(key==='spells')level=levelOf(x.level);
+   if(x.isSpellCast===false)level='none';
+   if(typeof x.embeddedSpellLevel==='number')level=x.embeddedSpellLevel;
+   if(x.mechanic==='infection')level=3;
+   if(typeof x.note==='string'&&['Si','Re','Fa'].includes(x.note))level=['Si','Re','Fa'].indexOf(x.note)+1;
+   if(x.rollResolution&&source==='spells')resolutionLevels.add(level);
    const isBleed=x.kind==='bleed'||x.mechanic==='stab';
    if(isBleed){
      bleeding.count++;add(bleeding.uses,source);
@@ -86,7 +131,10 @@ export function catalogOf(sheets:CharacterData[],bind=false,includeRuntime=false
      const r=row(x.name,id);
      if(!id.startsWith('custom_')&&statusKey(r.name)!==statusKey(x.name)&&id!=='bleed')throw Error('Statü kimliği çakışıyor');
      r.count++;add(r.uses,source);
-     if(Array.isArray(x.tags))for(const t of x.tags)if(typeof t==='string')add(r.tags,t);
+     const origin=typeof x.spellLevel==='number'?x.spellLevel:level;
+     mark(r,origin);
+     for(const t of Array.isArray(x.tags)?x.tags:infer(x.name))if(typeof t==='string')add(r.tags,t);
+     if(key==='status'&&origin!=='none')add(r.tags,'Magic');
      const unit=x.unit||x.durationType;
      if(x.rounds||unit==='round')add(r.inputs,'Tur '+(x.rounds||x.duration||''));
      if(unit&&unit!=='round')add(r.inputs,'Süre · '+unit);
@@ -119,20 +167,21 @@ export function catalogOf(sheets:CharacterData[],bind=false,includeRuntime=false
      }
      r.locked ||= id!=='bleed'&&(special||bloodNames.includes(x.name)||!!x.capture||!!x.upgrade||!!x.forceHeavy||!!x.speech||!!x.armorSuppressedUntilTurn||!!x.sustained||!!x.battleId||!!x.grantsImmunity||!!x.deathSave||!!x.upkeep||!!x.mixtureParts||!!(x.actions as unknown[])?.length||!!x.linkedStatusSourceId);
    }
-   for(const [k,v]of Object.entries(x))if(v&&typeof v==='object')walk(v,k,source,special);
+   for(const [k,v]of Object.entries(x))if(v&&typeof v==='object')walk(v,k,source,special,level);
  };
  for(const c of sheets){
    for(const k of ['spells','inventory','generalItems','features','scripts','statuses'] as const)walk(c[k],k,k);
-   if(c.core?.blood)for(const name of bloodNames){const r=row(name,statusKey(name));r.locked=true;add(r.uses,'Blood')}
+   if(c.core?.blood)for(const name of bloodNames){const r=row(name,statusKey(name));r.locked=true;add(r.uses,'Blood');mark(r,'none');for(const t of infer(name))add(r.tags,t)}
  }
  if(includeRuntime){
-   for(const name of automatic){
-     const r=row(name,statusKey(name));r.locked=true;add(r.uses,'Kod');
+   for(const [name,[tags,level]] of Object.entries(automatic)){
+     const r=row(name,statusKey(name));r.locked=true;add(r.uses,'Kod');if(level==='?'&&resolutionLevels.size){for(const n of resolutionLevels)mark(r,n)}else mark(r,level??'none');
+     for(const t of tags)add(r.tags,t);
    }
    for(const part of [[1,2,3],[4,5,6],[7,8,9]])for(const op of infectionEvent(part,1)[0].effects){
      if(!op.status)continue;
      const s=op.status,r=row(s.name,statusKey(s.name));r.locked=true;add(r.uses,'Kod');
-     for(const t of s.tags||[])add(r.tags,t);
+     mark(r,3);add(r.tags,'Magic');for(const t of s.tags||[])add(r.tags,t);
      if(s.turnDamage!==undefined){add(r.inputs,'Tur hasarı · 10 × Level');r.tunable=['rounds','damage']}
    }
  }

@@ -1,3 +1,5 @@
+import {systemFor} from './characterSystems';
+import {instanceParams} from './statusCatalog';
 import type {CharacterData,CharacterStatus} from '../types/character';
 import {gearDisabled,mentalMode} from './combatRules';
 import {battleRerolls} from './battleStart';
@@ -20,7 +22,7 @@ export function mistGuard(c:CharacterData,hp:number,loss:number){
  const power=gearPower(c,'mist');
  if(!power||!(Number(power.usageRemaining)>0)||hp<=0||loss<hp)return;
  const status:CharacterStatus={name:'Beyaz sis',id:crypto.randomUUID(),description:'Hasar veremez veya alamaz. 10 m sis.',tags:['Mist','Magic','Buff'],durationType:'round',duration:'1',durationEndBehavior:'delete',active:true,effects:[]};
- return {...spendUse(c,power.id),statuses:[...c.statuses||[],status]};
+ return {...spendUse(c,power.id),statuses:[...c.statuses||[],instanceParams(status,systemFor(c)?.statusRules)]};
 }
 export function rerollSources(c:CharacterData){
  return [{key:'bank',label:'Karakter',count:c.rerolls||0},{key:'battle',label:'Savaş',count:battleRerolls(c.battleResources)},

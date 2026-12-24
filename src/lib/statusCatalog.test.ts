@@ -1,4 +1,6 @@
 import {afterEach,expect,it} from 'vitest';
+import {dispellable} from './battleLinks';
+import {cleanseDefaultReason} from './combatRules';
 import {newSystem,bindCore,setSystems,validateSystem} from './characterSystems';
 import {bloodDefaults,bloodCheck,bloodState,validBlood,collapsed} from './personalRules';
 import {catalogOf,statusKey,instanceParams,withStatus} from './statusCatalog';
@@ -108,4 +110,47 @@ it('Blood has mutually exclusive ranges, optional carry and a single conditional
  expect(bloodCheck(d.core,d.bars,[],()=>6)?.status?.tags).toContain('Unconscious');
  expect(collapsed(card(0))).toBe(true);
  expect(validBlood({...bloodDefaults,dizzy:32},40)).toBe(false);
+});
+it('derives all cast levels and inferred tags without merging source-specific tags at runtime',()=>{
+ const spells=['Level 1','Level 4','Cantrip'].map(level=>({level,actions:[{battleEvent:[{effects:[{kind:'status',status:{name:'Poison'}}]}]}]}));
+ const index=catalogOf([{spells} as unknown as CharacterData]);
+ expect(index[statusKey('Poison')]).toMatchObject({levels:[1,4,0],tags:['Poison','Debuff','Magic']});
+});
+it('applies the policy before immunity checks, with independent physical and spell flags and immutable receipts',()=>{
+ const id=statusKey('Test effect');
+ const spell={kind:'status' as const,spell:true,level:4,status:{name:'Test effect',tags:['Mental','Buff'],rounds:1}};
+ const prior=applyEffects(base,[spell]).sheet;
+ expect(prior.statuses![0].spellLevel).toBe(4);
+ setSystems([{...system,statusRules:{[id]:{spellLevel:2,addTags:['Physical','Poison'],removeTags:['Mental']}}}]);
+ const immune=applyEffects(base,[spell],()=>10,{checkImmunity:(_,__,tags)=>tags.includes('Poison')?'immune':undefined});
+ expect(immune.prevented).toEqual(['immune']);
+ const added=applyEffects(prior,[spell]).sheet;
+ const s=added.statuses![1];
+ expect(s.spellLevel).toBe(2);
+ expect(s.tags).toEqual(['Buff','Physical','Poison','Magic']);
+ expect(dispellable(s)).toBe(true);
+ expect(cleanseDefaultReason(s)).toMatch(/Seviye 2/);
+ expect(added.statuses![0]).toEqual(prior.statuses![0]);
+ expect(reverseEffects(added,makeReceipt('row',2,prior,added)).statuses).toEqual(prior.statuses);
+ setSystems([{...system,statusRules:{[id]:{spellLevel:null,removeTags:['Buff']}}}]);
+ const noMagic=applyEffects(base,[spell]).sheet.statuses![0];
+ expect(noMagic.spellLevel).toBeUndefined();expect(noMagic.tags).toEqual(['Mental']);
+ expect(dispellable(noMagic)).toBe(false);
+ expect(spell.status.tags).toEqual(['Mental','Buff']);
+});
+it('handles bleed classification, self casts and linked items while respecting explicit zero and default scope',()=>{
+ const id=statusKey('Form');
+ const policy={bleed:{spellLevel:0,addTags:['Physical']},[id]:{spellLevel:null,addTags:['Physical'],removeTags:['Buff']}};
+ setSystems([{...system,statusRules:policy}]);
+ const bleed=applyEffects(base,[hit]).sheet.statuses![0];
+ expect(bleed.spellLevel).toBe(0);expect(bleed.tags).toContain('Physical');expect(dispellable(bleed)).toBe(false);
+ const action={id:'a',name:'Test',description:'',usageRemaining:'',cost:'',automation:{...emptyAutomation(),statuses:[{name:'Form',tags:['Buff','Magic','Caster'],unit:'round',duration:1,description:'',modifiers:[]}]}};
+ const spells=[{id:'test',name:'Arc',level:'Level 4',totalUsage:'',actions:[action]}] as unknown as NonNullable<CharacterData['spells']>;
+ const paid=executeAction({...base,systemId:system.id,attributes:[],statuses:[],bars:base.bars!,inventory:[],generalItems:[],spells,values:values(base)},'spells','test','a');
+ expect(paid.statuses[0].spellLevel).toBeUndefined();expect(paid.statuses[0].tags).toEqual(['Caster','Physical']);
+ const item=instanceParams({...paid.statuses[0],spellLevel:1,tags:['Magic','Item']},policy);
+ expect(item.tags).toEqual(['Item','Physical']);expect(item.spellLevel).toBeUndefined();
+ expect(()=>validateSystem({...system,statusRules:{[id]:{spellLevel:-1}}})).toThrow();
+ expect(()=>validateSystem({...system,statusRules:{[id]:{spellLevel:1.5}}})).toThrow();
+ expect(()=>validateSystem({...system,statusRules:{[id]:{addTags:['Buff'],removeTags:['Buff']}}})).toThrow();
 });

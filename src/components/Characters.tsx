@@ -1,6 +1,6 @@
 import {StatusAdd,StatusChoices,choicesFor} from './StatusLibrary';
 import {catalogOf} from '../lib/statusCatalog';
-import {instanceParams,withStatus} from '../lib/statusCatalog';
+import {instanceParams,withStatus,classifyStatus,policyFor} from '../lib/statusCatalog';
 import {Resources,Overview,CoreBarList,PersonalRules,StatDialog} from './SheetViews';
 import {bloodCheck,thresholdsFor} from '../lib/personalRules';
 import {CoreAttributes,Lineage,SystemPicker} from './CoreAttributes';
@@ -2372,7 +2372,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
       }
       const check=bloodCheck(core,tick?.sheet.bars||bars,tick?.sheet.statuses||charStatuses,()=>1+Math.floor(Math.random()*20));
       if(check||tick)setActionNotice([tick?.summary,check?.message].filter(Boolean).join(' · '));
-      if(check?.status)setCharStatuses(prev=>[...prev,check.status!]);
+      if(check?.status)setCharStatuses(prev=>[...prev,classifyStatus(check.status!,system?.statusRules)]);
     }
     applyStatusTimePassage({
       round: 1,
@@ -7116,7 +7116,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
             setActionNotice(text);
             onBattleResult?.({title:'Terror of Sibbir',text});
             if(fail){
-              setCharStatuses([...(consumeArmed({...selectedCharacter,statuses:sheet.statuses}).statuses||[]),{id:crypto.randomUUID(),name:'Sibbir · Korku',description:text,active:true,effects:[],durationType:'battle',durationEndBehavior:'delete',duration:'1',tags:['Scared','Skip Turn','Debuff']}]);
+              setCharStatuses([...(consumeArmed({...selectedCharacter,statuses:sheet.statuses}).statuses||[]),classifyStatus({id:crypto.randomUUID(),name:'Sibbir · Korku',description:text,active:true,effects:[],durationType:'battle',durationEndBehavior:'delete',duration:'1',tags:['Scared','Skip Turn','Debuff']},system?.statusRules)]);
               return;
             }
             paid.statuses=consumeArmed({...selectedCharacter,statuses:paid.statuses}).statuses||[];
@@ -7132,7 +7132,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
               const copies = paid.resonating ? 2 : 1;
               for (let i = 0; i < copies; i++) {
                 const status = buildImportedStatus(effect.statusEntry, effect.statusFolderId || null);
-                if(source==='spells'&&used.isSpellCast!==false&&'level' in entry)status.spellLevel=spellLevel(entry.level)??status.spellLevel;
+                if(source==='spells'&&used.isSpellCast!==false&&'level' in entry&&policyFor(status,system?.statusRules).p.spellLevel===undefined)status.spellLevel=spellLevel(entry.level)??status.spellLevel;
                 if (copies > 1) status.name += ' (' + (i + 1) + ')';
                 paid.statuses.push(potionRules(status));
               }

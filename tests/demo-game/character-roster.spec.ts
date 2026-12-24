@@ -14,10 +14,15 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/src/lib/characterSystemStore.ts',route=>route.fulfill({contentType:'application/javascript',body:`
     export * from './characterSystemStore.ts?original';
     import {newSystem,setSystems} from './characterSystems.ts';
+    export async function publishSystem(draft,previous){
+      const saved={...draft,revision:(previous?.revision||0)+1};
+      localStorage.setItem('roster-test-system',JSON.stringify(saved));setSystems([saved]);
+      return saved;
+    }
     export async function watchSystems(){
       const s=newSystem('test','Test Realm');
       s.dmIds=['player-test'];
-      setSystems([s,newSystem('second','Other realm')]);
+      setSystems([JSON.parse(localStorage.getItem('roster-test-system'))||s,newSystem('second','Other realm')]);
     }
   `}));
   await page.route('**/src/lib/firestore.ts', route => route.fulfill({ contentType:'application/javascript', body:`
@@ -226,4 +231,64 @@ test('system sheet shows compact resources, personal rules, status inputs and no
  await button('Scripts').click();
  await button('Açık').click();
  await expect(button('Kapalı')).toBeVisible();
+});
+
+test('rules library filters and edits status classification on desktop and mobile',async({page})=>{
+  await page.setViewportSize({width:1440,height:900});
+  await page.evaluate(()=>localStorage.setItem('roster-test-uid','player-test'));
+  await page.reload();
+  const button=(name:string)=>page.getByRole('button',{name,exact:true});
+  const shot=async(name:string)=>{if(process.env.RULE_SCREEN)await page.screenshot({path:process.env.RULE_SCREEN+'/'+name+'.png'})};
+  await button('Character Rules').click();
+  await shot('general');
+  await button('Statüler').click();
+  await expect(page.getByLabel('Varsayılan tur')).toBeVisible();
+  await shot('library');
+  await page.getByLabel('Statü ara').fill('kanama');
+  await button('Kanama').click();
+  await button('Büyü').click();
+  await page.getByLabel('Büyü seviyesi',{exact:true}).fill('3');
+  await button('Fiziksel').click();
+  await button('Etiket ekle').click();
+  await page.getByLabel('Etiket ara veya oluştur').fill('poison');
+  await page.getByLabel('Etiket ara veya oluştur').press('Enter');
+  await expect(button('Poison etiketini kaldır')).toBeVisible();
+  await button('Debuff etiketini kaldır').click();
+  await button('Önizle').click();
+  await expect(page.locator('.cr main')).toContainText('Büyü Sv. 3');
+  await expect(page.locator('.cr main')).toContainText('− Debuff');
+  await button('Statüler').click();
+  await expect(page.getByLabel('Büyü seviyesi',{exact:true})).toHaveValue('3');
+  await page.getByLabel('Statü ara').fill('enfeksiyon zehir');
+  await expect(button('Enfeksiyon · Zehir')).toBeVisible();
+  await page.getByLabel('Statü ara').fill('not-a-result');
+  await expect(page.getByText('Sonuç bulunamadı.',{exact:true})).toBeVisible();
+  await button('Filtreleri temizle').click();
+  await page.getByLabel('Seviye filtresi').selectOption('3');
+  await expect(button('Kanama')).toBeVisible();
+  await button('Filtreleri temizle').click();
+  await page.setViewportSize({width:390,height:844});
+  await button('Statü listesi').click();
+  await page.getByLabel('Statü filtresi').selectOption('Physical');
+  await shot('mobile-index');
+  await button('Kanama').click();
+  await shot('mobile-detail');
+  await button('Fiziksel').click();
+  await expect(page.getByText(/artık etkin filtrelerle eşleşmiyor/)).toBeVisible();
+  await button('Fiziksel').click();
+  await button('Büyü değil').click();
+  await expect(button('Magic etiketini kaldır')).toHaveCount(0);
+  await button('Statü listesi').click();
+  await expect(page.getByLabel('Statü filtresi')).toHaveValue('Physical');
+  for(const name of ['Genel','Irklar','Sınıflar','Formüller','Geçiş ve önizleme','Geçmiş']){
+    await button(name).click();
+    expect(await page.locator('.cr main').evaluate(el=>el.scrollWidth-el.clientWidth),name).toBeLessThan(3);
+  }
+  await button('Önizle').click();await button('Sisteme yayımla').click();
+  await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('roster-test-system')||'null'))).toMatchObject({
+    revision:2,statusRules:{bleed:{spellLevel:null,addTags:['Poison','Physical'],removeTags:['Debuff']}}
+  });
+  await page.reload();await button('Character Rules').click();await button('Statüler').click();await button('Kanama').click();
+  await expect(button('Büyü değil')).toHaveAttribute('aria-pressed','true');
+  await expect(button('Poison etiketini kaldır')).toBeVisible();
 });

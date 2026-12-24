@@ -1,3 +1,4 @@
+import {effectiveTags,policyFor,type StatusPolicy} from './statusCatalog';
 import type {CharacterAction,CharacterData,CharacterInventoryItem,CharacterStatus,CharacterGeneralItem} from '../types/character';
 import {gearDisabled,tagged,tagsOf,infer} from './combatRules';
 import type {BattleMessage,Operation} from './battleEventSchema';
@@ -33,8 +34,8 @@ export function spellTransitions(action:CharacterAction,existing:CharacterStatus
  return existing.filter(s=>!discard.some(t=>tagged(s,t)));
 }
 export const hasPlague=(c:CharacterData)=>c.spells?.some(s=>s.passive==='schizophrenicPlague');
-export const mentalThreat=(ops:Operation[])=>ops.some(op=>op.spell&&op.status&&
- [...tagsOf(op.status),...infer(op.status.name)].some(t=>['Scared','Fear','Charm','Charmed','Mad','Hypnosis','Mind Control'].includes(t)));
+export const mentalThreat=(ops:Operation[],policies?:Record<string,StatusPolicy>)=>ops.some(op=>op.spell&&op.status&&
+ effectiveTags([...tagsOf(op.status),...infer(op.status.name)],policyFor(op.status,policies).p).some(t=>['Scared','Fear','Charm','Charmed','Mad','Hypnosis','Mind Control'].includes(t)));
 export function plagueMessage(original?:{row:string;stamp:number;effects:Operation[]}):BattleMessage{
  return {title:'Schizophrenic Plague',text:'Fear, Charm, Mad, Hypnosis veya Mind Control denemesi · Büyü sahibini ve sınıfını seç.',
    groups:[{label:'Büyü sahibi',limit:1,attempt:original,effects:[{kind:'status',mechanic:'plague',status:{name:'Büyüyü kontrol et'}}]}]};

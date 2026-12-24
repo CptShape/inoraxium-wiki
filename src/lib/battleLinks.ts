@@ -1,3 +1,5 @@
+import {systemFor} from './characterSystems';
+import {classifyStatus} from './statusCatalog';
 import type {CharacterData,CharacterStatus} from '../types/character';
 import type {BattleMessage,EventGroup,Operation,Selection} from './battleEvents';
 import {activeItems,gearPower} from './battleGear';
@@ -65,7 +67,7 @@ export function renewVision(c:CharacterData,token:CharacterStatus){
  const sheet=editVital(without(c,token),{field:'hp',input:'-'+cost,direct:true},'');
  const message:BattleMessage={title:'Pox-Seer · Unknown Disease',text:'Görüş +1 tur · −'+cost+' HP · Hedef seç',
   groups:[{label:'Hedef',limit:1,effects:[{kind:'status',spell:true,level:4,status:{name:'Unknown Disease',description:'Pox-Seer ile bakteri toplandı.',tags:['Disease','Debuff']}}]}]};
- return {sheet:{...sheet,statuses:[...sheet.statuses||[],vision]},message,cost};
+ return {sheet:{...sheet,statuses:[...sheet.statuses||[],classifyStatus(vision,systemFor(c)?.statusRules)]},message,cost};
 }
 export function ammunition(c:CharacterData){
  const spear=activeItems(c).find(i=>i.magazine&&i.actions?.some(a=>a.mechanic==='velocis'));
@@ -91,7 +93,7 @@ export function useSpear(actor:CharacterData,target:CharacterData,link:Character
    const score=ability(target,'con',die);
    target=consumeArmed(target);
    target={...target,statuses:target.statuses?.map(s=>s.id===link.id?
-    {...s,tags:['Velocis','Velocis Open'],name:'Velocis · Açık',durationType:'round',duration:'1'}:s)};
+    classifyStatus({...s,ruleId:undefined,tags:['Velocis','Velocis Open'],name:'Velocis · Açık',durationType:'round',duration:'1'},systemFor(target)?.statusRules):s)};
    note='CON '+score+' · −1 AP';
    if(score<=14&&amount)ops.push({kind:'damage',amount,type:'Piercing',mechanic:'spearExtra'});
    if(score<=7)ops.push({kind:'status',status:{name:'Stun',tags:['Stun','Debuff'],rounds:1}});

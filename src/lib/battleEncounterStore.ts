@@ -1,3 +1,5 @@
+import {systemFor} from './characterSystems';
+import {classifyStatus} from './statusCatalog';
 import {bloodCheck,collapsed} from './personalRules';
 import {fatigue} from './exhaustion';
 import {startRewards,hasCore,gainPressure,movementSpend,hookDamage,revealMist} from './engineer';
@@ -390,8 +392,8 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
             const former=await load(old,true);
             if(former)former.next={...former.next,statuses:former.next.statuses?.filter(s=>!(tagged(s,'CBS')&&s.sourceRow===actor.row&&s.sourceStamp===actor.data.createdAt&&s.battleId===id))};
           }
-          actor.next={...actor.next,statuses:[...(actor.next.statuses||[]).filter(s=>s!==prior),{
-            id:crypto.randomUUID(),name:'C.B.S. · Takip',description:'İşaretli bir düşman Reaction kullandığında +1 Reaction.',active:true,tags:['CBS Source'],battleId:id,linkedRows:ids,effects:[],durationType:'battle',duration:'1',durationEndBehavior:'delete'}]};
+          actor.next={...actor.next,statuses:[...(actor.next.statuses||[]).filter(s=>s!==prior),classifyStatus({
+            id:crypto.randomUUID(),name:'C.B.S. · Takip',description:'İşaretli bir düşman Reaction kullandığında +1 Reaction.',active:true,tags:['CBS Source'],battleId:id,linkedRows:ids,effects:[],durationType:'battle',duration:'1',durationEndBehavior:'delete'},systemFor(actor.next)?.statusRules)]};
         }
         for(const row of ids){
           const target=(await load(row))!;
@@ -449,7 +451,7 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
             details.push(applied.at(-1)!);continue;
           }
           const decisionsForRow=choice.decisions?.find(d=>d.row===row);
-          if(!blocked&&!groups[i].resumed&&actor&&actor!==target&&hasPlague(target.next)&&mentalThreat(ops)){
+          if(!blocked&&!groups[i].resumed&&actor&&actor!==target&&hasPlague(target.next)&&mentalThreat(ops,systemFor(target.next)?.statusRules)){
             const msg=plagueMessage({row:actor.row,stamp:actor.data.createdAt,effects:ops});
             msg.text=actor.data.name+' · '+record.title+' · '+msg.text;
             pending.push({row:{...data,id:row},secret:entry.private||actor.data.status==='unknown'||data.status==='unknown',message:msg});
@@ -1214,7 +1216,7 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
           if(extra&&combatSnapshot(state.sheet).ap.reaction.current>extra.extraReactionBase!)state.sheet=setBattleAp(state.sheet,'reaction',extra.extraReactionBase!);
           const check=bloodCheck(state.sheet.core,state.sheet.bars,state.sheet.statuses||[],die);
           if(check)messages.push({row:state.row,message:{title:'Blood',text:check.message}});
-          if(check?.status)state.sheet={...state.sheet,statuses:[...state.sheet.statuses||[],check.status]};
+          if(check?.status)state.sheet={...state.sheet,statuses:[...state.sheet.statuses||[],classifyStatus(check.status,systemFor(state.sheet)?.statusRules)]};
           const progressed=progressSheet(state.sheet,'end-turn');
           const vision=expireVision(state.sheet,progressed,state.row.id,state.row.createdAt);
           if(vision)messages.push({row:state.row,message:vision.message});
@@ -1236,11 +1238,11 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
           if(!to||!token||!outgoing)continue;
           purge(to,token);
           bonus=link;
-          to.sheet={...to.sheet,statuses:[...to.sheet.statuses||[],...due,{
+          to.sheet={...to.sheet,statuses:[...to.sheet.statuses||[],...due,classifyStatus({
             id:crypto.randomUUID(),name:'Extra Turn',description:'Tur sonunda normal sıraya dön.',active:true,
             duration:'1',durationType:'round',durationEndBehavior:'delete',battleId:id,resumeAfter:resume||outgoing.row.id,effects:[],
             ...(link.type==='reaction'?{extraReactionBase:combatSnapshot(to.sheet).ap.reaction.current}:{})
-          }]};
+          },systemFor(to.sheet)?.statusRules)]};
           next={turnId:to.row.id,round:battle.round};break;
         }
         const seen=new Set<string>();

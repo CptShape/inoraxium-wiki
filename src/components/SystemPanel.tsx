@@ -1,12 +1,15 @@
+import {createPortal} from 'react-dom';
 import {LibraryPanel} from './StatusLibrary';
-import {useEffect,useState} from 'react';
-import {Settings2, X, Plus, RotateCcw} from 'lucide-react';
+import {useEffect,useMemo,useRef,useState} from 'react';
+import './rulesPanel.css';
+import {BookOpen, Settings2, X, Plus, RotateCcw, History, Dna, Swords, ScrollText, Library, Eye, ArrowRight, Users, Check, Sparkles, ShieldCheck} from 'lucide-react';
 import {newSystem,ruleNames,ruleRefs,validateSystem,defaults,bindCore,type CharacterSystem,type RuleKey} from '../lib/characterSystems';
 import {dmChoices,publishSystem,versionList} from '../lib/characterSystemStore';
 import {buildCharacterFormulaContext} from '../lib/characterContext';
 import type {CharacterData} from '../types/character';
 
 const tabs=['Genel','Formüller','Irklar','Sınıflar','Geçiş ve önizleme','Geçmiş','Statüler'];
+const icons=[Settings2,ScrollText,Dna,Swords,Eye,History,Library];
 const settings={startLevel:'Başlangıç seviyesi',startPoints:'İlk seviye puanı',pointsPerLevel:'Seviye başına puan'};
 const stats=['level','level_mod','hp_base','hp_max','ac','armor_max','ap_combat','ap_movement','ap_reaction','proficiency','initiative_base'];
 const title:Record<string,string>={...ruleNames,level:'Seviye',hp_base:'Base HP',armor_max:'Zırh'};
@@ -23,10 +26,30 @@ export function SystemPanel({admin,systems,characters,close}:Props){
   const [choice,select]=useState<RuleKey>('hp_max');
   const [preview,show]=useState('hp_max');
   const [person,pick]=useState('');
-  const assigned=characters.filter(c=>c.systemId===draft.id);
+  const assigned=useMemo(()=>characters.filter(c=>c.systemId===draft.id),[characters,draft.id]);
+  const dialog=useRef<HTMLElement>(null);
+  const [opened,visit]=useState(false);
+  const [statusNames,labels]=useState<Record<string,string>>({});
+  const dirty=!previous||JSON.stringify(previous)!==JSON.stringify(draft);
+  const statusChanges=[...new Set([...Object.keys(draft.statusRules||{}),...Object.keys(previous?.statusRules||{})])]
+    .filter(id=>JSON.stringify(draft.statusRules?.[id])!==JSON.stringify(previous?.statusRules?.[id]));
+  useEffect(()=>{
+    const previous=document.activeElement,overflow=document.body.style.overflow;
+    document.body.style.overflow='hidden';
+    dialog.current?.focus();
+    return ()=>{document.body.style.overflow=overflow;if(previous instanceof HTMLElement)previous.focus()};
+  },[]);
+  useEffect(()=>{
+    if(tab===6)visit(true);
+    dialog.current?.querySelector('main')?.scrollTo(0,0);
+    const reveal=()=>dialog.current?.querySelector('nav button[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
+    reveal();
+    window.addEventListener('resize',reveal);
+    return ()=>window.removeEventListener('resize',reveal);
+  },[tab]);
   const sample=assigned.find(c=>c.id===person)??assigned[0];
   const update=(v:Partial<CharacterSystem>)=>{set({...draft,...v});notice('')};
-  const switchTo=(s?:CharacterSystem)=>{base(s);set(s??newSystem(crypto.randomUUID(),''));go(0);notice('');newName('')};
+  const switchTo=(s?:CharacterSystem)=>{base(s);set(s??newSystem(crypto.randomUUID(),''));go(0);notice('');newName('');visit(false);labels({})};
   useEffect(()=>{if(admin)void dmChoices().then(people).catch(e=>notice(e.message))},[admin]);
   useEffect(()=>{
     history([]);
@@ -53,7 +76,7 @@ export function SystemPanel({admin,systems,characters,close}:Props){
   };
   const changeRule=(value:string)=>update({rules:{...draft.rules,[choice]:value}});
   const dms=draft.dmIds;
-  const formulaSample=sample&&!error?compare(sample):null;
+  const formulaSample=tab===1&&sample&&!error?compare(sample):null;
   const refs=ruleRefs(choice);
   const metric=choice==='modifier'?'dex_mod':choice;
   const addEntry=()=>{
@@ -66,38 +89,65 @@ export function SystemPanel({admin,systems,characters,close}:Props){
   const menu=(value:string,change:(v:string)=>void)=><select aria-label="Önizleme değeri" value={value} onChange={e=>change(e.target.value)}>
     {stats.concat(['str_mod','dex_mod','con_mod','int_mod','wis_mod','cha_mod']).map(k=><option key={k} value={k}>{title[k]||k}</option>)}
   </select>;
-  return <div className="cs-overlay" onKeyDown={e=>{if(e.key==='Escape'&&!busy)close()}}>
-    <section role="dialog" aria-modal="true" aria-label="Character Rules" className="cs-core cs-panel">
-      <header className="cs-between">
-        <h2><Settings2 size={20}/> Character Rules</h2>
+  return createPortal(<div className="cs-overlay cr-overlay" onKeyDown={e=>{
+    if(e.key==='Escape'&&!busy)close();
+    if(!e.defaultPrevented&&tab===6&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){
+      e.preventDefault();
+      dialog.current?.querySelector<HTMLButtonElement>('.editing .cr-back')?.click();
+      requestAnimationFrame(()=>dialog.current?.querySelector<HTMLInputElement>('.cr-finder input[aria-label="Statü ara"]')?.focus());
+    }
+    if(e.key==='Tab'){
+      const focusable=Array.from(dialog.current!.querySelectorAll<HTMLElement>('button:not(:disabled),select:not(:disabled),input:not(:disabled),textarea,summary')).filter(el=>el.getClientRects().length);
+      const first=focusable[0],last=focusable[focusable.length-1];
+      if(e.shiftKey&&(document.activeElement===first||document.activeElement===dialog.current)){e.preventDefault();last?.focus()}
+      else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus()}
+    }
+  }}>
+    <section ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Character Rules" className="cs-core cs-panel cr">
+      <header>
+        <h2><span><BookOpen size={21}/></span>Character Rules</h2>
         <select disabled={busy} aria-label="Kural sistemi" value={previous?.id||''} onChange={e=>switchTo(systems.find(s=>s.id===e.target.value))}>
           {!previous&&<option value="">Yeni sistem</option>}
           {systems.map(s=><option value={s.id} key={s.id}>{s.name} • v{s.revision}</option>)}
         </select>
         {admin&&<button disabled={busy} onClick={()=>switchTo()}><Plus size={15}/> Sistem</button>}
-        <button aria-label="Kapat" disabled={busy} onClick={close}><X size={17}/></button>
+        <button className="cr-close" aria-label="Kapat" disabled={busy} onClick={close}><X size={17}/></button>
       </header>
-      <nav>{tabs.map((label,i)=><button key={i} aria-pressed={i===tab} onClick={()=>{go(i);newName('')}}>{label}</button>)}</nav>
-      <main>
+      <div className="cr-body">
+      <nav aria-label="Kural bölümleri">
+       <span>Yönetim</span>
+       {[0,1,2,3,6,4,5].map(i=>{
+         const Icon=icons[i];
+         return <button key={i} aria-pressed={i===tab} onClick={()=>{go(i);newName('')}}><Icon size={16}/>{tabs[i]}{i===6&&!!statusChanges.length&&<i/>}</button>
+       })}
+       <div className="cr-context"><ShieldCheck size={16}/> {admin?'Yönetici':'Sistem DM'}<small>{assigned.length} görünür karakter</small></div>
+      </nav>
+      <main className={tab===6?'cr-full':''} inert={busy}>
         {tab===0&&<>
-          <h3>Sistem ve ilerleme</h3>
+          <div className="cr-banner">
+            <div><small>SİSTEM AYARLARI</small><h3>{draft.name||'Yeni sistem'}</h3><p>{draft.races.filter(r=>!r.archived).length} ırk <em>·</em> {draft.classes.length} sınıf <em>·</em> {assigned.length} görünür karakter</p></div><Sparkles size={52}/>
+          </div>
+          <div className="cr-block">
+          <h4><Settings2 size={17}/> Sistem ve ilerleme</h4>
           <label>Sistem adı<input value={draft.name} placeholder="Sistem adı" onChange={e=>update({name:e.target.value})}/></label>
           <div className="cs-fields">{(Object.keys(settings) as (keyof typeof settings)[]).map(k=><label key={k}>{settings[k]}
             <input type="number" min={k==='startLevel'?1:0} value={draft[k]} onChange={e=>update({[k]:Number(e.target.value)})}/>
           </label>)}</div>
-          <small>Seviye 1 • {draft.startPoints} puan. Seviye 10 • {draft.startPoints+9*draft.pointsPerLevel} puan. Ekipman bonusları harcanan puana dahil edilmez.</small>
-          <h3>Sistem DM’leri</h3>
+          <div className="cr-metrics">{[1,5,10,20].map(n=><div key={n}>Seviye {n}<b>{draft.startPoints+(n-1)*draft.pointsPerLevel} puan</b></div>)}</div>
+          <small>Ekipman bonusları dağıtılan puana dahil edilmez.</small>
+          </div>
+          <div className="cr-block"><h4><Users size={17}/> Sistem DM’leri <span>{dms.length}</span></h4>
           {admin?<><select aria-label="DM ata" value="" onChange={e=>update({dmIds:[...dms,e.target.value]})}>
             <option disabled value="">Hesap seç</option>
             {users.filter(u=>!dms.includes(u.id)).map(u=><option value={u.id} key={u.id}>{u.label}</option>)}
           </select>{dms.map(uid=><div className="cs-between" key={uid}>{users.find(u=>u.id===uid)?.label??uid}
-            <button onClick={()=>update({dmIds:dms.filter(d=>d!==uid)})}>Kaldır</button></div>)}</>:<p>Bu sistemde formülleri, ırkları ve sınıfları yönetebilir, geçiş yayımlayabilir ve eski sürümlere dönebilirsin. DM atamalarını site yöneticisi yapar.</p>}
+            <button onClick={()=>update({dmIds:dms.filter(d=>d!==uid)})}>Kaldır</button></div>)}</>:<p>Bu sistemde formülleri, ırkları ve sınıfları yönetebilir, geçiş yayımlayabilir ve eski sürümlere dönebilirsin. DM atamalarını site yöneticisi yapar.</p>}</div>
         </>}
         {tab===1&&<>
-          <div className="cs-between"><h3>Kural düzenleyici</h3>
+          <div className="cr-block"><div className="cs-between"><h3>Formüller</h3>
             <select aria-label="Formül" value={choice} onChange={e=>select(e.target.value as RuleKey)}>{(Object.keys(ruleNames) as RuleKey[]).map(k=><option value={k} key={k}>{ruleNames[k]}</option>)}</select>
           </div>
-          <textarea id="system-formula" aria-label={ruleNames[choice]} value={draft.rules[choice]} onChange={e=>changeRule(e.target.value)}/>
+          <h4>{ruleNames[choice]}</h4><textarea id="system-formula" aria-label={ruleNames[choice]} value={draft.rules[choice]} onChange={e=>changeRule(e.target.value)}/>
           <div className="cs-chips">{refs.map(x=><button key={x} onClick={()=>{
             const el=document.getElementById('system-formula') as HTMLTextAreaElement;
             const cursor=el.selectionStart+x.length+1;
@@ -108,8 +158,8 @@ export function SystemPanel({admin,systems,characters,close}:Props){
           <div className="cs-between"><button onClick={()=>changeRule(defaults[choice])}><RotateCcw size={14}/> Varsayılan</button>
             {choice==='proficiency'&&<button onClick={()=>changeRule('roundup(@level / 5) + 1')}>Seviye artışı formülünü ekle</button>}
           </div>
-          {sample&&<div className="cs-between"><select aria-label="Örnek karakter" value={sample.id} onChange={e=>pick(e.target.value)}>{assigned.map(c=><option value={c.id} key={c.id}>{c.name}</option>)}</select>
-            {formulaSample&&<b>{choice==='modifier'?'DEX MOD • ':''}{formulaSample.old[metric]??0} → {formulaSample.next[metric]}</b>}</div>}
+          </div>{sample&&<div className="cr-block"><h4><Eye size={16}/> Karakter üzerinde önizle</h4><div className="cs-between"><select aria-label="Örnek karakter" value={sample.id} onChange={e=>pick(e.target.value)}>{assigned.map(c=><option value={c.id} key={c.id}>{c.name}</option>)}</select>
+            {formulaSample&&<b>{choice==='modifier'?'DEX MOD • ':''}{formulaSample.old[metric]??0} → {formulaSample.next[metric]}</b>}</div></div>}
           {choice==='proficiency'&&<small>0 seviye katkısını kapatır. Ekipman ve diğer bonuslar etkin kalır.</small>}
         </>}
         {(tab===2||tab===3)&&<>
@@ -117,7 +167,7 @@ export function SystemPanel({admin,systems,characters,close}:Props){
             <button disabled={!name.trim()} onClick={addEntry}><Plus size={14}/> Ekle</button>
           </div>
           <small>{tab===2?'Custom HP seçilen ırklarda Base HP karakterden girilir. Arşivlenmiş ırklar mevcut karakterlerde korunur.':'En yüksek sınıf seviyesi kullanılır. Eşit seviyelerde çarpanların ortalaması alınır.'}</small>
-          {tab===2?draft.races.map((r,i)=>{
+          <div className="cr-table">{tab===2?draft.races.map((r,i)=>{
             const edit=(x:Partial<typeof r>)=>update({races:draft.races.map(v=>v===r?{...v,...x}:v)});
             return <div className="cs-row" key={r.id}>
               <input aria-label="Irk adı" value={r.name} disabled={!i} onChange={e=>edit({name:e.target.value})}/>
@@ -130,12 +180,27 @@ export function SystemPanel({admin,systems,characters,close}:Props){
             return <div className="cs-row" key={c.id}>
               <input aria-label="Sınıf adı" value={c.name} onChange={e=>edit({name:e.target.value})}/><span>HP çarpanı</span>
               <input aria-label={c.name+' HP çarpanı'} type="number" step="0.05" min="0.01" value={c.multiplier} onChange={e=>edit({multiplier:Number(e.target.value)})}/>
-              <small title={c.id}>{c.id}</small>
+              <small>× {c.multiplier}</small>
             </div>
-          })}
+          })}</div>
         </>}
         {tab===4&&<>
-          <div className="cs-between"><h3>Toplu kural geçişi</h3>{menu(preview,show)}</div>
+          <div className="cs-between"><h3>Yayın önizlemesi</h3>{menu(preview,show)}</div>
+          {!!statusChanges.length&&<div className="cr-block"><h4>Statü değişiklikleri <span>{statusChanges.length}</span></h4>
+            {statusChanges.map(key=>{
+              const p=draft.statusRules?.[key],before=previous?.statusRules?.[key];
+              const fields:Record<string,string>={rounds:'Süre',damage:'Hasar',roll:'Zar',stack:'Birikme',modifiers:'Bonuslar',name:'Paylaşım',tags:'Kaynak etiketleri'};
+              const changes=[p?.spellLevel!==before?.spellLevel?(p?.spellLevel===null?'Büyü değil':p?.spellLevel===undefined?'Seviye kaynaktan':'Büyü Sv. '+p.spellLevel):'',
+                ...Object.keys(fields).filter(k=>JSON.stringify(p?.[k as keyof typeof p])!==JSON.stringify(before?.[k as keyof typeof before])).map(k=>fields[k]),
+                ...['addTags','removeTags'].flatMap(k=>{
+                  const field=k as 'addTags'|'removeTags';
+                  if(JSON.stringify(p?.[field])===JSON.stringify(before?.[field]))return [];
+                  return p?.[field]?.map(t=>(k==='addTags'?'+ ':'− ')+t)||['Etiketler kaynaktan'];
+                })].filter(Boolean);
+              return <div className="cr-line" key={key}><b>{statusNames[key]||p?.name||before?.name||key}</b><span>{changes.join(' · ')}</span></div>
+            })}
+            <small>Statü değişiklikleri bir sonraki uygulamada devreye girer.</small>
+          </div>}
           <p>Yayın, bu sisteme bağlı tüm karakterlerde hesapları günceller. Mevcut HP, XP ve dağıtılan puanlar korunur. Aşağıda erişebildiğin {assigned.length} karakter gösteriliyor.</p>
           {!error&&<table><thead><tr><th>Karakter</th><th>Mevcut</th><th>Yeni</th><th>Fark</th></tr></thead>
             <tbody>{assigned.map(c=>{
@@ -143,7 +208,7 @@ export function SystemPanel({admin,systems,characters,close}:Props){
               return <tr key={c.id}><td>{c.name}</td><td>{old[preview]??0}</td><td>{next[preview]}</td><td>{diff>0?'+':''}{diff}</td></tr>
             })}</tbody></table>}
         </>}
-        {tab===6&&<LibraryPanel key={draft.id} system={draft} characters={assigned} change={statusRules=>update({statusRules})}/>}
+        {(opened||tab===6)&&<div hidden={tab!==6} className="cr-screen"><LibraryPanel original={previous} key={draft.id} system={draft} characters={assigned} change={(statusRules,id,name)=>{labels(old=>({...old,[id]:name}));update({statusRules})}}/></div>}
         {tab===5&&<>
           <h3>Yayımlanan kurallar</h3>
           <p>Önceki sürüm taslak olarak açılır. Mevcut DM atamaları ve sonradan eklenen kayıtlar korunur.</p>
@@ -156,13 +221,13 @@ export function SystemPanel({admin,systems,characters,close}:Props){
             go(4);notice('v'+v.revision+' taslak olarak yüklendi.');
           }}>Taslağa geri yükle</button></div>)}
         </>}
-      </main>
+      </main></div>
       <footer className="cs-between">
-        <span role="status" className={error?'cs-over':''}>{error||info||'Değişiklikler henüz yayımlanmadı.'}</span>
+        <span role="status" className={error?'cs-over':''}>{error||info||(dirty?'Yayımlanmamış değişiklikler':'Yayındaki sürüm · v'+draft.revision)}</span>
         <button className="cs-primary" disabled={busy||!!error} onClick={()=>tab===4?void save():go(4)}>
-          {busy?'Yayımlanıyor…':tab===4?'Sisteme yayımla':'Önizle'}
+          {busy?'Yayımlanıyor…':tab===4?<>Sisteme yayımla <Check size={17}/></>:<>Önizle <ArrowRight size={16}/></>}
         </button>
       </footer>
     </section>
-  </div>
+  </div>,document.body)
 }
