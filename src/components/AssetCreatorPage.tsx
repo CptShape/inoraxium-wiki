@@ -1,3 +1,4 @@
+import {statusCategories,statusRoots,unassignedStatus} from '../lib/statusCategories';
 import React, { createContext, useContext, useState } from 'react';
 import BattleSettingsEditor from './BattleSettingsEditor';
 import { remapBattleSettings } from '../lib/battleSettings';
@@ -281,7 +282,7 @@ const createStatus = (): CharacterStatus => ({
   localVariables: [],
   scripts: [],
   active: true,
-  color: '#22c55e',
+  customColor:false,
   hidden: false,
   folderId: null,
 });
@@ -469,7 +470,7 @@ const normalizeImportedStatus = (entry: Partial<CharacterStatus> = {}): Characte
   localVariables: Array.isArray(entry.localVariables) ? entry.localVariables.map(variable => normalizeImportedLocalVariable(variable as Partial<CharacterLocalVariable>)) : [],
   scripts: Array.isArray(entry.scripts) ? entry.scripts.map(script => normalizeImportedScript(script as Partial<CharacterScript>)) : [],
   active: entry.active ?? true,
-  color: importString(entry.color, '#22c55e'),
+  color:importString(entry.color,''),...(typeof entry.customColor==='boolean'?{customColor:entry.customColor}:{}),
   hidden: importBoolean(entry.hidden, false),
   folderId: null,
 });
@@ -558,7 +559,7 @@ const EffectsEditor: React.FC<EffectsEditorProps> = ({ effects, onChange, autoSt
           <div key={effect.id || index} className="grid gap-2 rounded-md border border-indigo-900/30 bg-black/25 p-2 md:grid-cols-[auto_1fr_180px_auto]">
             <span className="rounded border border-indigo-700/50 bg-indigo-900/30 px-3 py-2 text-xs font-semibold text-indigo-200">{autoStatus ? 'Auto' : 'Apply'}</span>
             <input className={inputClass} value={effect.statusName || effect.statusEntry?.name || 'Imported Status'} readOnly />
-            {character ? <select aria-label="Status folder" className={inputClass} value={effect.statusFolderId || ''} onChange={e => updateEffect(index, { statusFolderId: e.target.value || null })}><option value="">General Statuses</option>{(character.statusFolders || []).map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}</select> : <input className={inputClass} value="Choose category after import" readOnly />}
+            {character ? <select aria-label="Status folder" className={inputClass} value={effect.statusFolderId || ''} onChange={e => updateEffect(index, { statusFolderId: e.target.value || null })}><option value="">Uncategorised</option>{statusRoots(statusCategories(character.statusFolders)).map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}</select> : <input className={inputClass} value="Choose category after import" readOnly />}
             <button type="button" className={dangerButtonClass} onClick={() => onChange(effects.filter((_, effectIndex) => effectIndex !== index))}>
               <Trash2 size={14} />
             </button>
@@ -1568,7 +1569,8 @@ const AssetCreatorPage: React.FC<AssetCreatorPageProps> = ({ embedded }) => {
                 </div>
                 <div className="space-y-1">
                   <FieldLabel>Color</FieldLabel>
-                  <input className={`${inputClass} h-[38px] p-1`} type="color" value={status.color || '#22c55e'} onChange={event => setStatus({ ...status, color: event.target.value })} />
+                  <input className={`${inputClass} h-[38px] p-1`} type="color" value={status.color||unassignedStatus.color} onChange={event=>setStatus({...status,color:event.target.value,customColor:true})}/>
+                  <button type="button" onClick={()=>setStatus({...status,color:'',customColor:false})}>Default’a dön</button>
                 </div>
               </div>
               <div className="space-y-1">

@@ -1,6 +1,8 @@
 import {LifeDates,emptyDates,sectionIcons} from './SheetIdentity';
 import './sheetFolio.css';
-import {StatusAdd,StatusChoices,useSheetStatuses} from './StatusLibrary';
+import {StatusChoices,useSheetStatuses} from './StatusLibrary';
+import {StatusAdder,StatusAppearance,StatusCard,StatusCategories} from './StatusSheet';
+import {statusCategories,statusCategory,statusRoots,statusDestination,unassignedStatus,hasCustomStatusColor} from '../lib/statusCategories';
 import {instanceParams,withStatus,classifyStatus,policyFor} from '../lib/statusCatalog';
 import {Resources,Overview,CoreBarList,PersonalRules,StatDialog} from './SheetViews';
 import {bloodCheck,thresholdsFor} from '../lib/personalRules';
@@ -987,10 +989,18 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     resolve: (item: { id: string; name: string; quantity: number; kind: 'general' | 'inventory' } | null) => void;
   } | null>(null);
   const [charStatuses, setCharStatuses] = useState<CharacterStatus[]>([]);
-  const [statusFolders, setStatusFolders] = useState<CharacterEntryFolder[]>([]);
-  const [activeStatusCategoryId, setActiveStatusCategoryId] = useState<string | null>(null);
-  const [collapsedStatusFolders, setCollapsedStatusFolders] = useState<string[]>([]);
-  const [expandedStatusDescriptions, setExpandedStatusDescriptions] = useState<string[]>([]);
+  const [storedStatusFolders,setStatusFolders]=useState<CharacterEntryFolder[]>([]);
+  const statusFolders=React.useMemo(()=>statusCategories(storedStatusFolders),[storedStatusFolders]);
+  const [activeStatusCategoryId,setActiveStatusCategoryId]=useState<string|null>(null);
+  const [addingStatus,setAddingStatus]=useState(false);
+  const [openStatusId,setOpenStatusId]=useState<string|null>(null);
+  const [statusQuery,setStatusQuery]=useState('');
+  const [statusFilter,setStatusFilter]=useState('all');
+  const statusTarget=activeStatusCategoryId===unassignedStatus.id?null:activeStatusCategoryId;
+  const chooseStatusCategory=(id:string|null)=>{
+    setActiveStatusCategoryId(id);
+    setAddingStatus(false);setOpenStatusId(null);setStatusQuery('');setStatusFilter('all');
+  };
   const [expandedStatusActionDescriptions, setExpandedStatusActionDescriptions] = useState<string[]>([]);
   const [features,setFeatures]=useState<import('../types/character').CharacterFeature[]>([]);
   const [charGeneralItems, setCharGeneralItems] = useState<CharacterGeneralItem[]>([]);
@@ -1063,7 +1073,6 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
   const [quickAttrRefs, setQuickAttrRefs] = useState<string[]>([]);
   const [hasLoadedMainDiceState, setHasLoadedMainDiceState] = useState(false);
   const resultsRef = useRef<HTMLDivElement>(null);
-  const statusDescriptionRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
   const generalItemDescriptionRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
   const inventoryDescriptionRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
   const inventoryActionDescriptionRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
@@ -1272,8 +1281,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     if (!fields || fields.has('collapsedScriptFolderIds')) setCollapsedScriptFolders(selectedCharacter.collapsedScriptFolderIds || []);
     if (!fields || fields.has('statuses')) setCharStatuses(selectedCharacter.statuses || []);
     if (!fields || fields.has('statusFolders')) setStatusFolders(selectedCharacter.statusFolders || []);
-    if (!fields) setActiveStatusCategoryId(null);
-    if (!fields || fields.has('collapsedStatusFolderIds')) setCollapsedStatusFolders(selectedCharacter.collapsedStatusFolderIds || []);
+    if (!fields) chooseStatusCategory(null);
     if (!fields || fields.has('features')) setFeatures(selectedCharacter.features||[]);
     if (!fields || fields.has('generalItems')) setCharGeneralItems((selectedCharacter.generalItems || []).map(normalizeGeneralItem));
     if (!fields || fields.has('inventory')) setCharInventory(selectedCharacter.inventory || []);
@@ -1318,7 +1326,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
   }, [activeSpellCategoryId, spellFolders]);
 
   useEffect(() => {
-    if (activeStatusCategoryId && !statusFolders.some(folder => folder.id === activeStatusCategoryId)) {
+    if (activeStatusCategoryId && activeStatusCategoryId!==unassignedStatus.id && !statusFolders.some(folder => folder.id === activeStatusCategoryId)) {
       setActiveStatusCategoryId(null);
     }
   }, [activeStatusCategoryId, statusFolders]);
@@ -1363,7 +1371,6 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     setQuickAttrRefs([]);
     setActiveSheetTab('bio');
     setActiveMacroCategoryId('main');
-    setExpandedStatusDescriptions([]);
     setExpandedStatusActionDescriptions([]);
     setExpandedGeneralItemDescriptions([]);
     setExpandedInventoryDescriptions([]);
@@ -1375,18 +1382,6 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     setShowPortraitPicker(false);
   }, [selectedCharacter]);
 
-  useEffect(() => {
-    charStatuses.forEach((status) => {
-      const el = statusDescriptionRefs.current[status.id];
-      if (!el) return;
-      if (expandedStatusDescriptions.includes(status.id)) {
-        el.style.height = 'auto';
-        el.style.height = `${el.scrollHeight}px`;
-      } else {
-        el.style.height = '';
-      }
-    });
-  }, [charStatuses, expandedStatusDescriptions]);
 
   useEffect(() => {
     charGeneralItems.forEach((item) => {
@@ -1885,34 +1880,6 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     setInventoryFolders(prev => [...prev, createFolder('New Inventory Folder', parentId)]);
   };
 
-  const updateStatusFolder = (folderId: string, updater: (folder: CharacterEntryFolder) => CharacterEntryFolder) => {
-    setStatusFolders(prev => prev.map(folder => folder.id === folderId ? updater(folder) : folder));
-  };
-
-  const moveStatusFolder = (folderId: string, direction: 'up' | 'down') => {
-    setStatusFolders(prev => {
-      const index = prev.findIndex(folder => folder.id === folderId);
-      if (index < 0) return prev;
-      const parentId = prev[index].parentId ?? null;
-      const siblingIndexes = prev
-        .map((folder, idx) => ({ folder, idx }))
-        .filter(entry => (entry.folder.parentId ?? null) === parentId)
-        .map(entry => entry.idx);
-      const siblingPosition = siblingIndexes.indexOf(index);
-      const targetSiblingPosition = direction === 'up' ? siblingPosition - 1 : siblingPosition + 1;
-      if (siblingPosition < 0 || targetSiblingPosition < 0 || targetSiblingPosition >= siblingIndexes.length) return prev;
-
-      const targetIndex = siblingIndexes[targetSiblingPosition];
-      const next = [...prev];
-      const [moved] = next.splice(index, 1);
-      next.splice(index < targetIndex ? targetIndex : targetIndex, 0, moved);
-      return next;
-    });
-  };
-
-  const addStatusFolder = (parentId: string | null = null) => {
-    setStatusFolders(prev => [...prev, createFolder('New Status Folder', parentId)]);
-  };
 
   const updateDiceMacroFolder = (folderId: string, updater: (folder: CharacterEntryFolder) => CharacterEntryFolder) => {
     setDiceMacroFolders(prev => prev.map(folder => folder.id === folderId ? updater(folder) : folder));
@@ -1982,35 +1949,16 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     });
   };
 
-  const removeStatusFolder = (folderId: string) => {
-    setStatusFolders(prev => {
-      const folder = prev.find(entry => entry.id === folderId);
-      const nextParentId = folder?.parentId ?? null;
-      const descendants = new Set<string>();
-      const collectDescendants = (parent: string) => {
-        prev.forEach(entry => {
-          if ((entry.parentId ?? null) === parent) {
-            descendants.add(entry.id);
-            collectDescendants(entry.id);
-          }
-        });
-      };
-      collectDescendants(folderId);
-
-      if (activeStatusCategoryId === folderId || (activeStatusCategoryId && descendants.has(activeStatusCategoryId))) {
-        setActiveStatusCategoryId(null);
-      }
-
-      setCharStatuses(statuses => statuses.map(status => {
-        if (status.folderId === folderId) return { ...status, folderId: nextParentId };
-        if (status.folderId && descendants.has(status.folderId)) return { ...status, folderId: nextParentId };
-        return status;
-      }));
-
-      return prev
-        .filter(entry => entry.id !== folderId)
-        .map(entry => descendants.has(entry.id) ? { ...entry, parentId: nextParentId } : entry);
-    });
+  const rememberStatusColors=(id:string,remove=false)=>{
+    setCharStatuses(prev=>prev.map(s=>{
+      const category=statusCategory(statusFolders,s.folderId);
+      if(category.id!==id)return s;
+      return {...s,customColor:hasCustomStatusColor(s,category),...(remove?{folderId:null}:{})};
+    }));
+  };
+  const removeStatusFolder=(id:string)=>{
+    rememberStatusColors(id,true);
+    setStatusFolders(statusFolders.filter(f=>statusCategory(statusFolders,f.id).id!==id));
   };
 
   const removeInventoryFolder = (folderId: string) => {
@@ -2129,33 +2077,24 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     ]);
   };
 
-  const addStatus = (folderId: string | null = activeStatusCategoryId) => {
-    const categoryColor = folderId
-      ? statusFolders.find(folder => folder.id === getRootFolderId(statusFolders, folderId))?.color
-      : null;
-    setCharStatuses(prev => [
-      ...prev,
-      {
-        id: `st_${uid()}`,
-        name: 'New Status',
-        duration: '1 round',
-        durationType: 'custom',
-        durationEndBehavior: 'delete',
-        maxDuration: '',
-        replenishTrigger: 'custom',
-        replenishAmount: '',
-        description: '',
-        effects: [],
-        actions: [],
-        localVariables: [],
-        scripts: [],
-        active: true,
-        color: categoryColor || '#f59e0b',
-        hidden: false,
-        folderId,
-      },
-    ]);
+  const insertStatus=(entry:CharacterStatus,blank=false)=>{
+    const next=blank?[...charStatuses,entry]:withStatus(charStatuses,entry,system?.statusRules?.bleed);
+    if(next===charStatuses){window.alert('Mevcut kanama daha güçlü olduğu için yeni statü uygulanmadı.');return}
+    setStatusFolders(prev=>statusCategories(prev));
+    setCharStatuses(prev=>prev===charStatuses?next:blank?[...prev,entry]:withStatus(prev,entry,system?.statusRules?.bleed));
+    setStatusQuery('');setStatusFilter('all');setAddingStatus(false);
+    setOpenStatusId(blank?entry.id:null);
+    requestAnimationFrame(()=>{
+      const card=document.getElementById('status-'+entry.id);
+      card?.scrollIntoView({block:'nearest'});
+      if(blank)card?.querySelector<HTMLInputElement>('input[placeholder="Status name"]')?.select();
+    });
   };
+  const addStatus=()=>insertStatus({
+    id:'st_'+uid(),name:'New Status',duration:'1 round',durationType:'custom',durationEndBehavior:'delete',
+    maxDuration:'',replenishTrigger:'custom',replenishAmount:'',description:'',effects:[],actions:[],localVariables:[],
+    scripts:[],active:true,hidden:false,folderId:statusTarget
+  },true);
 
   const updateStatus = (statusId: string, updater: (status: CharacterStatus) => CharacterStatus) => {
     setCharStatuses(prev => prev.map(status => status.id === statusId ? updater(status) : status));
@@ -2184,7 +2123,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
 
   const removeStatus = (statusId: string) => {
     setCharStatuses(prev => prev.filter(status => status.id !== statusId));
-    setExpandedStatusDescriptions(prev => prev.filter(id => id !== statusId));
+    setOpenStatusId(null);
     setExpandedStatusActionDescriptions(prev => prev.filter(id => !id.startsWith(`${statusId}:`)));
   };
 
@@ -2426,18 +2365,12 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     });
   };
 
-  const moveStatus = (statusId: string, direction: 'up' | 'down') => {
-    setCharStatuses(prev => {
-      const index = prev.findIndex(status => status.id === statusId);
-      if (index < 0) return prev;
-      const targetIndex = direction === 'up' ? index - 1 : index + 1;
-      if (targetIndex < 0 || targetIndex >= prev.length) return prev;
-      const next = [...prev];
-      const [moved] = next.splice(index, 1);
-      next.splice(targetIndex, 0, moved);
-      return next;
-    });
-  };
+  const moveStatus=(id:string,neighbor:string)=>setCharStatuses(prev=>{
+    const i=prev.findIndex(s=>s.id===id),j=prev.findIndex(s=>s.id===neighbor);
+    if(i<0||j<0)return prev;
+    const next=[...prev];[next[i],next[j]]=[next[j],next[i]];
+    return next;
+  });
 
 
 
@@ -2586,11 +2519,6 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     updateInventoryItem(itemId, item => ({ ...item, hidden: !item.hidden }));
   };
 
-  const toggleStatusDescription = (statusId: string) => {
-    setExpandedStatusDescriptions(prev => (
-      prev.includes(statusId) ? prev.filter(id => id !== statusId) : [...prev, statusId]
-    ));
-  };
 
   const toggleStatusActionDescription = (statusId: string, actionId: string) => {
     const key = `${statusId}:${actionId}`;
@@ -3561,7 +3489,8 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     localVariables: Array.isArray(entry.localVariables) ? entry.localVariables.map(cloneLocalVariableForImport) : [],
     scripts: Array.isArray(entry.scripts) ? entry.scripts.map(script => buildImportedScript(script as Partial<CharacterScript>, null)) : [],
     active: entry.active ?? true,
-    color: typeof entry.color === 'string' ? entry.color : '#f59e0b',
+    ...(typeof entry.color==='string'?{color:entry.color}:{}),
+    ...(typeof entry.customColor==='boolean'?{customColor:entry.customColor}:{}),
     hidden: entry.hidden ?? false,
     folderId,
     ...source,
@@ -3588,7 +3517,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     localVariables: (template.localVariables || []).map(cloneLocalVariableForImport),
     scripts: (template.scripts || []).map(script => buildImportedScript(script as Partial<CharacterScript>, null)),
     active: true,
-    color: template.color || '#f59e0b',
+    color: template.color,customColor:template.customColor,
     hidden: template.hidden ?? false,
     folderId,
     scriptSourceConditionId: conditionId,
@@ -3841,9 +3770,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     }
     setCharStatuses(prev => withStatus(prev,status,system?.statusRules?.bleed));
     setActiveSheetTab('statuses');
-    if (folderId) {
-      setActiveStatusCategoryId(getRootFolderId(statusFolders, folderId) || folderId);
-    }
+    chooseStatusCategory(folderId?statusCategory(statusFolders,folderId).id:null);
   };
 
   useEffect(() => {
@@ -3911,7 +3838,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
         const wantedEntry = wanted.get(key);
         if (!wantedEntry) return status;
         const nextFolderId = wantedEntry.effect.statusFolderId || null;
-        if ((status.folderId || null) === nextFolderId) return status;
+        if (status.categoryOverride||(status.folderId || null) === nextFolderId) return status;
         changed = true;
         return { ...status, folderId: nextFolderId };
       });
@@ -4218,13 +4145,25 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
   });
 
   const importSharedEntryPayload = async (payload: CharacterEntryExportPayload, expectedKind: CharacterEntryExportKind) => {
-    if (payload.schema !== 'inoraxium-character-entry' || payload.version !== 1 || !payload.entry) {
+    if (!payload || payload.schema !== 'inoraxium-character-entry' || payload.version !== 1 || !payload.entry) {
       throw new Error('This is not a valid character entry export file.');
     }
     if (payload.kind !== expectedKind) {
       throw new Error(`This file contains a ${payload.kind}, so it cannot be imported into ${expectedKind === 'item' ? 'Inventory' : expectedKind === 'spell' ? 'Spells' : expectedKind === 'status' ? 'Statuses' : expectedKind === 'script' ? 'Scripts' : 'Macros'}.`);
     }
 
+    if(payload.kind==='status'){
+      const entry=payload.entry as Partial<CharacterStatus>;
+      const arrays=[entry.effects,entry.actions,entry.localVariables,entry.scripts];
+      if(typeof entry.name!=='string'||!entry.name.trim()||
+        arrays.some(rows=>rows!=null&&(!Array.isArray(rows)||rows.some(row=>!row||typeof row!=='object')) )||
+        (entry.tags!=null&&(!Array.isArray(entry.tags)||entry.tags.some(tag=>typeof tag!=='string')))||
+        (entry.duration!=null&&typeof entry.duration!=='string')||
+        (entry.turnDamage!=null&&(!Number.isSafeInteger(entry.turnDamage)||entry.turnDamage<0))||
+        (payload.folderName!=null&&typeof payload.folderName!=='string')){
+        throw Error('Invalid status entry. Check name, duration, tags and effects.');
+      }
+    }
     const resolvedEntry = await resolveImportTargets(payload.entry);
 
     if (payload.kind === 'item') {
@@ -4253,8 +4192,8 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     }
 
     if (payload.kind === 'status') {
-      const folderId = getMatchingFolderIdByName(statusFolders, payload.folderName);
-      setCharStatuses(prev => [...prev, buildImportedStatus(resolvedEntry as Partial<CharacterStatus>, folderId)]);
+      const folderId=activeStatusCategoryId?statusTarget:statusDestination(statusFolders,payload.folderName);
+      insertStatus(buildImportedStatus(resolvedEntry as Partial<CharacterStatus>,folderId));
       return;
     }
 
@@ -6029,7 +5968,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
       scriptFolders: [],
       collapsedScriptFolderIds: [],
       statuses: [],
-      statusFolders: [],
+      statusFolders:statusCategories(),
       collapsedStatusFolderIds: [],
       generalItems: [],
       inventory: [],
@@ -6125,7 +6064,8 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
 
     const inventoryFolderClone = cloneEntryFolders(ensurePotionFolders(template.inventoryFolders));
     const spellFolderClone = cloneEntryFolders(template.spellFolders || []);
-    const statusFolderClone = cloneEntryFolders(template.statusFolders || []);
+    // Status folder IDs are sheet-local and referenced by nested action effects and scripts.
+    const copiedStatusFolders=statusCategories(template.statusFolders).map(folder=>({...folder}));
     const diceMacroFolderClone = cloneEntryFolders(template.diceMacroFolders || []);
     const scriptFolderClone = cloneEntryFolders(template.scriptFolders || []);
     const id = `char-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -6204,16 +6144,12 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
       statuses: (template.statuses || []).map((status) => ({
         ...status,
         id: `st_${uid()}`,
-        folderId: status.folderId ? statusFolderClone.idMap.get(status.folderId) || null : null,
         effects: (status.effects || []).map(cloneStatusEffect),
         actions: copyActions(status.actions || [],cloneAction),
         localVariables: (status.localVariables || []).map(cloneLocalVariable),
         scripts: (status.scripts || []).map(cloneEmbeddedScript),
       })),
-      statusFolders: statusFolderClone.folders,
-      collapsedStatusFolderIds: (template.collapsedStatusFolderIds || [])
-        .map((folderId) => statusFolderClone.idMap.get(folderId))
-        .filter((folderId): folderId is string => !!folderId),
+      statusFolders: copiedStatusFolders,
       features: template.features?.map(f=>({...f,id:'feature_'+uid(),effects:f.effects.map(cloneStatusEffect),
         actions:copyActions(f.actions||[],cloneAction),localVariables:f.localVariables?.map(cloneLocalVariable)})),
       generalItems: (template.generalItems || []).map((item) => normalizeGeneralItem({
@@ -6354,8 +6290,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
       collapsedScriptFolderIds: collapsedScriptFolders,
       ...(features.length||selectedCharacter?.features?{features}:{}),
       statuses: charStatuses,
-      statusFolders,
-      collapsedStatusFolderIds: collapsedStatusFolders,
+      statusFolders:storedStatusFolders,
       generalItems: charGeneralItems.map(normalizeGeneralItem),
       inventory: charInventory,
       inventoryFolders,
@@ -7380,16 +7315,18 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
           ? isFolderInTree(spellFolders, activeSpellCategoryId, spell.folderId)
           : spell.folderId === null
         );
-      const statusRootCategories = statusFolders.filter(folder => (folder.parentId ?? null) === null);
-      const activeStatusCategory = activeStatusCategoryId
-        ? statusFolders.find(folder => folder.id === activeStatusCategoryId) || null
-        : null;
-      const visibleStatusItems = charStatuses
-        .filter(status => isFolderVisible(statusFolders, status.folderId))
-        .filter(status => activeStatusCategoryId
-          ? isFolderInTree(statusFolders, activeStatusCategoryId, status.folderId)
-          : status.folderId == null
-        );
+      const statusRootCategories=statusRoots(statusFolders);
+      const activeStatusCategory=[...statusRootCategories,unassignedStatus].find(f=>f.id===activeStatusCategoryId);
+      const availableStatuses=activeSheetTab==='statuses'?charStatuses.filter(s=>isCharacterOwner||(!s.hidden&&isFolderVisible(statusFolders,s.folderId))):[];
+      const statusCounts=new Map<string,number>();
+      const visibleStatusItems=availableStatuses.filter(s=>{
+        const category=statusCategory(statusFolders,s.folderId);
+        statusCounts.set(category.id,(statusCounts.get(category.id)||0)+1);
+        if(activeStatusCategoryId&&category.id!==activeStatusCategoryId)return false;
+        if(statusFilter!=='all'&&(statusFilter==='active')!==(s.active!==false))return false;
+        const haystack=[s.name,...s.tags||[],category.name].join(' ').toLowerCase();
+        return statusQuery.trim().toLowerCase().split(/\s+/).every(t=>haystack.includes(t));
+      });
 
 
       const attributeEffectHistory: Record<string, Array<{ label: string; value: number; sourceAnchorId?: string }>> = {};
@@ -7812,17 +7749,13 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                 {effect.statusName || effect.statusEntry?.name || 'Imported Status'}
               </button>
               <select
-                value={effect.statusFolderId ?? ''}
-                onChange={(e) => onUpdate(effectIndex, current => ({ ...current, statusFolderId: e.target.value || null }))}
+                value={statusCategory(statusFolders,effect.statusFolderId).id===unassignedStatus.id?'':statusCategory(statusFolders,effect.statusFolderId).id}
+                onChange={e=>{setStatusFolders(statusFolders);onUpdate(effectIndex,current=>({...current,statusFolderId:e.target.value||null}))}}
                 disabled={!canEdit}
                 className="bg-stone-900 border border-stone-800 rounded px-3 py-2 text-sm text-amber-100 focus:outline-none disabled:opacity-60"
               >
-                <option value="">General Statuses</option>
-                {getFolderOptions(statusFolders).map(option => (
-                  <option key={option.id} value={option.id}>
-                    {option.label}
-                  </option>
-                ))}
+                <option value="">Uncategorised</option>
+                {statusRootCategories.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}
               </select>
               {canEdit ? (
                 <button onClick={() => onRemove(effectIndex)} className="text-stone-600 hover:text-red-400 cursor-pointer justify-self-end">
@@ -9152,54 +9085,13 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
         </div>
         )}
 
-        {activeSheetTab === 'statuses' && (
-        <div className="sticky top-[9.35rem] z-20 mb-6 rounded-2xl border border-orange-800/30 bg-stone-950/88 px-3 py-3 shadow-[0_10px_24px_rgba(0,0,0,0.22)] backdrop-blur-md overflow-visible">
-          <div className="flex items-center justify-between gap-3 overflow-visible">
-          <div className="flex gap-2 overflow-x-auto overflow-y-visible py-0.5">
-            <button
-              aria-pressed={activeStatusCategoryId===null} onClick={() => setActiveStatusCategoryId(null)}
-              className={`shrink-0 rounded-xl border px-4 py-2 text-sm font-bold leading-none transition-all cursor-pointer ${
-                !activeStatusCategoryId
-                  ? 'border-orange-300/60 bg-orange-900/45 text-orange-100 shadow-[0_0_16px_rgba(251,146,60,0.16)]'
-                  : 'border-stone-700/60 bg-stone-900/55 text-stone-400 hover:border-orange-700/45 hover:text-orange-200'
-              }`}
-              style={{ fontFamily: "'Cinzel', serif" }}
-            >
-              Main
-            </button>
-            {statusRootCategories.map((folder) => (
-              <button
-                key={folder.id}
-                aria-pressed={activeStatusCategoryId===folder.id} onClick={() => setActiveStatusCategoryId(folder.id)}
-                className={`shrink-0 rounded-xl border px-4 py-2 text-sm font-bold leading-none transition-all cursor-pointer ${
-                  activeStatusCategoryId === folder.id
-                    ? 'text-orange-50 shadow-[0_0_16px_rgba(251,146,60,0.16)]'
-                    : 'bg-stone-900/55 text-stone-300 hover:text-orange-100'
-                }`}
-                style={{
-                  fontFamily: "'Cinzel', serif",
-                  borderColor: activeStatusCategoryId === folder.id ? `${folder.color || '#f59e0b'}cc` : `${folder.color || '#334155'}66`,
-                  background: activeStatusCategoryId === folder.id
-                    ? `linear-gradient(135deg, ${folder.color || '#f59e0b'}66, rgba(12, 10, 9, 0.72))`
-                    : `linear-gradient(135deg, ${folder.color || '#334155'}22, rgba(12, 10, 9, 0.52))`,
-                }}
-              >
-                {folder.name || 'Untitled Category'}
-              </button>
-            ))}
-          </div>
-          {isCharacterOwner && (
-            <button
-              onClick={() => importSharedEntry('status')}
-              className="shrink-0 rounded-xl border border-orange-700/50 bg-orange-900/35 px-4 py-2 text-sm font-bold leading-none text-orange-100 hover:bg-orange-900/55 cursor-pointer"
-              style={{ fontFamily: "'Cinzel', serif" }}
-            >
-              Import
-            </button>
-          )}
-          </div>
-        </div>
-        )}
+        {activeSheetTab==='statuses'&&<div className="st-tabs">
+          <button aria-label="Main" aria-pressed={!activeStatusCategoryId} onClick={()=>chooseStatusCategory(null)}>Main <small>{availableStatuses.length}</small></button>
+          {[...statusRootCategories,unassignedStatus].filter(f=>isCharacterOwner||!f.hidden).map(f=>
+            <button key={f.id} aria-label={f.name} aria-pressed={activeStatusCategoryId===f.id} onClick={()=>chooseStatusCategory(f.id)}>
+              <i style={{backgroundColor:f.color}}/>{f.name}<small>{statusCounts.get(f.id)||0}</small>
+            </button>)}
+        </div>}
 
 
         <div className="folio-body space-y-8">
@@ -9221,7 +9113,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
             }))}/>} reportKey={castReport?.key} key={selectedCharacter.id + lastImport} latest={lastImport} sheet={sheet} choices={choices} renderAction={actionButtons}
               openImport={isCharacterOwner ? () => setStudio('import') : undefined}
               resources={view?<Resources {...view}/>:undefined}
-              openTab={source=>{if(source==='statuses')setActiveStatusCategoryId(null);if(source==='attributes')setActiveAttributeSubTab('bars');setActiveSheetTab(source==='generalItems'?'inventory':source)}}
+              openTab={source=>{if(source==='statuses')chooseStatusCategory(null);if(source==='attributes')setActiveAttributeSubTab('bars');setActiveSheetTab(source==='generalItems'?'inventory':source)}}
               // Editors can collapse an entry in its tab without losing its Play actions.
               visible={(entry,source) => (!entry.hidden || (isCharacterOwner && !!entry.actions?.length)) && isFolderVisible(
                 source === 'spells' ? spellFolders : source === 'statuses' ? statusFolders : inventoryFolders,
@@ -10718,249 +10610,54 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                 kind=>patch({localVariables:[...t.localVariables||[],createLocalVariable(kind)]}),
                 (i,update)=>patch({localVariables:t.localVariables?.map((v,j)=>i===j?update(v):v)}),
                 i=>patch({localVariables:t.localVariables?.filter((_,j)=>i!==j)}),isCharacterOwner)}/>}
-            {activeSheetTab === 'statuses' && (
-            <div className="border border-orange-700/35 bg-gradient-to-br from-orange-950/30 via-black/25 to-amber-950/20 p-6 rounded-2xl relative overflow-hidden shadow-[0_18px_50px_rgba(120,53,15,0.18)]">
-
-
-              <div className="relative z-10">
-                <div className="flex items-center justify-between border-b border-orange-700/30 pb-3 mb-4">
-                  <div>
-
-                    <h3 className="text-xl font-bold text-orange-200" style={{ fontFamily: "'Cinzel', serif" }}>
-                      ✦ Statuses & Effects
-                    </h3>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => openHomebrewLibrary('statuses')}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-indigo-900/30 border border-indigo-800/40 rounded text-xs text-indigo-200 hover:bg-indigo-900/50 cursor-pointer"
-                    >
-                      <Share2 size={13} /> Share Web
-                    </button>
-                    {activeStatusCategoryId && (
-                      <button
-                        onClick={() => addStatus(activeStatusCategoryId)}
-                        className="px-2 py-1 bg-amber-900/40 border border-amber-800/40 rounded text-xs text-amber-200 hover:bg-amber-900/60 cursor-pointer"
-                      >
-                        + Add Status to {activeStatusCategory?.name || 'Category'}
-                      </button>
-                    )}
-                  </div>
+            {activeSheetTab === 'statuses' && <>
+              {isCharacterOwner&&addingStatus&&<StatusAdder folder={activeStatusCategory}
+                close={()=>setAddingStatus(false)} blank={()=>addStatus()}
+                importText={async raw=>{
+                  let payload:CharacterEntryExportPayload;
+                  try{payload=JSON.parse(raw)}catch{throw Error('Geçersiz JSON. Bir statü dışa aktarımını yapıştır.')}
+                  await importSharedEntryPayload(payload,'status');
+                }}
+                apply={s=>insertStatus({...s,folderId:statusTarget})}/>}
+              <div className="st-sheet">
+                <header className="st-title">
+                  <h3>Statuses &amp; Effects <small>{availableStatuses.length}</small></h3>
+                  {isCharacterOwner&&<button className="hero-btn" onClick={()=>setAddingStatus(true)}><Plus size={16}/>Add Status</button>}
+                  <button onClick={()=>openHomebrewLibrary('statuses')}><Share2 size={14}/> Share Web</button>
+                </header>
+                <div className="st-toolbar">
+                  <div className="folio-lookup"><Search size={16}/><input type="search" aria-label="Search statuses" placeholder="Search statuses or tags…" value={statusQuery} onChange={e=>setStatusQuery(e.target.value)}/></div>
+                  <select aria-label="Status activity" value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}>
+                    <option value="all">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option>
+                  </select>
                 </div>
-
-                {isCharacterOwner&&system&&<StatusAdd key={selectedCharacter.id} add={s=>setCharStatuses(prev=>withStatus(prev,{...s,folderId:activeStatusCategoryId},system.statusRules?.bleed))}/>}
-                {!activeStatusCategoryId && renderFolderTree(statusFolders, {
-                  editable: isCharacterOwner,
-                  emptyLabel: 'No status categories yet. Add a folder here and it will become a status tab.',
-                  title: 'Status Categories',
-                  description: 'Root folders appear as status category tabs. Subfolders stay inside their category.',
-                  addLabel: '+ Add Category',
-                  showChildren: false,
-                  onAddRoot: () => addStatusFolder(),
-                  onAddChild: (parentId) => addStatusFolder(parentId),
-                  onMove: moveStatusFolder,
-                  onUpdate: updateStatusFolder,
-                  onRemove: removeStatusFolder,
-                })}
-
-                {!activeStatusCategoryId && (
-                  <div className="mb-6 rounded-xl border border-orange-800/20 bg-black/20 p-4">
-                    <div className="flex items-center justify-between mb-3">
-                      <div>
-                        <h4 className="text-lg font-bold text-orange-100" style={{ fontFamily: "'Cinzel', serif" }}>General Statuses</h4>
-                        <p className="text-sm text-stone-500">Statuses and effects that are not assigned to a category.</p>
-                      </div>
-                      {isCharacterOwner && (
-                        <button
-                          onClick={() => addStatus(null)}
-                          className="px-2 py-1 bg-amber-900/40 border border-amber-800/40 rounded text-xs text-amber-200 hover:bg-amber-900/60 cursor-pointer"
-                        >
-                          + Add General Status
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {activeStatusCategoryId && (
-                  <div className="mb-6">
-                    {renderFolderTree(statusFolders, {
-                      editable: isCharacterOwner,
-                      emptyLabel: `No subfolders in ${activeStatusCategory?.name || 'this category'} yet.`,
-                      title: `${activeStatusCategory?.name || 'Category'} Subfolders`,
-                      description: 'Subfolders organize this category only and do not appear in the category bar.',
-                      addLabel: '+ Add Subfolder',
-                      rootParentId: activeStatusCategoryId,
-                      onAddRoot: () => addStatusFolder(activeStatusCategoryId),
-                      onAddChild: (parentId) => addStatusFolder(parentId),
-                      onMove: moveStatusFolder,
-                      onUpdate: updateStatusFolder,
-                      onRemove: removeStatusFolder,
-                    })}
-                  </div>
-                )}
-
-                <div className="space-y-4">
-                  {visibleStatusItems.length === 0 ? (
-                    <div className="text-sm text-stone-500 italic border border-dashed border-stone-700 rounded-lg px-3 py-4 text-center">
-                      {activeStatusCategoryId
-                        ? `No statuses in ${activeStatusCategory?.name || 'this category'} yet.`
-                        : 'No general statuses yet.'}
-                    </div>
-                  ) : visibleStatusItems
-                    .sort((a, b) => {
-                      const orderA = getFolderOrderIndex(statusFolders, a.folderId);
-                      const orderB = getFolderOrderIndex(statusFolders, b.folderId);
-                      if (orderA !== orderB) return orderA - orderB;
-                      return charStatuses.findIndex(status => status.id === a.id) - charStatuses.findIndex(status => status.id === b.id);
-                    })
-                    .map((status, idx, visibleStatuses) => {
-                    const actualIndex = charStatuses.findIndex(item => item.id === status.id);
-                    const collapsedAncestorId = getCollapsedFolderAncestor(statusFolders, collapsedStatusFolders, status.folderId);
-                    const effectiveFolderId = collapsedAncestorId ?? status.folderId ?? null;
-                    const previousCollapsedAncestorId = idx > 0 ? getCollapsedFolderAncestor(statusFolders, collapsedStatusFolders, visibleStatuses[idx - 1].folderId) : null;
-                    const previousFolderId = idx > 0 ? (previousCollapsedAncestorId ?? visibleStatuses[idx - 1].folderId ?? null) : null;
-                    const folderLabel = getFolderPathLabel(statusFolders, effectiveFolderId);
-                    const folderDepth = getFolderDepth(statusFolders, effectiveFolderId);
-                    const isFolderSectionCollapsed = !!collapsedAncestorId;
-                    const shouldShowFolderHeader = !!folderLabel && effectiveFolderId !== activeStatusCategoryId;
-                    const isStatusActive = status.active ?? true;
-                    const rayLocked = isStatusActive && status.tags?.includes('Tempting Ray') && status.durationType==='round';
-                    return (
-                    <React.Fragment key={status.id}>
-                    {shouldShowFolderHeader && previousFolderId !== effectiveFolderId && (
-                      <div
-                        className="relative rounded-lg border px-4 py-2 text-sm font-bold tracking-wide text-amber-100 flex items-center justify-between gap-3"
-                        style={{
-                          marginLeft: `${Math.max(0, folderDepth - 1) * 20}px`,
-                          borderColor: `${statusFolders.find(folder => folder.id === effectiveFolderId)?.color || '#f59e0b'}55`,
-                          background: `${statusFolders.find(folder => folder.id === effectiveFolderId)?.color || '#f59e0b'}18`,
-                        }}
-                      >
-                        {folderDepth > 0 && (
-                          <div
-                            className="absolute -left-4 top-1/2 h-px w-4"
-                            style={{ backgroundColor: `${statusFolders.find(folder => folder.id === effectiveFolderId)?.color || '#f59e0b'}88` }}
-                          />
-                        )}
-                        <span>{folderLabel}</span>
-                        <button
-                          onClick={() => effectiveFolderId && setCollapsedStatusFolders(prev => prev.includes(effectiveFolderId) ? prev.filter(id => id !== effectiveFolderId) : [...prev, effectiveFolderId])}
-                          className="px-2 py-1 text-xs text-amber-200 border border-amber-800/40 rounded hover:bg-amber-900/20 cursor-pointer shrink-0"
-                        >
-                          {isFolderSectionCollapsed ? 'Show' : 'Collapse'}
-                        </button>
-                      </div>
-                    )}
-                    {!isFolderSectionCollapsed && (
-                    <div className="relative" style={{ marginLeft: `${folderDepth * 20}px` }}>
-                    {effectiveFolderId && (
-                      <div
-                        className="absolute -left-4 top-0 bottom-0 w-px"
-                        style={{ background: `linear-gradient(to bottom, ${statusFolders.find(folder => folder.id === effectiveFolderId)?.color || '#f59e0b'}aa, ${statusFolders.find(folder => folder.id === effectiveFolderId)?.color || '#f59e0b'}22)` }}
-                      />
-                    )}
-                    {actualIndex >= 0 && (
-                    <div id={`status-${status.id}`} key={status.id} className={`rounded-xl p-4 shadow-lg flex flex-col gap-3 border transition-opacity ${isStatusActive ? '' : 'opacity-60'}`} style={{ background: `linear-gradient(135deg, ${(status.color || '#f59e0b')}22, rgba(69, 26, 3, 0.18))`, borderColor: `${status.color || '#f59e0b'}55` }}>
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className="inline-block h-3 w-3 rounded-full border border-white/30"
-                            style={{ backgroundColor: status.color || '#f59e0b' }}
-                          />
-                          <span className="text-xs uppercase tracking-[0.22em] text-stone-300">Status Card</span>
-                        </div>
-                        <div className="flex items-center gap-1">
-                          <button
-                            onClick={() => updateStatus(status.id, current => ({ ...current, hidden: !current.hidden }))}
-                            className="px-2 py-1 text-xs text-amber-200 border border-amber-800/40 rounded hover:bg-amber-900/20 cursor-pointer"
-                          >
-                            {status.hidden ? 'Show' : 'Hide'}
-                          </button>
-                          <button
-                            onClick={() => shareStatus(status)}
-                            className="inline-flex items-center gap-1 px-2 py-1 text-xs text-sky-300 hover:text-sky-200 border border-sky-800/30 rounded hover:bg-sky-900/20 cursor-pointer"
-                          >
-                            <Share2 size={12} /> Share
-                          </button>
-                          <button
-                            onClick={() => openHomebrewViewer('status', status.id)}
-                            className="inline-flex items-center gap-1 px-2 py-1 text-xs text-indigo-300 hover:text-indigo-200 border border-indigo-800/30 rounded hover:bg-indigo-900/20 cursor-pointer"
-                          >
-                            <Share2 size={12} /> Share Web
-                          </button>
-                          <button
-                            onClick={() => void copyEntryId(status.id)}
-                            className="inline-flex items-center gap-1 px-2 py-1 text-xs text-amber-300 hover:text-amber-200 border border-amber-800/30 rounded hover:bg-amber-900/20 cursor-pointer"
-                            title={`Copy ID: ${status.id}`}
-                          >
-                            <Copy size={12} /> ID
-                          </button>
-                          <button
-                            onClick={() => exportCharacterEntry('status', status, statusFolders.find(folder => folder.id === status.folderId)?.name || null)}
-                            className="inline-flex items-center gap-1 px-2 py-1 text-xs text-emerald-300 hover:text-emerald-200 border border-emerald-800/30 rounded hover:bg-emerald-900/20 cursor-pointer"
-                          >
-                            Export
-                          </button>
-                          <button
-                            onClick={() => openSendToParty('status', status)}
-                            className="inline-flex items-center gap-1 px-2 py-1 text-xs text-cyan-300 hover:text-cyan-200 border border-cyan-800/30 rounded hover:bg-cyan-900/20 cursor-pointer"
-                          >
-                            Send to Party
-                          </button>
-                          {isCharacterOwner && (
-                            <>
-                              <button
-                                onClick={() => moveStatus(status.id, 'up')}
-                                disabled={idx === 0}
-                                className="p-1 text-stone-500 hover:text-amber-300 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
-                              >
-                                <ArrowUp size={15} />
-                              </button>
-                              <button
-                                onClick={() => moveStatus(status.id, 'down')}
-                                disabled={idx === visibleStatuses.length - 1}
-                                className="p-1 text-stone-500 hover:text-amber-300 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
-                              >
-                                <ArrowDown size={15} />
-                              </button>
-                              <button
-                                disabled={rayLocked} title={rayLocked?'Işın tur sonunda söner':undefined}
-                                onClick={() => removeStatus(status.id)}
-                                className="p-1 text-stone-500 hover:text-red-400 cursor-pointer"
-                              >
-                                <Trash2 size={16} />
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </div>
-                      <div className="flex flex-wrap gap-3 items-end">
-                        {renderActionField('Active', (
-                          <button
-                            onClick={() => updateStatus(status.id, current => ({ ...current, active: !(current.active ?? true) }))}
-                            disabled={!isCharacterOwner||rayLocked}
-                            className={`h-10 w-10 shrink-0 rounded-lg border grid place-items-center transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 ${
-                              isStatusActive
-                                ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-200 shadow-[0_0_16px_rgba(16,185,129,0.28)]'
-                                : 'border-stone-700 bg-stone-950/70 text-stone-600 hover:text-stone-400'
-                            }`}
-                            title={isStatusActive ? 'Status active: effects are applied' : 'Status inactive: effects are ignored'}
-                          >
-                            <Shield size={17} fill={isStatusActive ? 'currentColor' : 'none'} />
-                          </button>
-                        ), 'min-w-[48px]')}
-                        {renderActionField('Status Name', (
-                          <input
-                            type="text"
-                            value={status.name}
-                            onChange={(e) => updateStatus(status.id, current => ({ ...current, name: e.target.value }))}
-                            disabled={!isCharacterOwner}
-                            className="bg-stone-900/60 border border-stone-800 rounded px-3 py-2 text-base text-amber-100 focus:outline-none focus:border-amber-500/40 disabled:opacity-60"
-                            placeholder="Status name"
-                          />
-                        ), 'min-w-[220px] flex-1')}
-                        {status.ruleId&&renderActionField('Tur başına hasar',<input disabled={!isCharacterOwner} type="number" min={0} className="bg-stone-900 rounded p-2" value={status.turnDamage??''} onChange={e=>{const n=Number(e.target.value);if(Number.isSafeInteger(n)&&n>=0&&n<=1000000)updateStatus(status.id,current=>({...current,turnDamage:n}))}}/> )}
+                {isCharacterOwner&&!activeStatusCategoryId&&<StatusCategories roots={statusRootCategories}
+                  add={(name,color)=>setStatusFolders([...statusFolders,{...createFolder(name),color}])}
+                  update={(id,patch)=>{
+                    if(patch.color)rememberStatusColors(id);
+                    setStatusFolders(statusFolders.map(f=>f.id===id?{...f,...patch}:f));
+                  }} remove={removeStatusFolder}/>}
+                <div className="st-list">
+                  {!visibleStatusItems.length&&<p role="status">No matching statuses.</p>}
+                  {visibleStatusItems.map((status,idx)=>{
+                    const actualIndex=charStatuses.indexOf(status);
+                    const category=statusCategory(statusFolders,status.folderId);
+                    const customColor=hasCustomStatusColor(status,category);
+                    const patch=(change:Partial<CharacterStatus>)=>updateStatus(status.id,current=>({...current,...change}));
+                    const isStatusActive=status.active??true;
+                    const rayLocked=!!(isStatusActive&&status.tags?.includes('Tempting Ray')&&status.durationType==='round');
+                    const open=openStatusId===status.id;
+                    return <StatusCard key={status.id} status={status} category={category} duration={formatStatusDuration(status)}
+                      locked={rayLocked} editable={isCharacterOwner} active={isStatusActive} toggle={()=>patch({active:!isStatusActive})}
+                      open={open} expand={()=>setOpenStatusId(open?null:status.id)}>
+                      {panel=><>
+                        {panel==='Details'&&<>
+                          <div className="st-fields">
+                            <label>Status Name<input disabled={!isCharacterOwner} placeholder="Status name" value={status.name} onChange={e=>patch({name:e.target.value})}/></label>
+                            <StatusAppearance status={status} category={category} roots={statusRootCategories} editable={isCharacterOwner}
+                             patch={change=>{if('folderId' in change)setStatusFolders(statusFolders);patch(change)}}/>
+                          </div>
+                          <div className="st-fields">
                         {renderActionField('Duration Type', (
                           <select
                             value={getStatusDurationType(status)}
@@ -10994,6 +10691,12 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                             placeholder={getStatusDurationType(status) === 'custom' ? 'Duration' : 'Amount'}
                           />
                         ), 'min-w-[120px]')}
+                        {renderActionField('Tur başına hasar',<input disabled={!isCharacterOwner} type="number" min={0} className="bg-stone-900 rounded p-2" value={status.turnDamage??''} onChange={e=>{const n=Number(e.target.value);if(Number.isSafeInteger(n)&&n>=0&&n<=1000000)updateStatus(status.id,current=>({...current,turnDamage:n}))}}/> )}
+                          </div>
+                          <label>Description<textarea disabled={!isCharacterOwner} value={status.description||''} onChange={e=>patch({description:e.target.value})}
+                            placeholder="Description of the status" rows={3}/></label>
+                          {!!status.tags?.length&&<div className="st-tags">{status.tags.map((tag,i)=><span key={i}>{tag}</span>)}</div>}
+                          <details><summary>Duration &amp; replenishment</summary><div className="st-fields">
                         {renderActionField('Max Duration', (
                           <input
                             type="text"
@@ -11044,71 +10747,9 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                             placeholder="Replenish amount"
                           />
                         ), 'min-w-[150px]')}
-                        {renderActionField('Color', (
-                          <input
-                            type="color"
-                            value={status.color || '#f59e0b'}
-                            onChange={(e) => updateStatus(status.id, current => ({ ...current, color: e.target.value }))}
-                            disabled={!isCharacterOwner}
-                            className="h-10 w-14 bg-stone-900/60 border border-stone-800 rounded px-1 py-1 cursor-pointer disabled:opacity-60"
-                          />
-                        ), 'min-w-[64px]')}
-                        {renderActionField('Category', (
-                          <select
-                            value={status.folderId ?? ''}
-                            onChange={(e) => updateStatus(status.id, current => ({ ...current, folderId: e.target.value || null }))}
-                            disabled={!isCharacterOwner}
-                            className="bg-stone-900/60 border border-stone-800 rounded px-3 py-2 text-sm text-amber-100 focus:outline-none focus:border-amber-500/40 disabled:opacity-60"
-                          >
-                            <option value="">General Statuses</option>
-                            {getFolderOptions(statusFolders).map((option) => (
-                              <option key={option.id} value={option.id}>
-                                {option.label}
-                              </option>
-                            ))}
-                          </select>
-                        ), 'min-w-[200px]')}
-                      </div>
-                      {!status.hidden && (
-                      <>
-                      <DeathRuleEditor value={status.deathSave} disabled={!isCharacterOwner} change={deathSave=>updateStatus(status.id,current=>({...current,deathSave}))}/>
-                      <textarea
-                        ref={(el) => { statusDescriptionRefs.current[status.id] = el; }}
-                        value={status.description}
-                        onChange={(e) => {
-                          const next = [...charStatuses];
-                          next[actualIndex].description = e.target.value;
-                          setCharStatuses(next);
-                        }}
-                        placeholder="Description of the status"
-                        rows={expandedStatusDescriptions.includes(status.id) ? 2 : 6}
-                        className="w-full bg-stone-900/60 border border-stone-800 rounded px-4 py-3 text-base text-amber-100 focus:outline-none focus:border-amber-500/40 resize-none"
-                      />
-                      <button
-                        onClick={() => toggleStatusDescription(status.id)}
-                        className="text-base text-amber-300 hover:text-amber-200 cursor-pointer self-start"
-                      >
-                        {expandedStatusDescriptions.includes(status.id) ? 'Show More' : 'Hide'}
-                      </button>
-
-                      {renderLocalVariablesEditor(
-                        status.localVariables,
-                        (kind) => addStatusLocalVariable(status.id, kind),
-                        (variableIndex, updater) => updateStatusLocalVariable(status.id, variableIndex, updater),
-                        (variableIndex) => removeStatusLocalVariable(status.id, variableIndex),
-                        isCharacterOwner
-                      )}
-
-                      {renderEmbeddedScriptsEditor(
-                        status.scripts,
-                        () => importScriptEntry(
-                          script => updateStatus(status.id, current => ({ ...current, scripts: [...(current.scripts || []), script] })),
-                          status.localVariables
-                        ),
-                        (scriptIndex) => updateStatus(status.id, current => ({ ...current, scripts: (current.scripts || []).filter((_, index) => index !== scriptIndex) })),
-                        isCharacterOwner
-                      )}
-
+                          </div></details>
+                        </>}
+                        {panel==='Effects'&&<>
                       {/* Effects area */}
                       <div className="bg-black/20 p-3 rounded-lg border border-amber-800/10">
                         <div className="flex justify-between items-center mb-2">
@@ -11180,19 +10821,47 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                           {(status.effects || []).length === 0 && <span className="text-[10px] text-stone-600 italic">No effects added.</span>}
                         </div>
                       </div>
-                      {renderStatusActionsEditor(status, isCharacterOwner)}
-                      </>
+                        </>}
+                        {panel==='Actions'&&renderStatusActionsEditor(status,isCharacterOwner)}
+                        {panel==='Advanced'&&<>
+                      <DeathRuleEditor value={status.deathSave} disabled={!isCharacterOwner} change={deathSave=>updateStatus(status.id,current=>({...current,deathSave}))}/>
+                      {renderLocalVariablesEditor(
+                        status.localVariables,
+                        (kind) => addStatusLocalVariable(status.id, kind),
+                        (variableIndex, updater) => updateStatusLocalVariable(status.id, variableIndex, updater),
+                        (variableIndex) => removeStatusLocalVariable(status.id, variableIndex),
+                        isCharacterOwner
                       )}
-                    </div>
-                    )}
-                    </div>
-                    )}
-                    </React.Fragment>
-                  )})}
+
+                      {renderEmbeddedScriptsEditor(
+                        status.scripts,
+                        () => importScriptEntry(
+                          script => updateStatus(status.id, current => ({ ...current, scripts: [...(current.scripts || []), script] })),
+                          status.localVariables
+                        ),
+                        (scriptIndex) => updateStatus(status.id, current => ({ ...current, scripts: (current.scripts || []).filter((_, index) => index !== scriptIndex) })),
+                        isCharacterOwner
+                      )}
+                        </>}
+                        {panel==='More'&&<div className="st-tools">
+                          <button onClick={()=>shareStatus(status)}><Share2 size={14}/>Share</button>
+                          <button onClick={()=>openHomebrewViewer('status',status.id)}><Share2 size={14}/>Share Web</button>
+                          <button onClick={()=>void copyEntryId(status.id)}><Copy size={14}/>Copy ID</button>
+                          <button onClick={()=>exportCharacterEntry('status',{...status,customColor},category.id===unassignedStatus.id?null:category.name)}>Export</button>
+                          {isCharacterOwner&&<>
+                            <button onClick={()=>openSendToParty('status',{...status,customColor})}>Send to Party</button>
+                            <button onClick={()=>patch({hidden:!status.hidden})}>{status.hidden?'Show':'Hide'}</button>
+                            <button disabled={!idx} onClick={()=>moveStatus(status.id,visibleStatusItems[idx-1].id)}><ArrowUp size={15}/>Up</button>
+                            <button disabled={idx===visibleStatusItems.length-1} onClick={()=>moveStatus(status.id,visibleStatusItems[idx+1].id)}><ArrowDown size={15}/>Down</button>
+                            <button disabled={rayLocked} title={rayLocked?'Işın tur sonunda söner':undefined} onClick={()=>removeStatus(status.id)}><Trash2 size={15}/>Delete</button>
+                          </>}
+                        </div>}
+                      </>}
+                    </StatusCard>
+                  })}
                 </div>
               </div>
-            </div>
-            )}
+            </>}
 
                 {activeSheetTab==='inventory'&&activeInventoryCategoryId==='__economy'&&<div className="cs-core sv-profile"><h3>Economy</h3>
                   <label>Gold<input type="number" disabled={!isCharacterOwner} value={gold} onFocus={e=>e.target.select()} onChange={e=>{const n=Number(e.target.value);if(Number.isFinite(n))setGold(n)}}/></label>

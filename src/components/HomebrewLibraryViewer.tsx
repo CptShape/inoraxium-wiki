@@ -1,3 +1,4 @@
+import {statusCategories,statusRoots,statusCategory,statusColor,unassignedStatus} from '../lib/statusCategories';
 import { useCharacterManager } from '../lib/useCharacterManager';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, BookOpen, Copy, Dices, FolderOpen, ImageIcon, Layers3, PackageCheck, Power, Search, Shield, Sparkles, Trash2 } from 'lucide-react';
@@ -39,7 +40,7 @@ type LibraryEntry =
   | { kind: 'general-item'; entry: CharacterGeneralItem; folderLabel: string; folderId?: string | null; folderColor?: string }
   | { kind: 'inventory-item'; entry: CharacterInventoryItem; folderLabel: string; folderId?: string | null; folderColor?: string }
   | { kind: 'spell'; entry: CharacterSpell; folderLabel: string; folderId?: string | null; folderColor?: string }
-  | { kind: 'status'; entry: CharacterStatus; folderLabel: string; folderId?: string | null; folderColor?: string };
+  | { kind: 'status'; entry: CharacterStatus; folderLabel: string; folderId?: string | null; folderColor?: string; statusAccent?:string };
 
 interface RollStep {
   label: string;
@@ -206,7 +207,7 @@ const getEntryName = (entry: LibraryEntry) => entry.entry.name || 'Unnamed Entry
 
 const getEntryAccentColor = (entry: LibraryEntry): string => {
   if (entry.kind === 'spell') return entry.entry.color || '#6b21a8';
-  if (entry.kind === 'status') return entry.entry.color || '#b45309';
+  if (entry.kind === 'status') return entry.statusAccent||entry.folderColor||unassignedStatus.color;
   if ('rarity' in entry.entry) return rarityColors[entry.entry.rarity || 'common'] || rarityColors.common;
   return '#9a6a31';
 };
@@ -682,8 +683,8 @@ export const HomebrewLibraryViewer: React.FC<HomebrewLibraryViewerProps> = ({
     }
 
     return (character.statuses || []).map((entry) => {
-      const folder = getFolderInfo(entry.folderId, character.statusFolders || []);
-      return { kind: 'status', entry, folderLabel: folder.label, folderId: entry.folderId || null, folderColor: folder.color };
+      const folder=statusCategory(statusCategories(character.statusFolders),entry.folderId);
+      return {kind:'status',entry,folderLabel:folder.name,folderId:folder.id===unassignedStatus.id?null:folder.id,folderColor:folder.color,statusAccent:statusColor(entry,folder)};
     });
   }, [category, character]);
 
@@ -708,8 +709,8 @@ export const HomebrewLibraryViewer: React.FC<HomebrewLibraryViewerProps> = ({
         .filter((folder) => !folder.parentId && !folder.hidden)
         .forEach((folder) => tabs.push({ id: `folder:${folder.id}`, label: folder.name || 'Untitled Folder', color: folder.color }));
     } else if (category === 'statuses') {
-      tabs.push({ id: 'unfoldered', label: 'General Statuses', color: '#b45309' });
-      (character.statusFolders || [])
+      tabs.push({ id: 'unfoldered', label: unassignedStatus.name, color: unassignedStatus.color });
+      statusRoots(statusCategories(character.statusFolders))
         .filter((folder) => !folder.parentId && !folder.hidden)
         .forEach((folder) => tabs.push({ id: `folder:${folder.id}`, label: folder.name || 'Untitled Folder', color: folder.color }));
     }
@@ -888,8 +889,8 @@ export const HomebrewLibraryViewer: React.FC<HomebrewLibraryViewerProps> = ({
     }
     const entry = (character.statuses || []).find(item => item.id === status.linkedStatusSourceId);
     if (!entry) return null;
-    const folder = getFolderInfo(entry.folderId, character.statusFolders || []);
-    return { kind: 'status', entry, folderLabel: folder.label, folderId: entry.folderId || null, folderColor: folder.color };
+    const folder=statusCategory(statusCategories(character.statusFolders),entry.folderId);
+      return {kind:'status',entry,folderLabel:folder.name,folderId:folder.id===unassignedStatus.id?null:folder.id,folderColor:folder.color,statusAccent:statusColor(entry,folder)};
   }, [character]);
 
   const getLocalVariableContext = useCallback((variables?: CharacterLocalVariable[], globalContext: Record<string, number> = {}) => {
@@ -1235,7 +1236,7 @@ export const HomebrewLibraryViewer: React.FC<HomebrewLibraryViewerProps> = ({
       localVariables: effect.statusEntry.localVariables || [],
       scripts: effect.statusEntry.scripts || [],
       active: true,
-      color: effect.statusEntry.color || '#f59e0b',
+      color:effect.statusEntry.color,customColor:effect.statusEntry.customColor,
       hidden: false,
       folderId: effect.statusFolderId || null,
       ...(source || {}),
@@ -1440,7 +1441,7 @@ export const HomebrewLibraryViewer: React.FC<HomebrewLibraryViewerProps> = ({
       localVariables: effect.statusEntry.localVariables || [],
       scripts: effect.statusEntry.scripts || [],
       active: effect.statusEntry.active ?? true,
-      color: effect.statusEntry.color || '#f59e0b',
+      color:effect.statusEntry.color,customColor:effect.statusEntry.customColor,
       hidden: effect.statusEntry.hidden ?? false,
       folderId: effect.statusFolderId || null,
     };

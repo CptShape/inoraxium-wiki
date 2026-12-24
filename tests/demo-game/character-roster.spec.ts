@@ -259,6 +259,91 @@ test('attribute cards wrap names and Play edits bar values without changing capa
  }
 });
 
+test('status tabs preserve legacy identities, colors, imports and manual edits across reload',async({page})=>{
+ await page.evaluate(()=>{
+   localStorage.setItem('roster-test-uid','player-test');
+   const cs=JSON.parse(localStorage.getItem('roster-test-characters')!);
+   Object.assign(cs[0],{systemId:'test',core:{raceId:'human',classes:[],customName:'',customHP:100,bonusPoints:0},sendToSpreadsheet:false,
+     statusFolders:[{id:'old',name:'Nerf',color:'#fc0000'},{id:'other',name:'Sex',color:'#ff00dd'},
+       {id:'child',name:'Burns',parentId:'old',color:'#cccccc'},{id:'guild',name:'Guild',color:'#607080'}],
+     statuses:[{id:'a',name:'Scorch',duration:'2',description:'',effects:[],active:true,folderId:'child',color:'#fc0000'},
+       {id:'b',name:'Bond',duration:'5',description:'',effects:[],active:false,folderId:'other',color:'#123456'},
+       {id:'c',name:'Unknown',duration:'3',description:'',effects:[],active:true,hidden:true}]});
+   localStorage.setItem('roster-test-characters',JSON.stringify(cs));
+ });
+ await page.reload();
+ const button=(name:string)=>page.getByRole('button',{name,exact:true});
+ const field=(name:string)=>page.getByLabel(name,{exact:true});
+ await button('Load Character Sheet').click();
+ await button('Statuses').click();
+ const cards=page.locator('.st-card');
+ const tabs=page.locator('.st-tabs');
+ await expect(cards).toHaveCount(3);
+ await expect(tabs).not.toContainText('Nerf');
+ await expect(tabs).not.toContainText('Sex');
+ for(const name of ['Passive','Buff','Debuff','Special','Intimacy','Guild','Uncategorised'])await expect(button(name)).toBeVisible();
+ await button('Debuff').click();
+ await expect(cards).toHaveCount(1);
+ await expect(cards.first()).toHaveCSS('border-left-color','rgb(255, 0, 0)');
+ await button('Main').click();
+ await button('Edit Scorch').click();
+ await field('Category').selectOption({label:'Buff'});
+ await expect(field('Status color')).toHaveValue('#00ff00');
+ await button('Edit Bond').click();
+ await field('Category').selectOption({label:'Special'});
+ await expect(field('Status color')).toHaveValue('#123456');
+ await button('Default’a dön').click();
+ await expect(field('Status color')).toHaveValue('#0000ff');
+ await button('Passive').click();
+ await button('Add Status').click();
+ await button('Blank').click();
+ await button('Add Blank Status').click();
+ await page.getByPlaceholder('Status name',{exact:true}).fill('Ward');
+ await expect(field('Status color')).toHaveValue('#ffff00');
+ await button('Effects').click();
+ await button('+ Add Effect').click();
+ await button('Details').click();
+ await button('Intimacy').click();
+ await button('Add Status').click();
+ await button('Clipboard').click();
+ await field('Status JSON').fill('not JSON');
+ await button('Import Status').click();
+ await expect(page.getByRole('alert')).toBeVisible();
+ await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{readText:async()=>JSON.stringify({
+   schema:'inoraxium-character-entry',kind:'status',version:1,folderName:'Nerf',
+   entry:{id:'a',name:'Promise',duration:'1',durationType:'round',effects:[{effectType:'attribute',targetId:'',targetLabel:'Strength',useTargetPicker:true,value:'2'}],tags:['Magic']}
+ })}}));
+ await button('Paste from clipboard').click();
+ await expect(field('Status JSON')).toHaveValue(/Promise/);
+ await button('Import Status').click();
+ await expect(page.getByRole('heading',{name:'Choose Attribute Target'})).toBeVisible();
+ await button('Use This Attribute').click();
+ await expect(cards).toHaveCount(1);
+ await expect(cards).toHaveCSS('border-left-color','rgb(255, 0, 255)');
+ await button('Main').click();
+ await expect(cards).toHaveCount(5);
+ await field('Search statuses').fill('Magic');
+ await expect(cards).toHaveCount(1);
+ await expect(cards).toContainText('Promise');
+ await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('roster-test-characters')!).find((c:{id:string})=>c.id==='base'))).toMatchObject({
+   statusFolders:expect.arrayContaining([expect.objectContaining({id:'old',name:'Debuff'}),expect.objectContaining({id:'other',name:'Intimacy'})]),
+   statuses:expect.arrayContaining([expect.objectContaining({id:'b',customColor:false}),expect.objectContaining({name:'Promise',folderId:'other'}),expect.objectContaining({name:'Ward',effects:[expect.anything()]})])
+ });
+ await page.reload();
+ await page.locator('.roster-select').filter({hasText:'Base Character'}).click();
+ await button('Load Character Sheet').click();await button('Statuses').click();
+ await expect(cards).toHaveCount(5);
+ await page.setViewportSize({width:390,height:844});
+ await button('Edit Bond').click();
+ await expect(field('Status color')).toHaveValue('#0000ff');
+ await button('Add Status').click();
+ const modal=page.getByRole('dialog',{name:'Add Status'});
+ expect(await modal.evaluate(e=>e.scrollWidth-e.clientWidth)).toBeLessThanOrEqual(2);
+ await page.keyboard.press('Escape');
+ await expect(modal).toHaveCount(0);
+ expect(await page.locator('.sheet-workspace').evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(2);
+});
+
 test('life dates survive reload, overview narrows results and core bars can be adjusted',async({page})=>{
  await page.evaluate(()=>{
    localStorage.setItem('roster-test-uid','player-test');
@@ -305,6 +390,7 @@ test('life dates survive reload, overview narrows results and core bars can be a
  await button('HP azalt').click();
  await expect(hp).toHaveValue(String(before));
  await button('Statuses').click();
+ await button('Add Status').click();
  const search=field('Statü kütüphanesi').first();
  await search.fill('Wind');
  await expect(button('Frost Wind')).toBeVisible();
@@ -316,6 +402,7 @@ test('life dates survive reload, overview narrows results and core bars can be a
  await expect(page.getByText(/özel tetikleyici/)).toBeVisible();
  await expect(button('Uygula')).toHaveCount(0);
  await page.setViewportSize({width:390,height:844});
+ await button('Close').click();
  await expect(field('Sheet section')).toBeVisible();
  expect(await field('Sheet section').evaluate(e=>e.clientWidth)).toBeGreaterThan(140);
 });
@@ -348,6 +435,7 @@ test('system sheet shows compact resources, personal rules, status inputs and no
  await button('Edit resources').click();
  await expect(page.locator('.sv-bar')).toHaveCount(9);
  await button('Statuses').click();
+ await button('Add Status').click();
  await page.getByLabel('Statü kütüphanesi',{exact:true}).first().fill('kanama');
  await button('Kanama').click();
  await page.getByLabel('Tur başına hasar',{exact:true}).first().fill('17');

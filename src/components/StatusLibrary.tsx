@@ -1,3 +1,4 @@
+import {statusCategories} from '../lib/statusCategories';
 import {createContext,useContext,useEffect,useMemo,useState,useRef} from 'react';
 import type {CharacterData,CharacterStatus} from '../types/character';
 import type {CharacterSystem} from '../lib/characterSystems';
@@ -52,8 +53,9 @@ export function useSheetStatuses(sheet:CharacterData|null,characters:CharacterDa
        }
        return true;
      };
+     const folders=statusCategories(c.statusFolders);
      return [{...c,inventory:c.inventory?.filter(e=>visible(e,c.inventoryFolders)),spells:c.spells?.filter(e=>visible(e,c.spellFolders)),
-       statuses:c.statuses?.filter(e=>visible(e,c.statusFolders)),generalItems:c.generalItems?.filter(e=>!e.hidden),scripts:[],features:c.features?.filter(e=>!e.hidden)}];
+       statuses:c.statuses?.filter(e=>visible(e,folders)),generalItems:c.generalItems?.filter(e=>!e.hidden),scripts:[],features:c.features?.filter(e=>!e.hidden)}];
    });
    const local=catalogOf([sheet,...eligible],false,true);
    const index=manager&&archive?.id===system.id?{...local,...archive.rows}:local;
@@ -63,9 +65,13 @@ export function useSheetStatuses(sheet:CharacterData|null,characters:CharacterDa
 export function StatusAdd({add}:{add:(s:CharacterStatus)=>void}){
  const entries=useContext(StatusChoices);
  const [id,select]=useState(''),[rounds,time]=useState(2),[damage,hit]=useState(0),[query,search]=useState(''),[filter,show]=useState('all');
- const [expanded,expand]=useState(false);
+ const [expanded,expand]=useState(true);
+ const [roll,setRoll]=useState<number|undefined>();
+ const [mods,setMods]=useState<Record<string,number>>({});
  const selected=entries.find(e=>e.id===id);
  const choose=(entry:Item)=>{
+   setRoll(entry.policy.roll??entry.defaults?.roll);
+   setMods({...entry.defaults?.modifiers,...entry.policy.modifiers});
    select(entry.id);time(entry.policy.rounds??entry.defaults?.rounds??(entry.id==='bleed'?2:1));hit(entry.policy.damage??entry.defaults?.damage??0);
    expand(false);
  };
@@ -78,7 +84,7 @@ export function StatusAdd({add}:{add:(s:CharacterStatus)=>void}){
     <div className="folio-lookup"><Search size={16}/><input aria-label="Statü kütüphanesi" placeholder="Ad veya etiketle statü ara" value={query} onFocus={()=>expand(true)} onClick={()=>expand(true)} onChange={e=>{search(e.target.value);expand(true)}} onKeyDown={e=>{if(e.key==='Escape')expand(false);if(e.key==='Enter'&&results[0])choose(results[0])}}/>
     {query&&<button aria-label="Aramayı temizle" onClick={()=>{search('');expand(true)}}><X size={16}/></button>}</div>
     <select aria-label="Uygulama türü" value={filter} onChange={e=>{show(e.target.value);expand(true)}}><option value="all">Tümü ({entries.length})</option><option value="manual">Elle uygula ({manual})</option><option value="auto">Otomasyon ({entries.length-manual})</option></select>
-    <button onClick={()=>expand(!expanded)} aria-expanded={expanded}>{expanded?'Kapat':'Listele'}</button>
+    <button onClick={()=>expand(!expanded)} aria-expanded={expanded}>{expanded?'Gizle':'Listele'}</button>
    </div>
    {expanded&&<div className="folio-choices">
     {!results.length&&<small>Sonuç bulunamadı.</small>}
@@ -91,9 +97,11 @@ export function StatusAdd({add}:{add:(s:CharacterStatus)=>void}){
      {selected.locked?<small>Bu statü özel tetikleyici veya kaynak bilgisi gerektirir. İlgili aksiyon ya da karakter kuralı üzerinden uygulanır.</small>:<>
      <label>Tur<input type="number" min={1} value={rounds} onChange={e=>time(Number(e.target.value))}/></label>
      <label>Tur başına hasar<input type="number" min={0} value={damage} onChange={e=>hit(Number(e.target.value))}/></label>
-     <button className="hero-btn" disabled={rounds<1||damage<0||rounds>1000000||damage>1000000||!Number.isSafeInteger(rounds)||!Number.isSafeInteger(damage)} onClick={()=>{
+     {roll!==undefined&&<label>Zar bonusu<input type="number" value={roll} onChange={e=>setRoll(Number(e.target.value))}/></label>}
+     {Object.entries(mods).map(([key,value])=><label key={key}>{key}<input type="number" value={value} onChange={e=>setMods({...mods,[key]:Number(e.target.value)})}/></label>)}
+     <button className="hero-btn" disabled={[roll??0,...Object.values(mods)].some(n=>!Number.isSafeInteger(n)||Math.abs(n)>1000000)||rounds<1||damage<0||rounds>1000000||damage>1000000||!Number.isSafeInteger(rounds)||!Number.isSafeInteger(damage)} onClick={()=>{
        const level=selected.levels?.length===1?selected.levels[0]:undefined;
-       const base=instanceParams({...(typeof level==='number'?{spellLevel:level}:{}),id:crypto.randomUUID(),ruleId:selected.id,name:selected.name,tags:selected.tags,durationType:'round',durationEndBehavior:'delete',duration:String(rounds),description:'',effects:[],active:true},{[selected.id]:{...selected.defaults,...selected.policy}});
+       const base=instanceParams({...(typeof level==='number'?{spellLevel:level}:{}),id:crypto.randomUUID(),ruleId:selected.id,name:selected.name,tags:selected.tags,durationType:'round',durationEndBehavior:'delete',duration:String(rounds),description:'',effects:[],active:true},{[selected.id]:{...selected.defaults,...selected.policy,roll,modifiers:mods}});
        add({...base,duration:String(rounds),maxDuration:String(rounds),turnDamage:damage});select('');search('');
      }}>Uygula</button>
      </>}

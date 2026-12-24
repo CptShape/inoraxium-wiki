@@ -1,0 +1,105 @@
+.folio .st-tabs,.folio :is(.st-title,.st-toolbar,.st-custom>div,.st-tools,.st-tags,.st-color>div,.st-import>div,.st-add header,.st-add nav,.st-editor nav,.st-card header){
+ display:flex;align-items:center;flex-wrap:wrap;gap:8px
+}
+.folio .st-tabs{margin:0 0 16px;gap:6px}
+.folio .st-tabs button,.folio .folio-body :is(.st-title,.st-tools,.st-custom,.st-import,.st-add header,.st-blank,.st-add nav,.st-editor nav,.st-color) button{
+ display:inline-flex;align-items:center;justify-content:center;gap:7px;border:1px solid #39495e;
+ font:500 13px/1.4 system-ui;background:#222d3c;color:#dbe6f3;border-radius:8px;padding:7px 11px
+}
+.folio .st-tabs button{background:var(--surface);color:#c4cfe0;border:1px solid transparent}
+.folio .st-tabs button[aria-pressed=true]{color:#a9f2df;background:#1b383c;border-color:#37605e}
+.folio .st-tabs button:hover{border-color:#bc9a65}
+.folio .st-tabs button small,.folio .st-title small,.folio .st-editor nav small{font-size:11px;color:var(--dim);font-weight:500}
+.folio :is(.st-tabs,.st-identity) i{display:inline-block;flex:none;border-radius:50%;height:8px;width:8px;box-shadow:0 0 0 1px #ffffff38}
+.folio .st-sheet{background:var(--surface);border:1px solid var(--edge);border-radius:12px;padding:20px}
+.folio .st-title h3{display:flex;align-items:center;gap:10px;margin-right:auto}
+.folio .st-title h3 small{font:600 12px system-ui;color:var(--gold);background:#273143;padding:4px 9px;border-radius:20px}
+.folio .st-toolbar{margin:16px 0}
+.folio .st-toolbar>.folio-lookup{flex:1 1 180px;min-width:0;height:38px}
+.folio .st-toolbar select,.folio .st-custom input,.folio .st-fields :is(input,select){padding:7px 10px;min-height:36px;font-size:13px}
+.folio .st-toolbar select{height:38px}
+.folio .st-categories{margin:0 0 16px}
+.folio .st-categories summary,.folio .st-editor summary{display:flex;align-items:center;gap:7px;cursor:pointer;color:#b4c4d9;font-size:13px}
+.folio :is(.st-categories,.st-editor details)>summary:after{content:'▾';font-size:12px}
+.folio :is(.st-categories,.st-editor details)[open]>summary:after{transform:rotate(180deg)}
+.folio .st-custom{display:grid;gap:8px;margin-top:12px}
+.folio .st-custom>div{max-width:550px}
+.folio .st-custom input:not([type=color]){flex:1 1 140px}
+.folio :is(.st-custom,.st-color) input[type=color]{width:36px;height:36px;border:1px solid #43546a;cursor:pointer;border-radius:8px;background:var(--well);padding:3px}
+.folio .st-list{display:grid;gap:9px;grid-template-columns:minmax(0,1fr)}
+.folio .st-list>p,.folio .st-blank{text-align:center;padding:32px 12px;color:var(--dim);border:1px dashed var(--edge);border-radius:10px}
+.folio .st-card{min-width:0;scroll-margin-top:170px;border:1px solid var(--edge);border-radius:10px;border-left:4px solid var(--st);background:linear-gradient(95deg,color-mix(in srgb,var(--st) 5%,var(--panel)),#1c2532 62%)}
+.folio .st-card:has(.st-editor){border-color:color-mix(in srgb,var(--st) 20%,var(--edge));border-left-color:var(--st)}
+.folio .st-card>header{padding:8px 14px;flex-wrap:nowrap;gap:15px}
+.folio .st-card .st-summary{display:flex;gap:16px;text-align:left;align-items:center;flex:1;min-width:0;padding:5px 0}
+.folio .st-card .st-summary[aria-expanded=true]>svg{transform:rotate(180deg)}
+.folio .st-card .st-summary>svg{color:var(--dim);flex:none}
+.folio .st-identity{display:grid;gap:4px;flex:1;overflow-wrap:anywhere;min-width:0}
+.folio .st-identity strong{font:600 15px/1.35 system-ui;color:var(--ink)}
+.folio .st-card[data-active=false] strong{color:var(--dim)}
+.folio .st-identity small{font:12px/1.4 system-ui}
+.folio .st-identity i{margin-right:6px}
+.folio .st-duration,.folio .st-toggle{display:inline-flex;align-items:center;gap:6px;font:500 12px system-ui}
+.folio .st-duration{max-width:35%;overflow-wrap:anywhere;color:#c4d1e3}
+.folio .st-duration svg,.folio .st-toggle svg{flex:none}
+.folio .st-toggle{justify-content:center;padding:6px;width:78px;background:var(--well);border-radius:8px;border:1px solid var(--edge);color:var(--dim)}
+.folio .st-editor{border-top:1px solid var(--edge);background:var(--surface);padding:14px;display:grid;grid-template-columns:minmax(0,1fr);gap:14px;border-radius:0 0 10px 8px}
+.folio .st-editor nav{padding-bottom:12px;border-bottom:1px solid var(--edge);gap:6px}
+.folio .folio-body .st-editor nav button{font-size:12px;padding:6px 10px}
+.folio .st-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:14px;align-items:end}
+.folio .st-fields:has(.st-color){grid-template-columns:1.4fr 1fr minmax(250px,1fr)}
+.folio .st-fields>label,.folio .st-color,.folio .st-editor>label{display:grid;min-width:0;gap:5px;color:var(--dim);font-size:12px}
+.folio .st-fields>label>span{font:500 12px/1.4 system-ui;letter-spacing:normal;text-transform:none}
+.folio .st-fields label :is(input,select),.folio .st-editor>label textarea{width:100%;min-width:0;font-weight:400}
+.folio .st-color>div{gap:8px}
+.folio .st-color code{font:12px monospace;color:#c2d1e3}
+.folio .folio-body .st-color button{font-size:12px;padding:6px 9px}
+.folio .st-fields .st-color input{padding:2px}
+.folio .st-tags span{padding:3px 9px;border-radius:7px;border:1px solid var(--edge);font-size:12px;color:var(--dim);overflow-wrap:anywhere}
+.folio .st-editor details .st-fields{margin-top:10px}
+.folio .st-editor .flex.justify-between{flex-wrap:wrap;gap:8px}
+.folio .st-editor .st-tools button:last-child:has(svg.lucide-trash-2){color:#f79e97}
+.folio .folio-body .st-overlay{margin:0!important;position:fixed;inset:0;display:grid;grid-template-columns:minmax(0,1fr);place-items:center;z-index:105;background:#060911c9;backdrop-filter:blur(5px);padding:14px}
+.folio .st-add{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);padding:20px;width:min(785px,100%);max-height:92dvh;overflow:auto;background:var(--surface);border-radius:16px;border:1px solid #415169;box-shadow:0 20px 70px #0007}
+.folio .st-add header span{color:var(--dim);font-size:13px}
+.folio .st-add header button{margin-left:auto}
+.folio .st-add nav{flex-wrap:nowrap}
+.folio .st-add nav button{flex:1}
+.folio .folio-body .st-add .folio-catalog{margin:0}
+.folio .st-add .folio-choices{max-height:min(43dvh,385px);grid-template-columns:repeat(auto-fit,minmax(min(285px,100%),1fr))}
+.folio .st-add .folio-apply>div{flex-basis:100%}
+.folio .st-add .folio-apply button{margin-left:auto}
+.folio .st-import,.folio .st-blank{display:grid;gap:14px}
+.folio .st-blank{justify-items:center}
+.folio .st-blank>svg{color:var(--gold)}
+.folio .st-import>div>label{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.folio .st-editor textarea,.folio .st-import textarea{padding:10px;line-height:1.5;resize:vertical}
+.folio .st-import input{max-width:100%}
+.folio .st-import [role=alert]{color:#ffa099;overflow-wrap:anywhere}
+.folio .st-import>button{justify-self:end}
+@container(max-width:850px){
+ .folio .st-fields:has(.st-color){grid-template-columns:repeat(2,minmax(0,1fr))}
+ .folio .st-color{grid-column:1/-1}
+}
+@container(max-width:620px){
+ .folio .st-tabs{gap:5px}
+ .folio .st-tabs button{font-size:12px;gap:5px;padding:6px 8px}
+ .folio .st-sheet,.folio .st-editor,.folio .st-add{padding:12px}
+ .folio .st-card>header{gap:8px;padding:8px}
+ .folio .st-card .st-summary{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px}
+ .folio .st-identity{grid-column:1;grid-row:1}
+ .folio .st-duration{grid-column:1;grid-row:2;max-width:100%}
+ .folio .st-summary>svg{grid-column:2;grid-row:1/3}
+ .folio .st-card .st-toggle{width:36px;height:36px;gap:0;font-size:0}
+ .folio .st-title h3{flex-basis:100%}
+ .folio .st-toolbar select{flex:auto}
+ .folio .st-fields:has(.st-color){grid-template-columns:minmax(0,1fr)}
+ .folio .st-add nav{gap:4px}
+ .folio .folio-body .st-add nav button{font-size:12px;padding:7px 4px;gap:4px}
+ .folio .st-add nav svg{display:none}
+ .folio .st-add .folio-apply input{width:100%}
+ .folio .st-add .folio-apply label{flex:1 1 110px}
+ .folio .st-editor :is(.grid,.flex)>*{min-width:0}
+ .folio .st-editor .flex{flex-wrap:wrap}
+ .folio .st-editor .grid[class*="grid-cols-"]{grid-template-columns:minmax(0,1fr)}
+}

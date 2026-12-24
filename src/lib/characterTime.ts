@@ -211,7 +211,7 @@ const buildScriptAppliedStatus = (
   localVariables: (template.localVariables || []).map(variable => ({ ...variable })),
   scripts: (template.scripts || []).map(script => ({ ...script })),
   active: true,
-  color: template.color || '#f59e0b',
+  color: template.color,customColor:template.customColor,
   hidden: template.hidden ?? false,
   folderId,
   scriptSourceConditionId: conditionId,

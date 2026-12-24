@@ -45,6 +45,7 @@ export interface CharacterDiceMacro {
 export type CharacterReplenishTrigger = 'custom' | 'short-rest' | 'long-rest' | 'battle' | 'round';
 
 export interface CharacterEntryFolder {
+  legacyStatusColor?: string;
   id: string;
   name: string;
   color: string;
@@ -374,6 +375,8 @@ export interface CharacterFeature extends Pick<CharacterStatus,'id'|'name'|'desc
 }
 export type WorldDate={day:string;month:string;year:string};
 export interface CharacterStatus {
+  customColor?: boolean;
+  categoryOverride?: boolean;
   ruleId?:string;
   contestWins?:number;contestLosses?:number;attackPenalty?:number;pool?:number;
   sustained?:boolean;

@@ -1,3 +1,4 @@
+import {statusCategories,statusRoots,statusDestination} from '../lib/statusCategories';
 import { useCharacterManager } from '../lib/useCharacterManager';
 import { useEffect, useRef, useState } from 'react';
 import { Package, Shield, Sparkles, SlidersHorizontal, Plus, Trash2, ClipboardPaste } from 'lucide-react';
@@ -40,9 +41,9 @@ export function HomebrewEntryDialog({ character, userId, original, field: initia
   const applyImport = (result: ReturnType<typeof parseHomebrewObjectImport>) => {
     const { entry, kind: nextKind, folderName } = result;
     const nextField = nextKind === 'item' ? field === 'generalItems' ? 'generalItems' : 'inventory' : nextKind === 'spell' ? 'spells' : 'statuses';
-    const nextFolders = nextField === 'inventory' ? character.inventoryFolders : nextField === 'spells' ? character.spellFolders : nextField === 'statuses' ? character.statusFolders : [];
+    const nextFolders = nextField === 'inventory' ? character.inventoryFolders : nextField === 'spells' ? character.spellFolders : nextField === 'statuses' ? statusRoots(statusCategories(character.statusFolders)) : [];
     setKind(nextKind); setField(nextField); setImported(entry);
-    setFolderId(nextFolders?.find(folder => folder.name === folderName)?.id || '');
+    setFolderId((nextField==='statuses'?statusDestination(nextFolders||[],folderName):nextFolders?.find(folder=>folder.name===folderName)?.id)||'');
     setImageUrl('homebrewImageUrl' in entry ? entry.homebrewImageUrl || '' : '');
     setHidden(entry.hidden || false); setActive('active' in entry ? entry.active !== false : true);
     setSchool('magicSchool' in entry ? entry.magicSchool : '');
@@ -66,7 +67,7 @@ export function HomebrewEntryDialog({ character, userId, original, field: initia
       setPasteOpen(true);
     } finally { setImporting(false); }
   };
-  const folders = field === 'inventory' ? character.inventoryFolders : field === 'spells' ? character.spellFolders : field === 'statuses' ? character.statusFolders : [];
+  const folders = field === 'inventory' ? character.inventoryFolders : field === 'spells' ? character.spellFolders : field === 'statuses' ? statusRoots(statusCategories(character.statusFolders)) : [];
   const save = async (draft: HomebrewEntry) => {
     if (locked.current || importing || pendingImport || pasteOpen) return;
     setError('');
@@ -103,7 +104,7 @@ export function HomebrewEntryDialog({ character, userId, original, field: initia
     {!kind ? <div className="hb-kind-list">{([{ id: 'item', label: 'Item', icon: Package }, { id: 'spell', label: 'Spell', icon: Sparkles }, { id: 'status', label: 'Status', icon: Shield }, { id: 'attribute', label: 'Attribute', icon: SlidersHorizontal }] as const).map(option => <button type="button" key={option.id} disabled={formBusy} onClick={() => choose(option.id)}><option.icon size={26} />{option.label}</button>)}</div> : <div onChangeCapture={() => setDirty(true)} onClickCapture={e => { if ((e.target as HTMLElement).closest('button') && !(e.target as HTMLElement).closest('.hb-confirm-row')) setDirty(true); }}>
       <fieldset disabled={formBusy} className="border-0 p-0 m-0"><div className="hb-form-grid">
         {kind === 'item' && <label>Item type<select disabled={Boolean(base)} value={field} onChange={e => { setField(e.target.value as HomebrewEntryField); setFolderId(''); }}><option value="inventory">Equipment</option><option value="generalItems">General Item</option></select></label>}
-        {kind !== 'attribute' && field !== 'generalItems' && <label>Folder<select value={folderId} onChange={e => setFolderId(e.target.value)}><option value="">Unfoldered</option>{(folders || []).map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}{folderId && !folders?.some(f => f.id === folderId) && <option value={folderId}>Missing folder</option>}</select></label>}
+        {kind !== 'attribute' && field !== 'generalItems' && <label>Folder<select value={folderId} onChange={e => setFolderId(e.target.value)}><option value="">{field==='statuses'?'Uncategorised':'Unfoldered'}</option>{(folders || []).map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}{folderId && !folders?.some(f => f.id === folderId) && <option value={folderId}>Missing folder</option>}</select></label>}
         {kind !== 'attribute' && kind !== 'status' && <label>Image URL<input value={imageUrl} onChange={e => setImageUrl(e.target.value)} placeholder="https://..." /></label>}
         {kind === 'spell' && <label>Magic School<input value={school} onChange={e => setSchool(e.target.value)} /></label>}
         {kind === 'status' && <label className="hb-checkbox"><input type="checkbox" checked={active} onChange={e => setActive(e.target.checked)} />Active</label>}
