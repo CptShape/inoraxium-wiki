@@ -1,0 +1,147 @@
+/* Attribute cards follow the same rhythm and colors as resource meters. */
+.folio .at-system{color:var(--dim);font-size:13px}
+.folio .folio-body .at-main{gap:14px;margin:0}
+.folio .at-main .hero-stats{grid-template-columns:repeat(3,minmax(0,1fr))}
+.folio .folio-body .at-main .hero-stats section,.folio .at-card{
+ --tone:var(--gold);
+ display:grid;align-content:start;gap:14px;min-width:0;padding:14px 16px;
+ border:1px solid var(--edge);border-radius:11px;
+ background:linear-gradient(110deg,color-mix(in srgb,var(--tone) 6%,var(--panel)),#192230)!important;
+}
+.folio .at-card[data-color=mint]{--tone:#7bd7ba}
+.folio .at-card[data-color=red]{--tone:#f19591}
+.folio .at-card[data-color=blue]{--tone:#95c7fa}
+.folio .at-main .hero-stats section{container-type:inline-size}
+.folio :is(.at-main .hero-stats,.at-card) header{display:flex;align-items:center;gap:8px;min-width:0}
+.folio :is(.at-main .hero-stats,.at-card) header>svg{color:var(--tone);flex:none}
+.folio .at-main .hero-stats header strong{color:var(--ink);overflow-wrap:anywhere}
+.folio .at-main .hero-stats header span{font-size:12px;color:var(--dim)}
+.folio .folio-body .at-main .hero-stats header button:not([aria-pressed]){background:none!important;border:0!important;color:var(--tone)!important;margin-left:auto;padding:0;font-weight:700;font-size:18px}
+.folio .at-main .hero-stats footer{display:flex;align-items:center;gap:7px}
+.folio .at-main .hero-stats footer fieldset{margin-right:auto}
+.folio .at-main .hero-stats footer button{height:32px;padding:4px 8px;font-size:12px}
+.folio .at-main .cs-step{margin:0;gap:4px}
+.folio .at-main .cs-step input{width:54px;height:32px;padding:4px;font-weight:600}
+.folio .at-main .cs-step button{width:30px;padding:0;height:32px}
+.folio .at-main .cs-step button:disabled{opacity:.48}
+.folio .at-main .cs-lineage{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(290px,100%),1fr));align-items:center}
+.folio .at-main .cs-lineage>:is(.cs-between,small){grid-column:1/-1}
+.folio .at-main .cs-class{padding:8px 10px;gap:6px;border-radius:8px;background:var(--panel)}
+.folio .at-main .cs-class>span{overflow-wrap:anywhere}
+.folio .at-main .cs-class>button{padding:6px}
+.folio .at-main .cs-lineage select{height:38px}
+.folio .cs-core.at-main .at-progress:not(.cs-lineage){
+ display:grid;grid-template-columns:minmax(168px,.75fr) minmax(175px,1fr) minmax(275px,1.45fr);
+ align-items:stretch;gap:18px;padding:16px;background:var(--panel);border-radius:11px;border:1px solid var(--edge)
+}
+.folio .at-progress>div{display:grid;align-content:space-between;gap:10px;min-width:0;font-size:13px}
+.folio .at-progress>div+div{border-left:1px solid #384556;padding-left:18px}
+.folio .at-progress .at-level span{color:var(--dim);font-size:12px}
+.folio .at-main .at-progress label{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.folio .at-progress label input{width:62px;height:32px;text-align:center;padding:3px;appearance:textfield}
+.folio .at-progress input::-webkit-inner-spin-button{appearance:none}
+.folio .at-main .at-progress progress{height:7px;margin:7px 0;align-self:center}
+.folio .at-progress .at-budget b{color:var(--accent);font-size:16px}
+.folio .at-budget>div:last-child>span{color:var(--accent);font-size:12px}
+.folio .at-main .at-progress .cs-over :is(b,span){color:#ff938c}
+.folio .folio-attributes{margin-block:12px 4px}
+.folio .folio-attributes>.folio-title{flex-wrap:wrap}
+.folio .folio-attributes>.folio-title h3{margin-right:auto}
+.folio .folio-attributes>.folio-title button,.folio .at-tools button,.folio .at-roll,.folio .at-result button{
+ display:inline-flex;align-items:center;justify-content:center;gap:6px;
+ color:var(--ink);padding:7px 12px;font-size:13px;border-radius:8px;background:#222e40;border:1px solid #39485c
+}
+.folio .at-base{display:flex;align-items:center;gap:10px}
+.folio .at-base input{width:78px;padding:5px 8px}
+.folio .at-filter{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin:0 0 16px}
+.folio .at-filter>div{flex:1 1 250px;width:auto}
+.folio .at-filter :is(select,input){height:36px;font-size:13px}
+.folio .at-filter select{padding:4px 9px;max-width:100%}
+.folio .at-grid{
+ display:grid;align-items:start;gap:12px;
+ grid-template-columns:repeat(auto-fill,minmax(min(100%,max(295px,(100% + 12px)/var(--cols) - 12px)),1fr))
+}
+.folio .at-card{container-type:inline-size}
+.folio .folio-body .at-card header{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:6px}
+.folio .at-card header>input{width:100%;padding:4px 8px}
+.folio .at-card header button:not(.at-name){display:grid;place-items:center;width:30px;height:30px;color:var(--dim);border:1px solid var(--edge);border-radius:8px}
+.folio .at-card header button[aria-expanded=true]{color:var(--gold);border-color:#b89c65}
+.folio .at-card .at-name{text-align:left;overflow-wrap:anywhere;white-space:normal;line-height:1.4;font-weight:600;color:var(--ink);font-size:14px}
+.folio .at-card .at-name svg{display:inline-block;vertical-align:baseline;margin-left:6px;color:var(--dim)}
+.folio .at-fields{display:flex;gap:10px;align-items:end;flex-wrap:wrap}
+.folio .at-fields>label,.folio .at-settings>label{display:grid;gap:5px;min-width:0;flex:1 1 95px}
+.folio .at-fields>label:has(input){flex-basis:125px}
+.folio .at-fields :is(input,select),.folio .at-settings>label input{width:100%;height:36px;padding:5px 8px;font-size:13px}
+.folio .at-result{display:grid;gap:5px;text-align:center;max-width:45%;color:var(--dim);font-size:12px}
+.folio .at-result :is(b,button){min-width:50px;min-height:36px;font-size:15px;color:var(--tone);font-weight:650;overflow-wrap:anywhere;padding:5px 10px}
+.folio .at-roll{height:36px;color:var(--gold)}
+.folio .at-preview{display:flex;align-items:center;gap:9px;border-top:1px solid var(--edge);padding-top:10px;font-size:13px;color:var(--dim)}
+.folio .at-preview span:first-child{margin-right:auto}
+.folio .at-preview b{color:var(--tone);font-size:15px}
+.folio .at-settings{display:grid;gap:10px;border-top:1px solid var(--edge);padding-top:12px}
+.folio .at-tools{display:flex;flex-wrap:wrap;gap:6px}
+.folio .at-tools button{font-size:12px;padding:6px 8px}
+.folio .at-tools button:last-child{margin-left:auto;color:#ffaba5}
+.folio .at-tools button:disabled{opacity:.45}
+.folio .at-card>div.relative{justify-self:end}
+.folio .at-card>div.relative>div{max-width:90cqw}
+.folio .folio-body .at-natural{display:grid;grid-template-columns:1fr auto;gap:10px 16px;padding:16px;background:var(--panel)!important}
+.folio .folio-body .at-natural>button{grid-area:1/2;margin:0;font-size:12px}
+.folio .folio-body .at-natural :is(p,fieldset){margin:0;grid-column:1/-1}
+.folio .cs-overlay:has(.at-dialog){grid-template-columns:minmax(0,1fr)}
+.folio .at-dialog{grid-template-columns:minmax(0,1fr);max-width:calc(100vw - 24px);overflow-wrap:anywhere;background:var(--surface);border:1px solid #41516a;color:var(--ink);gap:16px}
+.folio .at-dialog :is(button,input,code){background:var(--well);border-color:#3b4b61;color:var(--ink);overflow-wrap:anywhere}
+.folio .at-dialog .at-current{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:16px;border-radius:10px;background:var(--panel)}
+.folio .at-current progress{width:100%;height:7px}
+.folio .at-current .folio-step{gap:8px;min-width:0}
+.folio .at-dialog code{display:block;padding:10px 12px;border-radius:8px;white-space:pre-wrap;font-size:13px}
+.folio .at-dialog .cs-chips:empty{display:none}
+.folio .at-dialog .cs-chips button{white-space:normal}
+.folio .at-dialog .cs-between>h2{flex:1;min-width:0}
+.folio .at-current .folio-step input{flex:1;text-align:center;font-size:17px;font-weight:600}
+.folio .at-current .folio-step button{width:40px;height:40px}
+@container (max-width:990px){
+ .folio .at-main .hero-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container (max-width:790px){
+ .folio .cs-core.at-main .at-progress:not(.cs-lineage){grid-template-columns:1fr 1fr;gap:12px}
+ .folio .at-progress .at-budget{grid-column:1/-1;border:0;border-top:1px solid var(--edge);padding:10px 0 0}
+ .folio .at-filter>div{flex-basis:100%}
+ .folio .at-filter select{flex:1 1 auto}
+}
+@container (max-width:600px){
+ .folio .at-main .hero-stats{grid-template-columns:minmax(0,1fr)}
+ .folio .folio-body .at-natural{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between}
+ .folio .at-natural fieldset{width:100%}
+ .folio .at-progress>div+div.at-xp{padding-left:10px}
+ .folio .at-main .at-progress .at-level .cs-between{gap:4px}
+ .folio .at-level .cs-between strong svg{display:none}
+ .folio .folio-attributes>.folio-title:has(.at-base){display:grid;grid-template-columns:1fr auto}
+ .folio .folio-attributes>.folio-title .at-base{grid-column:1/-1;grid-row:2}
+ .folio .folio-attributes>.folio-title .at-base input{flex:1}
+ .folio .at-natural button{order:-1}
+ .folio .at-natural h3{order:-2}
+ .folio .folio-body .at-natural>button{font-size:11px;padding:6px}
+ .folio .at-natural .cs-fields{display:grid;grid-template-columns:1fr 1.3fr;gap:8px}
+ .folio .at-natural .cs-fields>*{min-width:0}
+ .folio .at-natural .cs-fields :is(input,select){width:100%;font-size:12px}
+ .folio .at-main .at-progress .at-level .cs-step input{width:44px}
+ .folio .at-filter{gap:6px}
+ .folio .at-filter select{font-size:12px;padding:4px}
+}
+@container (max-width:365px){
+ .folio .at-fields:has(.at-roll){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .folio .at-fields:has(.at-roll) .at-result{display:flex;align-items:center;gap:8px;max-width:100%;justify-content:space-between}
+ .folio .at-fields:has(.at-roll) .at-result button{flex:1}
+}
+@container (max-width:350px){
+ .folio .cs-core.at-main .at-progress:not(.cs-lineage){grid-template-columns:1fr}
+ .folio .at-progress>div+div.at-xp{padding:0;border:0}
+}
+@container (max-width:270px){
+ .folio .at-main .hero-stats footer{flex-wrap:wrap}
+ .folio .at-main .hero-stats footer fieldset{flex:1 0 100%}
+ .folio .at-main .hero-stats footer>button{flex:1}
+ .folio .at-card header>svg{display:none}
+ .folio .folio-body .at-card header{grid-template-columns:minmax(0,1fr) auto auto}
+}

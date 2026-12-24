@@ -20,7 +20,8 @@ import {DeathRuleEditor} from './EventEditor';
 import { copyCombos, copyPins, type ActionCombo } from '../lib/actionCombos';
 import { useLiveSheet } from '../lib/useLiveSheet';
 import type { SheetEdit } from '../lib/sheetEdit';
-import { resistanceLabel, afterResistance } from '../lib/resistance';
+import {AttributeCard} from './AttributeCard';
+import './sheetAttributes.css';
 import { ResistanceList } from './ResistanceList';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Roster, defaultFilter, PlayDesk, Portrait, ActionButtons, actionTitle, actionKey, type CastReport, type ActionRef } from './CharacterDesk';
@@ -3077,13 +3078,6 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     const [item] = next.splice(index, 1);
     next.splice(targetIndex, 0, item);
     return next;
-  };
-
-  const cycleSkillProficiency = (mode?: SkillAttribute['proficiencyMode']): SkillAttribute['proficiencyMode'] => {
-    if (!mode || mode === 'none') return 'half';
-    if (mode === 'half') return 'proficient';
-    if (mode === 'proficient') return 'expertise';
-    return 'none';
   };
 
   const getDisplaySlotKey = (row: number, column: number) => `${row}:${column}`;
@@ -7533,13 +7527,6 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
         .sort((left, right) => left.referenceId.localeCompare(right.referenceId));
 
 
-      const PROFICIENCY_STYLES: Record<NonNullable<SkillAttribute['proficiencyMode']>, { label: string; icon: React.ReactNode; className: string }> = {
-        none: { label: 'No Proficiency', icon: <X size={14} />, className: 'bg-stone-900/60 border-stone-700 text-stone-400' },
-        half: { label: 'Half Proficiency', icon: <Shield size={14} />, className: 'bg-sky-900/30 border-sky-500/40 text-sky-200 shadow-[0_0_14px_rgba(56,189,248,0.28)]' },
-        proficient: { label: 'Proficient', icon: <Check size={14} />, className: 'bg-emerald-900/30 border-emerald-500/40 text-emerald-200 shadow-[0_0_14px_rgba(52,211,153,0.28)]' },
-        expertise: { label: 'Expertise', icon: <Star size={14} />, className: 'bg-amber-900/40 border-amber-400/50 text-amber-100 shadow-[0_0_18px_rgba(251,191,36,0.35)]' },
-      };
-
       const jumpToHistorySource = (anchorId: string) => {
         const element = document.getElementById(anchorId);
         if (element) {
@@ -8460,255 +8447,82 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
       };
 
     const renderAttributeSection = (
-      title: string,
-      items: (CustomAttribute | SkillAttribute)[],
-      setItems: React.Dispatch<React.SetStateAction<any[]>>,
-      idPrefix: string,
-      options?: { skillMode?: boolean; sectionKey: keyof CharacterAttributeSectionModes; subTab: AttributeSheetSubTab; resistanceMode?: boolean }
-    ) => (
-      <div className="folio-attributes mb-8">
-        <div className="flex items-center justify-between border-b border-amber-800/30 pb-2 mb-4">
-          <h3 className="text-xl font-bold text-amber-300" style={{ fontFamily: "'Cinzel', serif" }}>{title}</h3>
-          <div className="flex items-center gap-2">
-            {options?.resistanceMode && (
-              <div className="flex items-center gap-2 rounded-lg border border-emerald-800/25 bg-emerald-950/10 px-2 py-1">
-                <label className="text-[11px] text-emerald-300 uppercase tracking-[0.16em]">Base</label>
-                <input
-                  type="number"
-                  value={resistancePreviewBase}
-                  onChange={(e) => setResistancePreviewBase(e.target.value)}
-                  className="w-24 bg-stone-950/70 border border-emerald-800/30 rounded px-2 py-1 text-xs font-mono text-emerald-100 focus:outline-none focus:border-emerald-500/50"
-                />
-              </div>
-            )}
-            {options?.subTab && renderAttributeSearch(options.subTab)}
-            <div className="flex items-center gap-2">
-              <label className="text-[11px] text-stone-400 uppercase tracking-[0.18em]">Cols</label>
-              <input
-                type="number"
-                min={1}
-                max={6}
-                value={attributeSectionColumns[options?.sectionKey || 'main']}
-                onChange={(e) => updateAttributeSectionColumns(options?.sectionKey || 'main', parseInt(e.target.value, 10) || 1)}
-                className="w-14 bg-stone-900/60 border border-stone-800 rounded px-2 py-1 text-xs text-amber-100 focus:outline-none"
-              />
-            </div>
-            <div className="flex items-center rounded border border-amber-800/30 overflow-hidden">
-              {[
-                { key: 'all', label: 'Show All' },
-                { key: 'favorites', label: 'Show only Favorites' },
-                { key: 'hidden', label: 'Hide' },
-              ].map((mode) => (
-                <button
-                  key={mode.key}
-                  onClick={() => setAttributeSectionModes(prev => ({ ...prev, [options?.sectionKey || 'main']: mode.key as 'all' | 'favorites' | 'hidden' }))}
-                  className={`px-2 py-1 text-[11px] cursor-pointer ${attributeSectionModes[options?.sectionKey || 'main'] === mode.key ? 'bg-amber-900/40 text-amber-200' : 'bg-stone-900/40 text-stone-400 hover:text-amber-200'}`}
-                >
-                  {mode.label}
-                </button>
-              ))}
-            </div>
-            <button
-              onClick={() => setItems([
-                ...items,
-                options?.skillMode
-                  ? { id: `${idPrefix}_${Date.now().toString(36)}`, name: 'New Skill', value: '0', proficiencyMode: 'none', linkedMainAttributeId: '' }
-                  : {
-                    id: `${idPrefix}_${Date.now().toString(36)}`,
-                    name: options?.resistanceMode ? 'New Resistance' : 'New Attribute',
-                    value: options?.resistanceMode ? '0' : '10',
-                  },
-              ])}
-              className="px-2 py-1 bg-amber-900/40 border border-amber-800/40 rounded text-xs text-amber-200 hover:bg-amber-900/60 cursor-pointer"
-            >
-              + Add
-            </button>
-          </div>
+      title:string, items:SkillAttribute[], setItems:React.Dispatch<React.SetStateAction<SkillAttribute[]>>,
+      idPrefix:string, options:{skillMode?:boolean; sectionKey:keyof CharacterAttributeSectionModes; subTab:AttributeSheetSubTab; resistanceMode?:boolean}
+    ) => {
+      const {sectionKey,subTab,skillMode,resistanceMode}=options;
+      const mode=attributeSectionModes[sectionKey];
+      const base=Number(resistancePreviewBase)||0;
+      const visible=items.map((attr,index)=>({attr,index})).filter(({attr})=>
+        (!core||subTab!=='other'||!protectedId(attr.id))&&
+        (!skillMode||!skillGroup||(attr.linkedMainAttributeId||'none')===skillGroup)&&
+        (mode==='all'||attr.favorite)&&matchesAttributeSearch(attr,subTab));
+      const add=()=>{
+        const attr={id:idPrefix+'_'+Date.now().toString(36),name:skillMode?'New Skill':resistanceMode?'New Resistance':'New Attribute',
+          value:skillMode||resistanceMode?'0':'10',favorite:mode==='favorites',
+          ...(skillMode?{proficiencyMode:'none' as const,linkedMainAttributeId:skillGroup==='none'?'':skillGroup}:{})};
+        setItems([...items,attr]);
+        setAttributeSearchValue(subTab,'');
+        if(mode==='hidden')setAttributeSectionModes(prev=>({...prev,[sectionKey]:'all'}));
+        requestAnimationFrame(()=>document.getElementById('sheet-attr-'+idPrefix+'-'+attr.id)?.scrollIntoView({block:'nearest'}));
+      };
+      return <div className="folio-attributes">
+        <div className="folio-title">
+          <h3>{title}</h3>
+          {skillMode&&core&&<button className="at-prof" onClick={()=>inspect('proficiency')}>Proficiency · {finalContext.proficiency}</button>}
+          {resistanceMode&&<label className="at-base">Base damage<input type="number" min={0} value={resistancePreviewBase} onChange={e=>setResistancePreviewBase(e.target.value)}/></label>}
+          {isCharacterOwner&&<button className="hero-btn" onClick={add}><Plus size={15}/> Add</button>}
         </div>
-
-        {attributeSectionModes[options?.sectionKey || 'main'] !== 'hidden' && (
-        <div
-          className="grid gap-3 mb-4"
-          style={{ gridTemplateColumns: `repeat(${attributeSectionColumns[options?.sectionKey || 'main']}, minmax(0, 1fr))` }}
-        >
-          {items
-            .filter(attr=>!core||options?.subTab!=='other'||!protectedId(attr.id))
-            .filter(attr=>!options?.skillMode||!skillGroup||((attr as SkillAttribute).linkedMainAttributeId||'none')===skillGroup)
-            .filter(attr => attributeSectionModes[options?.sectionKey || 'main'] === 'all' || attr.favorite)
-            .filter(attr => matchesAttributeSearch(attr, options?.subTab || 'main'))
-            .map((attr, idx, filteredItems) => {
-            const actualIndex = items.findIndex(item => item.id === attr.id);
-            const evalVal = finalContext[attr.id] || 0;
-            const displayValue = formatAttributeOutput(attr.id, evalVal);
-            const resistanceMode = !!options?.resistanceMode;
-            const resistanceValueClass = evalVal >= 0 ? 'text-emerald-300' : 'text-rose-300';
-            const resistanceDisplayValue = resistanceLabel(evalVal, immunities.has(attr.id));
-            const resistanceBaseValue = evalCharFormula(resistancePreviewBase || '0', finalContext);
-            const resistanceAppliedValue = afterResistance(resistanceBaseValue, evalVal);
-            const resistanceAppliedDisplayValue = Number.isInteger(resistanceAppliedValue)
-              ? resistanceAppliedValue.toString()
-              : resistanceAppliedValue.toFixed(2).replace(/\.?0+$/, '');
-            const skillMode = options?.skillMode;
-            const proficiencyMode = skillMode ? ((attr as SkillAttribute).proficiencyMode || 'none') : 'none';
-            const proficiencyStyle = PROFICIENCY_STYLES[proficiencyMode as NonNullable<SkillAttribute['proficiencyMode']>];
-
-            return (
-                <div id={`sheet-attr-${idPrefix}-${attr.id}`} key={idx} className="bg-amber-950/20 border border-amber-800/20 rounded-xl p-3 flex flex-col gap-2 shadow-lg">
-                  <div className="flex items-center justify-between gap-2">
-                  <input
-                    type="text"
-                    value={attr.name}
-                    onChange={(e) => {
-                      const next = [...items];
-                      next[actualIndex].name = e.target.value;
-                      setItems(next);
-                    }}
-                    className="bg-transparent text-sm font-bold text-amber-300 focus:outline-none border-b border-transparent focus:border-amber-600/50 w-24"
-                  />
-                  <input
-                    type="text"
-                    hidden={!advanced&&!!core} value={attr.id} readOnly={protectedId(attr.id)}
-                    onChange={(e) => {
-                      const next = [...items];
-                      const id=e.target.value.replace(/[^a-zA-Z0-9_-]/g, '');
-                              if(protectedId(id)||protectedBar(id)||core&&mainIds.some(k=>id===k+'_mod'))return;
-                              next[actualIndex]={...next[actualIndex],id};
-                      setItems(next);
-                    }}
-                    className="bg-transparent text-xs font-mono text-emerald-400 focus:outline-none border-b border-transparent focus:border-amber-600/50 w-16"
-                    placeholder="id"
-                  />
-                  <button
-                    onClick={() => {
-                      const nextFavorite = !attr.favorite;
-                      const next = [...items];
-                      next[actualIndex] = { ...next[actualIndex], favorite: nextFavorite };
-                      setItems(next);
-                      syncDisplayStatFavorite(attr.id, nextFavorite);
-                    }}
-                    className={`p-1 rounded border cursor-pointer ${attr.favorite ? 'bg-amber-400/20 border-amber-300/50 text-amber-100 shadow-[0_0_12px_rgba(251,191,36,0.28)]' : 'border-stone-700 text-stone-500 hover:text-amber-300'}`}
-                    title={attr.favorite ? 'Remove from display favorites' : 'Add to display favorites'}
-                  >
-                    <Star size={14} fill={attr.favorite ? 'currentColor' : 'none'} />
-                  </button>
-                  <button
-                    onClick={() => setOpenAttributeOptionsId(current => current === attr.id ? null : attr.id)}
-                    className={`p-1 rounded border cursor-pointer ${openAttributeOptionsId === attr.id ? 'bg-amber-900/40 border-amber-500/50 text-amber-100' : 'border-stone-700 text-stone-500 hover:text-amber-300'}`}
-                    title="Override and value label options"
-                  >
-                    <Settings size={14} />
-                  </button>
-                  <button
-                    onClick={() => setItems(moveListItem(items as any[], attr.id, 'up'))}
-                    disabled={idx === 0}
-                    className="p-1 text-stone-500 hover:text-amber-300 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
-                  >
-                    <ArrowUp size={14} />
-                  </button>
-                  <button
-                    onClick={() => setItems(moveListItem(items as any[], attr.id, 'down'))}
-                    disabled={idx === filteredItems.length - 1}
-                    className="p-1 text-stone-500 hover:text-amber-300 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
-                  >
-                    <ArrowDown size={14} />
-                  </button>
-                  <button disabled={protectedId(attr.id)} hidden={protectedId(attr.id)}
-                    onClick={() => {
-                      setItems(items.filter(item => item.id !== attr.id));
-                      syncDisplayStatFavorite(attr.id, false);
-                    }}
-                    className="text-stone-600 hover:text-red-400 cursor-pointer"
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                  </div>
-                  {(advanced||!core)&&!protectedId(attr.id)&&renderAttributeOptionsEditor(attr, items, setItems, actualIndex)}
-                  <div className="flex items-center justify-end">
-                    {attr.id && (core?<button className="text-amber-300 text-xs" onClick={()=>inspect(attr.id)}>Bonus dökümü</button>:renderAttributeHistory(attr.id))}
-                  </div>
-                  <div className="flex items-center justify-end">
-                  {skillMode ? (
-                    <select
-                      value={(attr as SkillAttribute).linkedMainAttributeId || ''}
-                      onChange={(e) => {
-                        const next = [...items] as SkillAttribute[];
-                        next[actualIndex] = {
-                          ...next[actualIndex],
-                          linkedMainAttributeId: e.target.value,
-                          value: next[actualIndex].value || '0',
-                        };
-                        setItems(next);
-                      }}
-                      className="mr-auto min-w-36 bg-stone-900/60 border border-stone-800 rounded px-2 py-1 text-sm text-amber-100 focus:outline-none"
-                    >
-                      <option value="">No Main Attribute</option>
-                      {mainAttrs.map((mainAttr) => (
-                        <option key={mainAttr.id} value={mainAttr.id}>
-                          {mainAttr.name || mainAttr.id} ({mainAttr.id}_mod)
-                        </option>
-                      ))}
-                    </select>
-                  ) : resistanceMode ? (
-                    <>
-                    <input type="text" value={attr.value} placeholder="0 / immune" aria-label={'Resistance ' + attr.name}
-                      title="Yüzde, formül, immune veya immunity" className="w-24 rounded bg-stone-900 p-2"
-                      onChange={e=>setItems(items.map((item,i)=>i===actualIndex ? {...item,value:e.target.value} : item))}/>
-                    <div className="mr-auto flex flex-col rounded-lg border border-emerald-800/25 bg-black/25 px-3 py-2">
-                      <span className="text-[10px] uppercase tracking-[0.16em] text-stone-500">After Resistance</span>
-                      <span className={`font-mono text-lg font-bold ${resistanceAppliedValue <= resistanceBaseValue ? 'text-emerald-300' : 'text-rose-300'}`}>
-                        {resistanceAppliedDisplayValue}
-                      </span>
-                    </div></>
-                  ) : (
-                    <input
-                      type="text"
-                      value={attr.value} readOnly={protectedId(attr.id)&&!['armor_max','armor_type'].includes(attr.id)}
-                      onChange={(e) => {
-                        const next = [...items];
-                        next[actualIndex].value = e.target.value;
-                        setItems(next);
-                      }}
-                      className="bg-stone-900/60 border border-stone-800 rounded px-2 py-1 text-sm font-mono text-amber-100 w-24 focus:outline-none mr-auto"
-                    />
-                  )}
-                  {skillMode && (
-                    <button
-                      onClick={() => rollAttributeCheck(`${attr.name || 'Skill'} Check`, `1d20 + @${attr.id}`, `${attr.name || 'Skill'} skill check`)}
-                      className="mr-2 flex items-center gap-1 px-2.5 py-1.5 bg-amber-700/40 text-amber-200 rounded border border-amber-600/40 hover:bg-amber-700/60 transition-colors text-xs font-bold cursor-pointer"
-                    >
-                      <Dices size={12} /> Roll
-                    </button>
-                  )}
-                  {skillMode && (
-                    <button
-                      onClick={() => {
-                        const next = [...items] as SkillAttribute[];
-                        next[actualIndex] = { ...next[actualIndex], proficiencyMode: cycleSkillProficiency(next[actualIndex].proficiencyMode) };
-                        setItems(next);
-                      }}
-                      className={`mr-3 inline-flex items-center gap-1 px-2.5 py-1.5 rounded border text-xs font-bold cursor-pointer transition-all ${proficiencyStyle.className}`}
-                      title={proficiencyStyle.label}
-                    >
-                      {proficiencyStyle.icon}
-                      <span className="hidden sm:inline">{proficiencyStyle.label}</span>
-                    </button>
-                  )}
-                  <span className={`text-lg font-bold font-mono ${resistanceMode ? resistanceValueClass : 'text-amber-200'}`}>
-                    {resistanceMode ? resistanceDisplayValue : displayValue}
-                  </span>
-                </div>
-              </div>
-            );
+        <div className="at-filter">
+          {renderAttributeSearch(subTab,'Search '+title.toLowerCase()+'…')}
+          {skillMode&&core&&<select aria-label="Skill grubu" value={skillGroup} onChange={e=>groupSkills(e.target.value)}>
+            <option value="">Tüm yetenekler</option>{mainAttrs.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}<option value="none">Bağımsız</option>
+          </select>}
+          <select aria-label={title+' visibility'} value={mode} onChange={e=>setAttributeSectionModes(prev=>({...prev,[sectionKey]:e.target.value}))}>
+            <option value="all">Show all</option><option value="favorites">Favorites</option><option value="hidden">Hide</option>
+          </select>
+          <select aria-label={title+' columns'} value={attributeSectionColumns[sectionKey]} onChange={e=>updateAttributeSectionColumns(sectionKey,Number(e.target.value))}>
+            {[1,2,3,4,5,6].map(n=><option key={n} value={n}>{n} {n===1?'column':'columns'}</option>)}
+          </select>
+        </div>
+        {mode!=='hidden'&&<div className="at-grid" style={{'--cols':attributeSectionColumns[sectionKey]} as React.CSSProperties}>
+          {!visible.length&&<p role="status">No matching entries.</p>}
+          {visible.map(({attr,index},i)=>{
+            const locked=protectedId(attr.id);
+            const total=finalContext[attr.id]||0;
+            const patch=(values:Partial<SkillAttribute>)=>{
+              const id=values.id;
+              if(id!==undefined){
+                if(protectedId(id)||protectedBar(id)||core&&mainIds.some(k=>id===k+'_mod'))return;
+                setOpenAttributeOptionsId(id);
+              }
+              setItems(items.map((item,j)=>j===index?{...item,...values}:item));
+            };
+            const swap=(pos:number)=>{
+              const copy=[...items],other=visible[pos].index;
+              [copy[index],copy[other]]=[copy[other],copy[index]];
+              setItems(copy);
+            };
+            return <AttributeCard key={index} section={idPrefix} attr={attr} main={skillMode?mainAttrs:undefined}
+              resistance={resistanceMode?{base:Math.max(0,base),immune:immunities.has(attr.id)}:undefined}
+              output={formatAttributeOutput(attr.id,total)} total={total} editable={isCharacterOwner&&!locked}
+              advanced={advanced||!core} expanded={openAttributeOptionsId===attr.id}
+              toggle={()=>setOpenAttributeOptionsId(current=>current===attr.id?null:attr.id)}
+              change={patch} favorite={()=>{patch({favorite:!attr.favorite});syncDisplayStatFavorite(attr.id,!attr.favorite)}}
+              up={i?()=>swap(i-1):undefined} down={i<visible.length-1?()=>swap(i+1):undefined}
+              remove={()=>{setItems(items.filter((_,j)=>j!==index));syncDisplayStatFavorite(attr.id,false);setOpenAttributeOptionsId(null)}}
+              detail={core?()=>inspect(attr.id):undefined} history={!core&&renderAttributeHistory(attr.id)}
+              options={(advanced||!core)&&renderAttributeOptionsEditor(attr,items,setItems,index)}
+              roll={()=>rollAttributeCheck((attr.name||'Skill')+' Check','1d20 + @'+attr.id,(attr.name||'Skill')+' skill check')}/>;
           })}
-        </div>
-        )}
-      </div>
-    );
+        </div>}
+      </div>;
+    };
 
     return (
       <StatusChoices.Provider value={statusChoices}>
       <div ref={sheetRoot} data-page={activeSheetTab==='bio'?activeBioSubTab:activeSheetTab==='attributes'?activeAttributeSubTab:activeSheetTab} className={`folio sheet-workspace w-full text-[15px] ${activeSheetTab === 'bio' && activeBioSubTab === 'sprites' ? 'character-sheet--sprites' : ''}`}>
-        {view&&detail&&<StatDialog {...view} id={detail} close={()=>inspect('')} formula={modFormula} history={attributeEffectHistory}/>}
+        {view&&detail&&<StatDialog {...view} id={detail} change={isCharacterOwner&&!castBusy?changeBar:undefined} pressureFloor={has(charStatuses,'Sandevistan')} close={()=>inspect('')} formula={modFormula} history={attributeEffectHistory}/>}
         {settings&&<div className="cs-overlay" onKeyDown={e=>{if(e.key==='Escape')openSettings(false)}} onMouseDown={e=>{if(e.currentTarget===e.target)openSettings(false)}}>
           <section className="cs-core cs-picker" role="dialog" aria-label="Sheet Settings">
             <div className="cs-between"><h2>Sheet Settings</h2><button autoFocus onClick={()=>openSettings(false)}>Kapat</button></div>
@@ -10273,8 +10087,9 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
               <div className="mb-8">
                 <div className="flex items-center justify-between border-b border-amber-800/30 pb-2 mb-4">
                   <h3 className="text-xl font-bold text-amber-300" style={{ fontFamily: "'Cinzel', serif" }}>
-                    ✦ Main Attributes
+                    Main Attributes
                   </h3>
+                  {core&&system&&<span className="at-system">{system.name}</span>}
                   {!core&&<div className="flex items-center gap-2">
                     {renderAttributeSearch('main')}
                     <div className="flex items-center gap-2">
@@ -10458,7 +10273,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
               </>
               )}
 
-                {activeAttributeSubTab==='other'&&(core?<div className="cs-core sv-profile">
+                {activeAttributeSubTab==='other'&&(core?<div className="cs-core sv-profile at-natural">
                   <h3>Natural Armor</h3><p>Karakterin doğal zırhı. Ekipman ve bonuslar ayrıca hesaplanır.</p>
                   <fieldset className="cs-fields" disabled={!isCharacterOwner}>
                   {['armor_max','armor_type'].map(id=>{
@@ -10468,12 +10283,10 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                     <label key={id}>Natural Armor<input type="number" min="0" value={row?.value} onChange={e=>assign(String(Math.max(0,Number(e.target.value))))}/></label>
                   })}</fieldset><button onClick={()=>{setActiveSheetTab('bio');setActiveBioSubTab('overview')}}>Character Overview →</button>
                 </div>:renderAttributeSection('Additional attributes', secondaryAttrs, setSecondaryAttrs, 'sec', { sectionKey:'secondary',subTab:'secondary'}))}
-                {activeAttributeSubTab==='skills'&&core&&<div className="cs-core"><button onClick={()=>inspect('proficiency')}>Proficiency · {finalContext.proficiency}</button>
-                <select aria-label="Skill grubu" value={skillGroup} onChange={e=>groupSkills(e.target.value)}><option value="">Tüm yetenekler</option>{mainAttrs.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}<option value="none">Bağımsız</option></select></div>}
-                {activeAttributeSubTab === 'skills' && renderAttributeSection('✦ Skills', skills, setSkills, 'skill', { skillMode: true, sectionKey: 'skills', subTab: 'skills' })}
+                {activeAttributeSubTab === 'skills' && renderAttributeSection('Skills', skills, setSkills, 'skill', { skillMode: true, sectionKey: 'skills', subTab: 'skills' })}
                 {activeAttributeSubTab==='other'&&core&&secondaryAttrs.some(a=>!protectedId(a.id))&&renderAttributeSection('Additional attributes',secondaryAttrs,setSecondaryAttrs,'sec',{sectionKey:'secondary',subTab:'other'})}
-                {activeAttributeSubTab === 'other' && renderAttributeSection('✦ Other Attributes', otherAttrs, setOtherAttrs, 'other', { sectionKey: 'other', subTab: 'other' })}
-                {activeAttributeSubTab === 'resistances' && renderAttributeSection('✦ Resistances', resistances, setResistances, 'resistance', { sectionKey: 'resistances', subTab: 'resistances', resistanceMode: true })}
+                {activeAttributeSubTab === 'other' && renderAttributeSection('Other Attributes', otherAttrs, setOtherAttrs, 'other', { sectionKey: 'other', subTab: 'other' })}
+                {activeAttributeSubTab === 'resistances' && renderAttributeSection('Resistances', resistances, setResistances, 'resistance', { sectionKey: 'resistances', subTab: 'resistances', resistanceMode: true })}
 
                 {activeAttributeSubTab === 'bars' && (
                 <div className="folio-bars">
@@ -10788,7 +10601,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                           ✦ Unassigned Values
                         </h3>
                         <p className="mt-1 text-sm text-stone-500">
-                          Active effects targeting ids that do not exist in Bars, Main, Secondary, Skills, Other, or Resistances yet.
+                          Active effects targeting ids that do not exist in Bars, Main, Skills, Other, or Resistances yet.
                         </p>
                       </div>
                       <div className="relative w-full md:w-80">

@@ -83,10 +83,6 @@
 .folio progress::-webkit-progress-bar{background:#334053}
 .folio progress::-webkit-progress-value{background:var(--fill,#7fd5c1);border-radius:4px}
 .folio .folio-body :is(.play-action,.talent-card,.cs-summary,.sv-rolls,.sv-profile,.sv-overview>section,.folio-attributes,.folio-bars){min-width:0}
-.folio .hero-stats{grid-template-columns:repeat(6,minmax(0,1fr))}
-.folio .hero-stats .cs-step{gap:4px}
-.folio .hero-stats .cs-step button{padding:6px}
-.folio .hero-stats .cs-step input{padding:4px}
 .folio .folio-body .cs-core .cs-over{color:#fc9489!important}
 .folio .folio-body .sv-profile .cs-fields{gap:14px;align-items:end}
 .folio .cs-core :is(.cs-primary,summary){color:var(--gold)}
@@ -137,9 +133,9 @@
 .folio .folio-custom>div>div:first-child input:first-child{flex:1 1 110px}
 .folio .folio-custom-track .relative{height:7px;border:0;background:#394353!important}
 .folio .folio-custom-track .absolute.inset-0{display:none}
-.folio :is(.folio-bars,.folio-attributes)>div.border-b,.folio :is(.folio-bars,.folio-attributes)>div.border-b>div{display:flex;flex-wrap:wrap;gap:9px;align-items:center}
-.folio :is(.folio-bars,.folio-attributes)>div.border-b{padding:8px 0 14px}
-.folio :is(.folio-bars,.folio-attributes)>div.border-b button{padding:6px 10px;font-size:12px}
+.folio .folio-bars>div.border-b,.folio .folio-bars>div.border-b>div{display:flex;flex-wrap:wrap;gap:9px;align-items:center}
+.folio .folio-bars>div.border-b{padding:8px 0 14px}
+.folio .folio-bars>div.border-b button{padding:6px 10px;font-size:12px}
 .folio .folio-lookup{padding:3px 12px;color:var(--dim);font-size:12px}
 .folio .folio-lookup>input{padding:4px;outline:none}
 .folio .folio-lookup>span{white-space:nowrap}
@@ -172,7 +168,6 @@
 .folio .folio-body .sv-profile>label{max-width:340px}
 .folio .folio-body .sv-profile small{margin-top:6px}
 @container (max-width:1060px){
- .folio .hero-stats{grid-template-columns:repeat(3,minmax(0,1fr))}
  .folio .sheet-tabs button{padding:13px 7px}
  .folio .sheet-nav-row{flex-wrap:wrap}
  .folio .sheet-identity{min-width:130px}
@@ -182,7 +177,7 @@
 @container (max-width:930px){
  .folio .sheet-tabs button svg{display:none}
  .folio .folio-meters{grid-template-columns:repeat(2,minmax(0,1fr))}
- .folio .folio-custom,.folio .folio-attributes>div.grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+ .folio .folio-custom{grid-template-columns:repeat(2,minmax(0,1fr))!important}
  .folio .folio-life{grid-template-columns:1fr}
  .folio .folio-story{grid-template-columns:1fr}
  .folio .sheet-utility-actions{width:100%}
@@ -212,10 +207,7 @@
  .folio .folio-profile p{font-size:12px}
  .folio .folio-profile button{padding:6px;font-size:11px}
  .folio .folio-profile button svg{display:none}
- .folio .hero-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
- .folio .folio-body .hero-stats section{padding:8px}
- .folio .folio-body .hero-stats button{font-size:12px;padding:6px}
- .folio .folio-custom,.folio .folio-attributes>div.grid{grid-template-columns:minmax(0,1fr)!important}
+ .folio .folio-custom{grid-template-columns:minmax(0,1fr)!important}
  .folio .folio-body .folio-overview .sv-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
  .folio .folio-body .folio-overview .sv-grid button{flex-wrap:wrap;padding:7px;font-size:12px}
  .folio .folio-body .folio-overview .sv-grid b{white-space:normal}
@@ -244,15 +236,6 @@
 }
 /* Keep progression, point budget and the six attributes together even with sprite styles loaded. */
 .folio .folio-body .cs-core.cs-summary{border:0!important;border-radius:0;padding:0}
-.folio .cs-core.cs-summary>fieldset:not(.cs-lineage){
- grid-template-columns:minmax(0,1.5fr) minmax(260px,1fr);
- padding:15px;border-radius:10px;background:var(--panel);
-}
-.folio .cs-summary>fieldset>.cs-fields{display:grid;grid-template-columns:minmax(130px,1fr) 1fr 1fr;align-items:end}
-.folio .cs-summary>fieldset>.cs-spent{grid-column:2;grid-row:2;align-self:end}
-.folio .cs-summary>fieldset>.cs-spent.cs-over{background:#412428!important;border-color:#a66457}
-.folio .cs-summary .hero-stats .cs-between:last-child{gap:4px}
-.folio .cs-summary .hero-stats .cs-between:last-child button{padding:6px;font-size:12px}
 .folio .folio-body .cs-lineage{padding:14px;border-radius:10px}
 .folio .folio-body .sv-profile .cs-lineage{padding:0;background:transparent!important}
 .folio .folio-body span.rule-tag{display:inline-flex;flex-wrap:wrap;margin:4px 6px 4px 0;padding:6px 9px;font-size:12px}
@@ -267,19 +250,6 @@
 .folio .folio-body .folio-folder{background:var(--panel)!important;border-color:var(--edge)!important;border-left:3px solid var(--folder)!important}
 .folio .folio-body .folio-folder input[type=color]{padding:3px;background:var(--well);border-color:var(--edge);width:36px;height:36px}
 .folio .folio-body .folio-folder input[type=text]{flex:1 1 150px}
-@container (max-width:820px){
- .folio .cs-core.cs-summary>fieldset:not(.cs-lineage){grid-template-columns:minmax(0,1fr);padding:10px}
- .folio .cs-summary>fieldset>.cs-spent{grid-column:1;grid-row:auto}
-}
 @container (max-width:520px){
- .folio .cs-summary>fieldset>.cs-fields{grid-template-columns:minmax(110px,1.5fr) 1fr 1fr;gap:6px}
- .folio .cs-summary>fieldset>.cs-fields>div{min-width:0}
- .folio .cs-summary>fieldset>.cs-fields .cs-step{gap:2px}
- .folio .cs-summary>fieldset>.cs-fields .cs-step button{padding:5px}
- .folio .cs-summary>fieldset>.cs-fields input{padding:4px}
  .folio .folio-body .folio-folder input[type=text]{flex-basis:calc(100% - 48px)}
-}
-@container (max-width:350px){
- .folio .cs-summary>fieldset>.cs-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
- .folio .cs-summary>fieldset>.cs-fields>div{grid-column:1/-1}
 }

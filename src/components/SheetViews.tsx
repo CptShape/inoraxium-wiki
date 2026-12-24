@@ -41,7 +41,32 @@ export function Resources({bars,v,attrs,detail,core}:View){
      <button key={a.id} onClick={()=>detail(a.id)}>{a.name} <b>{v[a.id]}</b></button>)}</div>
  </div>
 }
-export function StatDialog({id,bars,v,attrs,detail,history,close,formula,core}:View&{id:string;close:()=>void;formula:string;history:Record<string,{label:string;value:number}[]>}){
+type ChangeBar=(id:string,value:string)=>void;
+function BarControls({bar:b,change,disabled,dialog=false,pressureFloor=false}:{
+  bar:CharacterBar;change:ChangeBar;disabled?:boolean;dialog?:boolean;pressureFloor?:boolean;
+}){
+ const {id,name,currentValue}=b;
+ const core=coreBars.has(id);
+ const minimum=pressureFloor&&id==='bar_pressure'?10:0;
+ const limit=id==='bar_exhaustion'?4:id.startsWith('bar_death')?3:Infinity;
+ const value=Number(currentValue);
+ const [pending,setPending]=useState<string>();
+ const update=(raw:string)=>{
+   if(minimum&&!(Number(raw)>=minimum)){setPending(raw);return}
+   setPending(undefined);
+   if(!core)change(id,raw);
+   else if(Number.isFinite(Number(raw)))change(id,String(Math.max(0,Math.min(limit,Math.floor(Number(raw))))));
+ };
+ const numeric=Number.isFinite(value);
+ return <>
+   <button aria-label={name+' azalt'} disabled={disabled||!numeric||value<=minimum} onClick={()=>update(String(Math.max(minimum,value-1)))}><Minus size={15}/></button>
+   <input id={(dialog?'current-':'v-')+id} aria-label={dialog?'Current '+name:undefined}
+     disabled={disabled} type={core?'number':'text'} min={minimum} value={pending??currentValue}
+     onBlur={()=>{if(pending!==undefined)update(String(minimum))}} onFocus={e=>e.target.select()} onChange={e=>update(e.target.value)}/>
+   <button aria-label={name+' artır'} disabled={disabled||!numeric||value>=limit} onClick={()=>update(String(value+1))}><Plus size={15}/></button>
+ </>;
+}
+export function StatDialog({id,bars,v,attrs,detail,history,close,formula,core,change,pressureFloor}:View&{id:string;change?:ChangeBar;pressureFloor:boolean;close:()=>void;formula:string;history:Record<string,{label:string;value:number}[]>}){
  const bar=bars.find(b=>b.id===id);
  const key=bar?String(bar.resetValue||bar.maxValue||'').match(/^@([\w-]+)$/)?.[1]||id+'_current':id;
  const isMod=key.endsWith('_mod')&&!attrs.some(a=>a.id===key);
@@ -53,9 +78,14 @@ export function StatDialog({id,bars,v,attrs,detail,history,close,formula,core}:V
  if(key==='armor_max'&&v.armor_base)effects.push({label:'Armor Bonus',value:v.armor_base});
  const rest=Math.round(((v[key]||0)-effects.reduce((sum,x)=>sum+x.value,0))*10000)/10000;
  return <div className="cs-overlay" onMouseDown={e=>{if(e.target===e.currentTarget)close()}} onKeyDown={e=>{if(e.key==='Escape')close()}}>
-   <section role="dialog" aria-modal="true" aria-label="Bonus dökümü" className="cs-core cs-picker">
+   <section role="dialog" aria-modal="true" aria-label="Bonus dökümü" className="cs-core cs-picker at-dialog">
     <div className="cs-between"><h2>{bar?.name||label(id,attrs)}</h2><button autoFocus onClick={close}>Kapat</button></div>
-    {bar&&<strong>{v[id+'_current']} / {barMax(bar,v)}</strong>}
+    {bar&&<div className="at-current">
+      <div className="cs-between"><label htmlFor={'current-'+id}>Current</label><strong>{v[id+'_current']} / {barMax(bar,v)}</strong></div>
+      {barMax(bar,v)>0&&<progress style={{'--fill':bar.color||resources.find(([key])=>key===bar.id)?.[2]} as React.CSSProperties} value={Math.max(0,v[id+'_current']||0)} max={barMax(bar,v)}/>}
+      {change&&<div className="folio-step"><BarControls key={bar.id} bar={bar} dialog change={change} pressureFloor={pressureFloor}/></div>}
+      {pressureFloor&&id==='bar_pressure'&&<small>Sandevistan · En az 10 Pressure</small>}
+    </div>}
     {bar?.id==='bar_exhaustion'&&<p>{fatigueText[v.bar_exhaustion_current]}</p>}
     {bar?.id==='bar_blood'&&blood&&<p>{blood.label} · {blood.effects}</p>}
     {expression&&<code>{expression}</code>}
@@ -90,16 +120,13 @@ export function CoreBarList({bars,v,detail,change,disabled,query}:{bars:Characte
  return <div className="folio-meters">{resources.map(([id,Icon,color])=>{
    const b=bars.find(item=>item.id===id);
    if(!b||!(b.name+' '+id).toLowerCase().includes(query.trim().toLowerCase()))return null;
-   const m=barMax(b,v),current=v[id+'_current']??Number(b.currentValue),limit=id==='bar_exhaustion'?4:id.startsWith('bar_death')?3:Infinity;
-   const set=(n:number)=>{if(Number.isFinite(n))change(id,String(Math.max(0,Math.min(limit,Math.floor(n)))))};
+   const m=barMax(b,v),current=v[id+'_current']??Number(b.currentValue);
    const pieces=Number.isInteger(m)&&m>0&&m<=12?m:1;
    return <section className="sv-bar" key={id} style={{'--meter':color} as React.CSSProperties}>
      <div className="folio-meter-head"><Icon size={17}/><label htmlFor={'v-'+id}>{b.name}</label>
        <button onClick={()=>detail(id)} title="Bonus dökümü">{current} / {m}</button></div>
      <div className="folio-track">{Array.from({length:pieces},(_,i)=><span key={i}><i style={{width:Math.max(0,Math.min(100,m?(current/m*pieces-i)*100:0))+'%'}}/></span>)}</div>
-     <div className="folio-step"><button aria-label={b.name+' azalt'} disabled={disabled||Number(b.currentValue)<=0} onClick={()=>set(Number(b.currentValue)-1)}><Minus size={15}/></button>
-     <input id={'v-'+id} disabled={disabled} type="number" min={0} value={b.currentValue} onFocus={e=>e.target.select()} onChange={e=>set(Number(e.target.value))}/>
-     <button aria-label={b.name+' artır'} disabled={disabled||Number(b.currentValue)>=limit} onClick={()=>set(Number(b.currentValue)+1)}><Plus size={15}/></button>
+     <div className="folio-step"><BarControls bar={b} disabled={disabled} change={change}/>
      <small>{current!==Number(b.currentValue)?'Effective '+current:id==='bar_exhaustion'?fatigueText[current]:id==='bar_xp'?'Level progress':b.mode==='resource'?b.resetTrigger==='battle-end'?'Battle end':'Turn end':current>m?'+'+(current-m)+' overflow':m?Math.round(100*current/m)+'%':'—'}</small></div>
    </section>
  })}</div>

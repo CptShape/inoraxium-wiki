@@ -197,6 +197,68 @@ test('system DM preview, creation, attribute overspend, progression, multiclass 
   await page.setViewportSize({width:390,height:844});
   expect(await section.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThan(3);
 });
+test('attribute cards wrap names and Play edits bar values without changing capacity',async({page})=>{
+ await page.evaluate(()=>{
+   localStorage.setItem('roster-test-uid','player-test');
+   const cs=JSON.parse(localStorage.getItem('roster-test-characters')!);
+   Object.assign(cs[0],{systemId:'test',core:{raceId:'human',classes:[],customName:'',customHP:100,bonusPoints:0},
+     sendToSpreadsheet:false,skills:[{id:'tracking',name:'Animal Handling and Wilderness Tracking',value:'0',linkedMainAttributeId:'dex'}],
+     otherAttributes:[{id:'grit',name:'Grit',value:'5'}],
+     bars:[{id:'bar_mana',name:'Mana',currentValue:'14',maxValue:'28'}]});
+   localStorage.setItem('roster-test-characters',JSON.stringify(cs));
+ });
+ await page.reload();
+ const button=(name:string)=>page.getByRole('button',{name,exact:true});
+ const field=(name:string)=>page.getByLabel(name,{exact:true});
+ await button('Load Character Sheet').click();
+ await button('Attributes').click();
+ await button('Skills').click();
+ const skill=page.locator('#sheet-attr-skill-tracking');
+ await skill.locator('.at-name').click();
+ await field('Attribute name').fill('Tracking');
+ await field('Attribute name').press('Enter');
+ await field('Tracking attribute').selectOption('wis');
+ await field('Tracking proficiency').selectOption('expertise');
+ await button('Settings Tracking').click();
+ await expect(skill.getByRole('button',{name:'Delete'})).toBeVisible();
+ await button('Other').click();
+ await field('Value Grit').fill('14');
+ await button('Character').click();await button('Play').click();
+ const resources=page.locator('.sv-resources');
+ const modal=page.getByRole('dialog',{name:'Bonus dökümü'});
+ await resources.getByRole('button',{name:/^HP /}).click();
+ await page.setViewportSize({width:390,height:844});
+ expect(await modal.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(2);
+ await expect(modal.getByRole('button',{name:'Kapat'})).toBeInViewport({ratio:1});
+ await modal.getByLabel('Current HP').fill('72');
+ await modal.getByLabel('HP artır').click();
+ await expect(modal).toContainText('73 / 100');
+ await button('Kapat').click();
+ await expect(resources).toContainText('73 / 100');
+ await page.setViewportSize({width:1280,height:860});
+ await resources.getByRole('button',{name:/^Exhaustion /}).click();
+ await modal.getByLabel('Current Exhaustion').fill('6');
+ await expect(modal.getByLabel('Current Exhaustion')).toHaveValue('4');
+ await button('Kapat').click();
+ await resources.getByRole('button',{name:/^Mana /}).click();
+ await modal.getByLabel('Current Mana').fill('8');
+ await button('Kapat').click();
+ await resources.getByRole('button',{name:/^AC /}).click();
+ await expect(modal.locator('input')).toHaveCount(0);
+ await button('Kapat').click();
+ await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('roster-test-characters')!).find((c:{id:string})=>c.id==='base'))).toMatchObject({
+   bars:expect.arrayContaining([expect.objectContaining({id:'bar_mana',currentValue:'8',maxValue:'28'}),expect.objectContaining({id:'bar_hp',currentValue:'73'})]),
+   skills:expect.arrayContaining([expect.objectContaining({id:'tracking',name:'Tracking',linkedMainAttributeId:'wis',proficiencyMode:'expertise'})]),
+   otherAttributes:expect.arrayContaining([expect.objectContaining({id:'grit',value:'14'})])
+ });
+ await button('Attributes').click();
+ await page.setViewportSize({width:390,height:844});
+ for(const name of ['Main','Skills','Other','Resistances']){
+   await button(name).click();
+   expect(await page.locator('.sheet-workspace').evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(2);
+ }
+});
+
 test('life dates survive reload, overview narrows results and core bars can be adjusted',async({page})=>{
  await page.evaluate(()=>{
    localStorage.setItem('roster-test-uid','player-test');
