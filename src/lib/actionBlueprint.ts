@@ -1,4 +1,4 @@
-import {instanceParams,withStatus,classifyStatus} from './statusCatalog';
+import {instanceParams,withStatus,policyFor,classifyStatus} from './statusCatalog';
 import {systemFor} from './characterSystems';
 import {collapsed,thresholdsFor,bloodState} from './personalRules';
 import {isPotionFolder} from './inventoryFolders';
@@ -825,7 +825,7 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
       return action.instrumentAction === 'bonus-damage' ? next : updateFollowUps(next, school);
     }),
     generalItems,spells,features:sheet.features?.map(f=>update(f,'features')),
-    statuses: applied.reduce((list,s)=>withStatus(list,s,policy?.bleed),previous.filter(s=>!(switchingOff&&has([s],'Sandevistan')||action.mechanic==='guard'&&has([s],'Aerofall Guard')||applied.some(a=>a.tags?.includes('Anti Projectile'))&&has([s],'Anti Projectile')||source==='statuses'&&s.id===entryId&&has([s],'Trapped Projectile'))).filter(s=>!(action.mechanic==='poxVision'&&(has([s],'Pox-Seer')||has([s],'Pox Renewal')))).filter(s=>!(source==='statuses'&&s.id===entryId&&action.mechanic==='infection'&&has([s],'Infection Preparation')&&Number(action.usageRemaining)===1)).filter(s=>s.active===false||!(action.speech&&s.nextAttackSpeech||action.storedBonus&&s.storedDamage)).map(s => action.mechanic==='poxExtend'&&has([s],'Pox-Seer')?{...s,duration:String(Number(s.duration)+1)}:update(s, 'statuses'))),
+    statuses: applied.reduce((list,s)=>withStatus(list,{...s,appliedBy:{action:entry.name+' · '+action.name}},policyFor(s,policy).p),previous.filter(s=>!(switchingOff&&has([s],'Sandevistan')||action.mechanic==='guard'&&has([s],'Aerofall Guard')||applied.some(a=>a.tags?.includes('Anti Projectile'))&&has([s],'Anti Projectile')||source==='statuses'&&s.id===entryId&&has([s],'Trapped Projectile'))).filter(s=>!(action.mechanic==='poxVision'&&(has([s],'Pox-Seer')||has([s],'Pox Renewal')))).filter(s=>!(source==='statuses'&&s.id===entryId&&action.mechanic==='infection'&&has([s],'Infection Preparation')&&Number(action.usageRemaining)===1)).filter(s=>s.active===false||!(action.speech&&s.nextAttackSpeech||action.storedBonus&&s.storedDamage)).map(s => action.mechanic==='poxExtend'&&has([s],'Pox-Seer')?{...s,duration:String(Number(s.duration)+1)}:update(s, 'statuses'))),
   };
 }
 

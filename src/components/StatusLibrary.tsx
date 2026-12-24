@@ -4,7 +4,7 @@ import type {CharacterData,CharacterStatus} from '../types/character';
 import type {CharacterSystem} from '../lib/characterSystems';
 import {ArrowLeft,Check,ChevronRight,Droplets,Flame,Hexagon,LockKeyhole,Plus,RotateCcw,Search,ShieldPlus,Swords,WandSparkles,X} from 'lucide-react';
 import {traits} from '../lib/combatRules';
-import {catalogOf,effectiveTags,statusKey,instanceParams,type Catalog,type SourceLevel,type StatusPolicy,type IndexRow} from '../lib/statusCatalog';
+import {categoryOptions,statusEvents,catalogOf,effectiveTags,statusKey,instanceParams,type Catalog,type SourceLevel,type StatusPolicy,type IndexRow} from '../lib/statusCatalog';
 import {getFirestore} from '../lib/firestore';
 
 type Item=IndexRow&{policy:StatusPolicy;sourceTags:string[]};
@@ -96,7 +96,7 @@ export function StatusAdd({add}:{add:(s:CharacterStatus)=>void}){
      <div><h4>{selected.name}</h4><small>{[source(selected),levelText(selected),...selected.tags].join(' · ')}</small></div>
      {selected.locked?<small>Bu statü özel tetikleyici veya kaynak bilgisi gerektirir. İlgili aksiyon ya da karakter kuralı üzerinden uygulanır.</small>:<>
      <label>Tur<input type="number" min={1} value={rounds} onChange={e=>time(Number(e.target.value))}/></label>
-     <label>Tur başına hasar<input type="number" min={0} value={damage} onChange={e=>hit(Number(e.target.value))}/></label>
+     <label>Tetiklenme hasarı<input aria-label="Tur başına hasar" type="number" min={0} value={damage} onChange={e=>hit(Number(e.target.value))}/></label>
      {roll!==undefined&&<label>Zar bonusu<input type="number" value={roll} onChange={e=>setRoll(Number(e.target.value))}/></label>}
      {Object.entries(mods).map(([key,value])=><label key={key}>{key}<input type="number" value={value} onChange={e=>setMods({...mods,[key]:Number(e.target.value)})}/></label>)}
      <button className="hero-btn" disabled={[roll??0,...Object.values(mods)].some(n=>!Number.isSafeInteger(n)||Math.abs(n)>1000000)||rounds<1||damage<0||rounds>1000000||damage>1000000||!Number.isSafeInteger(rounds)||!Number.isSafeInteger(damage)} onClick={()=>{
@@ -183,6 +183,48 @@ function Classification({row,write,allTags}:{row:Item;write:Edit;allTags:string[
    </div>
  </>
 }
+function Automation({row,write}:{row:Item;write:Edit}){
+ const p=row.policy,removal=p.removal||{};
+ const update=(patch:NonNullable<StatusPolicy['removal']>)=>{
+   const next=Object.fromEntries(Object.entries({...removal,...patch}).filter(([,v])=>v!==undefined));
+   write({removal:Object.keys(next).length?next:undefined});
+ };
+ const hints={separate:'Her uygulama ayrı çalışır.',refresh:'Yeni değerler ve süre eskisinin yerini alır.',extend:'Mevcut etki korunur. Aynı birimdeki süreler toplanır.',unique:'Aktif olduğu sürece tekrar uygulanmaz.',strongest:'Önceki ayar. Tur başı hasarı daha yüksek olan kanama kalır.'};
+ const reset={stack:undefined,trigger:undefined,countdown:undefined,category:undefined,removal:undefined};
+ return <div className="cr-block">
+   <div className="cr-line"><h4>Statü otomasyonu</h4>
+    {Object.keys(reset).some(k=>p[k as keyof StatusPolicy]!==undefined)&&<button className="cr-link" onClick={()=>write(reset)}>Sıfırla</button>}
+   </div>
+   <div className="cr-params">
+    <label>Kategori<select aria-label="Kategori" value={p.category||''} onChange={e=>write({category:(e.target.value||undefined) as StatusPolicy['category']})}>
+      <option value="">Otomatik{row.id==='bleed'?' · Debuff':''}</option>{categoryOptions.map(c=><option key={c}>{c}</option>)}
+    </select></label>
+    <label>Tekrar uygulama<select value={p.stack||'separate'} onChange={e=>write({stack:e.target.value as StatusPolicy['stack']})}>
+      <option value="separate">Independent</option><option value="refresh">Refresh</option><option value="extend">Extend</option><option value="unique">Unique</option>
+      {p.stack==='strongest'&&<option value="strongest">Strongest (eski)</option>}
+    </select></label>
+    <label>Hasar tetikleyicisi<select value={p.trigger||'turn-start'} onChange={e=>write({trigger:e.target.value as StatusPolicy['trigger']})}>
+     {Object.entries(statusEvents).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+    </select></label>
+    <label>Tur sayacı<select value={p.countdown||'turn-end'} onChange={e=>write({countdown:e.target.value as StatusPolicy['countdown']})}>
+     {Object.entries(statusEvents).filter(([k])=>!['expire','dispel'].includes(k)).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+    </select></label>
+   </div>
+   <small>{hints[p.stack||'separate']} Hasar karakterin kendisine uygulanır. Sayaç tur birimli süreler içindir.</small>
+   <details><summary>Kaldırma ve koruma</summary>
+    <div className="cr-params">
+     {([['dispel','Dispel'],['cleanse','Cleanse'],['death','Defeated olunca kaldır'],['battle','Savaş bitince kaldır']] as const).map(([key,label])=>{
+       const defaultOn=key==='dispel'||key==='cleanse';
+       return <label key={key}>{label}<select aria-label={label} value={String(removal[key]??defaultOn)} onChange={e=>update({[key]:e.target.value===String(defaultOn)?undefined:!defaultOn})}>
+         <option value="true">Evet</option><option value="false">Hayır</option>
+       </select></label>
+     })}
+     <label>Minimum Dispel seviyesi<input type="number" min={0} disabled={removal.dispel===false} placeholder="Mevcut kural" value={removal.minDispel??''} onChange={e=>update({minDispel:e.target.value===''?undefined:Number(e.target.value)})}/></label>
+    </div>
+    <small>Yeni uygulamalara eklenir. Mevcut büyü seviyesi, bağışıklık ve konsantrasyon koşulları geçerlidir.</small>
+   </details>
+ </div>
+}
 function Parameters({row,write}:{row:Item;write:Edit}){
  const p=row.policy,bleed=row.id==='bleed';
  const editable=(field:string)=>!row.locked||row.tunable?.includes(field);
@@ -190,14 +232,13 @@ function Parameters({row,write}:{row:Item;write:Edit}){
  const fields=Array.from(new Set([...Object.keys(row.defaults?.modifiers||{}),'ac','ap_combat','ap_movement','ap_reaction','proficiency','hp_max','armor_max','str_mod','dex_mod','con_mod','int_mod','wis_mod','cha_mod'])).filter(k=>!row.locked||row.defaults?.modifiers?.[k]!==undefined);
  return <div className="cr-block">
     <div className="cr-line"><h4>Uygulama kuralları</h4>
-    {[p.rounds,p.damage,p.roll,p.modifiers,p.stack].some(x=>x!==undefined)&&<button className="cr-link" onClick={()=>write({roll:undefined,rounds:undefined,damage:undefined,modifiers:undefined,stack:undefined})}><RotateCcw size={13}/> Sıfırla</button>}</div>
+    {[p.rounds,p.damage,p.roll,p.modifiers].some(x=>x!==undefined)&&<button className="cr-link" onClick={()=>write({roll:undefined,rounds:undefined,damage:undefined,modifiers:undefined})}><RotateCcw size={13}/> Sıfırla</button>}</div>
     <div className="cr-params">
       {editable('rounds')&&<label>{bleed?'Varsayılan tur':'Sabit tur'}<input type="number" min={1} placeholder={bleed?'2':String(row.defaults?.rounds??'Kaynaktan')} value={p.rounds??''} onChange={e=>write({rounds:e.target.value===''?undefined:Number(e.target.value)})}/></label>}
-      {editable('damage')&&<label>Tur başı sabit hasar<input type="number" min={0} placeholder="Zar veya kaynaktan" value={p.damage??''} onChange={e=>write({damage:e.target.value===''?undefined:Number(e.target.value)})}/></label>}
-      {bleed?<label>Tekrar uygulama<select value={p.stack||'separate'} onChange={e=>write({stack:e.target.value as StatusPolicy['stack']})}><option value="separate">Ayrı ayrı işle</option><option value="refresh">Yenisiyle değiştir</option><option value="strongest">Güçlü olanı koru</option></select></label>:
-      editable('roll')&&<label>Zar bonusu<input type="number" value={p.roll??''} placeholder="Kaynaktan" onChange={e=>write({roll:e.target.value===''?undefined:Number(e.target.value)})}/></label>}
+      {editable('damage')&&<label>Tetiklenme hasarı<input type="number" min={0} placeholder="Zar veya kaynaktan" value={p.damage??''} onChange={e=>write({damage:e.target.value===''?undefined:Number(e.target.value)})}/></label>}
+      {!bleed&&editable('roll')&&<label>Zar bonusu<input type="number" value={p.roll??''} placeholder="Kaynaktan" onChange={e=>write({roll:e.target.value===''?undefined:Number(e.target.value)})}/></label>}
     </div>
-    <small>{bleed?'Her tur başında bir kez işler. Aksiyonda belirtilen süre önceliklidir.':'Boş alanlar kaynağın değerini kullanır.'}</small>
+    <small>{bleed?'Aksiyonda belirtilen süre önceliklidir.':'Boş alanlar kaynağın değerini kullanır.'}</small>
     {!bleed&&editable('modifiers')&&<details><summary>Stat bonusları</summary><div className="cr-params">{fields.map(key=><label key={key}>{key.replace(/_/g,' ').toUpperCase()}<input type="number" placeholder={String(row.defaults?.modifiers?.[key]??'Kaynaktan')} value={p.modifiers?.[key]??''} onChange={e=>{
           const mods={...p.modifiers};if(e.target.value==='')delete mods[key];else mods[key]=Number(e.target.value);
           write({modifiers:Object.keys(mods).length?mods:undefined})
@@ -304,6 +345,7 @@ export function LibraryPanel({system,characters,change,original}:{system:Charact
      <div className="cr-line cr-title"><Emblem row={selected}/><div><h3>{selected.name}</h3><small>{source(selected)}{selected.count?' · '+selected.count+' kayıt':''}{selected.locked?' · Özel mekanik':''}</small></div></div>
      {selected.uses.includes('Blood')&&selected.name.startsWith('Blood Level')?<div className="cr-block">Blood eşikleri doğrudan karakterin Scripts bölümünde yönetilir. Bu aşama bağımsız bir statü oluşturmaz.</div>:<>
       <Classification row={selected} write={write} allTags={allTags}/>
+      <Automation row={selected} write={write}/>
       <Parameters row={selected} write={write}/>
      </>}
      {selected.inputs.length>0&&<div className="cr-sources"><h4>Kaynak değerleri</h4><div>{selected.inputs.map(x=><span key={x}>{x}</span>)}</div></div>}

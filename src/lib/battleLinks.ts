@@ -9,7 +9,7 @@ import {consumeArmed,d20Check,has,hasTargetTrait,tagged} from './combatRules';
 import {editVital} from './battleVitals';
 
 export const dmDecision=(key?:string)=>['ferferie','silenceCheck','ashes','killCheck'].includes(key||'');
-export const dispellable=(s:CharacterStatus)=>s.active!==false&&s.spellLevel!=null&&s.spellLevel>=1&&s.spellLevel<=3;
+export const dispellable=(s:CharacterStatus)=>s.active!==false&&s.removal?.dispel!==false&&(s.removal?.minDispel??0)<=3&&s.spellLevel!=null&&s.spellLevel>=1&&s.spellLevel<=3;
 export const isCandidate=(c:CharacterData,tag:string)=>tag.startsWith('Apocryphal')?
   (tag==='Apocryphal'||c.tags?.includes('Humanoid'))&&c.inventory?.some(i=>i.magical&&i.quantity>0):
   hasTargetTrait(c,tag);

@@ -5,7 +5,14 @@ import type {TargetStatus} from './battleEventSchema';
 
 // Undefined inherits the cast, null explicitly removes the spell classification, 0 is a cantrip.
 // Tag changes are deltas so that different sources of one status keep their own extra tags.
-export type StatusPolicy={spellLevel?:number|null;addTags?:string[];removeTags?:string[];name?:string;tags?:string[];rounds?:number;damage?:number;roll?:number;modifiers?:Record<string,number>;stack?:'separate'|'refresh'|'strongest'};
+export const statusEvents={
+ 'turn-start':'Turn Start','turn-end':'Turn End','round-start':'Round Start','round-end':'Round End',
+ hit:'On Hit',damage:'On Damage Taken',heal:'On Heal',cast:'On Cast',kill:'On Kill',death:'On Death',
+ 'short-rest':'Short Rest','long-rest':'Long Rest',expire:'On Expire',dispel:'On Dispel',
+} as const;
+export type StatusEvent=keyof typeof statusEvents;
+export const categoryOptions=['Passive','Buff','Debuff','Special','Intimacy','Uncategorised'] as const;
+export type StatusPolicy={category?:typeof categoryOptions[number];trigger?:StatusEvent;countdown?:Exclude<StatusEvent,'expire'|'dispel'>;removal?:CharacterStatus['removal'];spellLevel?:number|null;addTags?:string[];removeTags?:string[];name?:string;tags?:string[];rounds?:number;damage?:number;roll?:number;modifiers?:Record<string,number>;stack?:'separate'|'refresh'|'extend'|'unique'|'strongest'};
 export type SourceLevel=number|'?'|'none';
 export type IndexRow={levels?:SourceLevel[];defaults?:StatusPolicy;tunable?:string[];id:string;name:string;locked:boolean;count:number;inputs:string[];uses:string[];tags:string[]};
 export type Catalog=Record<string,IndexRow>;
@@ -21,7 +28,11 @@ export function checkPolicies(policies:Record<string,StatusPolicy>={}){
     if(!/^(bleed|st_[a-z0-9]+|custom_[a-f0-9-]+)$/.test(key)||!p||typeof p!=='object'||
       p.name!==undefined&&(!p.name.trim()||p.name.length>100||!(key.startsWith('custom_')||statusKey(p.name)===key))||
       p.rounds!==undefined&&!int(p.rounds,1)||p.damage!==undefined&&!int(p.damage,0)||
-      p.roll!==undefined&&!int(p.roll)||p.stack!==undefined&&!['separate','refresh','strongest'].includes(p.stack)||
+      p.roll!==undefined&&!int(p.roll)||p.stack!==undefined&&!['separate','refresh','extend','unique','strongest'].includes(p.stack)||
+      p.category!==undefined&&!categoryOptions.includes(p.category)||
+      p.trigger!==undefined&&!Object.prototype.hasOwnProperty.call(statusEvents,p.trigger)||
+      p.countdown!==undefined&&(!Object.prototype.hasOwnProperty.call(statusEvents,p.countdown)||['expire','dispel'].includes(p.countdown))||
+      p.removal!==undefined&&(!p.removal||Array.isArray(p.removal)||typeof p.removal!=='object'||Object.entries(p.removal).some(([k,v])=>k==='minDispel'?!int(Number(v),0)||typeof v!=='number':!['dispel','cleanse','death','battle'].includes(k)||typeof v!=='boolean'))||
       Object.entries(p.modifiers||{}).some(([k,v])=>!/^([a-z][a-z0-9_]{0,69})$/.test(k)||['constructor','prototype'].includes(k)||!int(v)))
       throw Error('Geçersiz statü parametresi. Tur sayısı pozitif, hasar sıfır veya daha büyük olmalı.');
   }
@@ -48,6 +59,7 @@ export function effectiveTags(tags:string[],p:StatusPolicy={}):string[]{
 }
 export function classifyStatus(s:CharacterStatus,rules?:Record<string,StatusPolicy>):CharacterStatus{
  const {id,p}=policyFor(s,rules);
+ if(p.removal)s={...s,removal:p.removal};
  if(!p.addTags&&!p.removeTags&&p.spellLevel===undefined)return s;
  const result={...s,ruleId:id,tags:effectiveTags(s.tags??infer(s.name),p)};
  if(p.spellLevel===null)delete result.spellLevel;
@@ -74,11 +86,28 @@ export function instanceParams(s:CharacterStatus,policies?:Record<string,StatusP
 export function bleedParams(rounds:number|undefined,amount:number,policy?:StatusPolicy){
  return {rounds:rounds??policy?.rounds??2,amount:policy?.damage??amount,stack:policy?.stack||'separate'};
 }
+export function statusMerge(list:CharacterStatus[],entry:CharacterStatus,policy?:StatusPolicy){
+ const mode=policy?.stack||'separate';
+ const id=policyFor(entry).id;
+ const matches=mode==='separate'||entry.active===false?[]:list.filter(s=>s.active!==false&&policyFor(s).id===id);
+ const old=matches[0];
+ if(!old)return {entry,replace:[],reason:''};
+ if(mode==='unique'||mode==='strongest'&&matches.some(s=>(s.turnDamage||0)>(entry.turnDamage||0)))
+   return {entry,replace:[],reason:mode==='unique'?'Zaten aktif':'Daha güçlü kanama sürüyor'};
+ if(mode==='extend'){
+   const n=Number(old.duration)+Number(entry.duration);
+   if(!old.durationType||old.durationType==='custom'||old.durationType!==entry.durationType||!Number.isFinite(n)||n<=0)
+     return {entry,replace:[],reason:'Süreler uyumsuz, uzatılamadı'};
+   // Preserve potency, references and original source. Only the clock changes.
+   return {entry:{...old,duration:String(n),maxDuration:String(Math.max(n,Number(old.maxDuration)||0))},replace:[old],reason:''};
+ }
+ return {entry,replace:matches,reason:''};
+}
 export function withStatus(list:CharacterStatus[],entry:CharacterStatus,policy?:StatusPolicy):CharacterStatus[]{
- if(entry.ruleId!=='bleed'||!policy?.stack||policy.stack==='separate'||entry.active===false)return [...list,entry];
- const bleeding=(s:CharacterStatus)=>s.active!==false&&(s.ruleId==='bleed'||!s.ruleId&&s.turnDamage!==undefined&&statusKey(s.name)==='bleed');
- if(policy.stack==='strongest'&&list.some(s=>bleeding(s)&&(s.turnDamage||0)>(entry.turnDamage||0)))return list;
- return [...list.filter(s=>!bleeding(s)),entry];
+ const merge=statusMerge(list,entry,policy);
+ if(merge.reason)return list;
+ if(merge.entry.id===merge.replace[0]?.id)return list.map(s=>s===merge.replace[0]?merge.entry:s);
+ return [...list.filter(s=>!merge.replace.includes(s)),merge.entry];
 }
 export const bloodNames=['Blood Level (Slight weakness)','Blood Level (Dizzy)','Blood Level (Extreme Weakness)','Blood Level (Organ Failure)','Unconscious'];
 // Source classifications for statuses emitted directly in code (no stored action template).

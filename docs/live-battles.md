@@ -66,6 +66,15 @@ Target-based attack rules are configured on an active attacker status under Tags
 
 An attack must beat AC. A failed attack deals zero against light armor and half against medium or heavy armor. A natural 1 misses and a natural 20 doubles damage. Apply typed resistance before spending armor, then subtract the balance from HP. Healing is capped at maximum HP. Undo removes just the created status ids and reverses the recorded bar changes. The caster keeps the original payment. A message revision prevents duplicate approvals.
 
+## Statü otomasyonu
+
+Character Rules → Statüler üzerinden DM, statü kimliğine göre tekrar uygulama, kategori, hasar anı ve tur sayacını seçer. Independent ayrı örnekler oluşturur. Refresh yeni değerler ve süreyle değiştirir. Extend aynı birimdeki süreleri toplar ve mevcut etkiyi korur. Unique etkin örnek varken yenisini engeller. Eski Strongest kayıtları okunur. Bağlı ekipman, konsantrasyon ve özel kaynağa ait takip kayıtlarının kendi yaşam döngüsü vardır.
+
+- Kanama varsayılan olarak hedefin Turn Start aşamasında vurur. Tur birimli süre Turn End aşamasında bir azalır. Round Start ve Round End tüm inisiyatif sırası içindir. Ekstra tur yeni raund başlatmaz. Tek başına sheet'te End Turn bir kişinin tam turunu ilerletir.
+- Hasar statünün taşıyıcısına verilir. On Hit isabet eden saldırganı, On Damage Taken ve On Heal etkilenen karakteri, On Cast büyüyü kullananı izler. On Expire yalnızca süresi dolan, On Dispel yalnızca arındırılan veya büyüsü kaldırılan örneğe aittir. Tetiklenme hasarı yeni bir hasar zinciri başlatmaz.
+- HP'nin sıfıra düşmesi ölümü kanıtlamaz. On Death için Defeated geçişi, On Kill için kaynağı belli olan onaylı öldürme gerekir. Elle yapılan mutlak HP düzeltmesi bir saldırı sayılmaz.
+- Dispel koruması, minimum seviye ve Cleanse izinleri yeni uygulamada kaydedilir. I.E.C. mevcut 1–3. seviye büyü sınırını korur. Kaynağı gizli sonuçlar gizli kalır. Chat sonuçlarıyla ilgilenen işlemler aynı Firestore işleminde yazılır.
+
 ## Downed
 
 HP changes never set a battle status. Selecting Downed opens a setup dialog. Confirm starting successes and failures, bonus, DC and mode. When the turn reaches the character, a d20 plus modifiers at or above DC 10 succeeds. A natural 1 adds two failures and a natural 20 adds two successes. Automatic modes grant one result. At three successes or failures rolls stop until the DM changes the counters. Only the DM changes the roster status. Click the counters to adjust them.

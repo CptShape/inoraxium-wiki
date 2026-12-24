@@ -9,6 +9,8 @@ import {openEncounterStore,type BattleResult} from './battleEncounterStore';
 import type {BattleCombatant} from './battleEncounter';
 
 import {combatSnapshot} from './battleEncounter';
+import {newSystem,setSystems} from './characterSystems';
+import {statusKey} from './statusCatalog';
 import {marker} from './battleLinks';
 import type {Operation,Selection} from './battleEvents';
 
@@ -158,5 +160,32 @@ it.runIf(process.env.BATTLE_TEST_EMULATOR==='1')('resolves linked effects and un
   await undo(disease.id);
   await undo(renew.id);
   expect(await hp(a)).toBe(100);
- }finally{await deleteApp(app)}
+
+  // Resolve on the recipient's own turn, once, with the original source and chat receipt.
+  await updateDoc(sheet(b),{'character.statuses':[]});
+  await updateDoc(battle,{turnId:a.id,round:1});
+  const bleed=await post({kind:'bleed',amount:7,rounds:1});
+  await apply(bleed);
+  expect((await find(bleed)).applied).toContain('Kanama');
+  expect((await current(b)).statuses[0].appliedBy).toEqual({actor:'A',action:'Test',round:1});
+  const beforeBleed=await hp(b);
+  await store.advance(id,uid,[a.id,b.id],{turnId:a.id,round:1});
+  expect(await hp(b)).toBe(beforeBleed-7);
+  await expect(store.advance(id,uid,[a.id,b.id],{turnId:a.id,round:1})).rejects.toThrow();
+  expect((await all()).filter(m=>m.title==='Kanama')).toHaveLength(1);
+  await store.advance(id,uid,[a.id,b.id],{turnId:b.id,round:1});
+  expect(await hp(b)).toBe(beforeBleed-7);
+  expect((await current(b)).statuses).toHaveLength(0);
+  expect((await all()).some(m=>m.title==='Süre doldu'&&m.text.includes('Kanama'))).toBe(true);
+  const config=newSystem('test-triggers','Triggers');
+  setSystems([{...config,statusRules:{[statusKey('Risk')]:{trigger:'kill'},[statusKey('Doom')]:{trigger:'death'}}}]);
+  await updateDoc(sheet(a),{'character.systemId':config.id,'character.statuses':[{...marker('Risk','Risk'),turnDamage:9}]});
+  await updateDoc(sheet(b),{'character.systemId':config.id,'character.statuses':[{...marker('Doom','Doom'),turnDamage:4}]});
+  const from=await hp(a),to=await hp(b);
+  await store.status(id,uid,b.id,'defeated',undefined,undefined,actor);
+  expect(await hp(a)).toBe(from-9);
+  expect(await hp(b)).toBe(to-4);
+  await store.status(id,uid,b.id,'defeated',undefined,undefined,actor);
+  expect(await hp(a)).toBe(from-9);
+ }finally{setSystems([]);await deleteApp(app)}
 },60000);

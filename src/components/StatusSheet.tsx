@@ -94,7 +94,7 @@ export function StatusAppearance({status,category,roots,patch,editable}:{
  return <>
    <label>Category<select aria-label="Category" disabled={!editable} value={category.id} onChange={e=>patch({
       folderId:e.target.value===unassignedStatus.id?null:e.target.value,customColor:custom,
-      ...(status.linkedStatusSourceType?{categoryOverride:true}:{})
+      categoryOverride:true
    })}>{[...roots,unassignedStatus].map(folder=><option key={folder.id} value={folder.id}>{folder.name}</option>)}</select></label>
    <div className="st-color"><span>Color · {custom?'Custom':'Category'}</span><div>
      <input aria-label="Status color" disabled={!editable} type="color" value={color} onChange={e=>patch({color:e.target.value,customColor:true})}/>
@@ -105,13 +105,13 @@ export function StatusAppearance({status,category,roots,patch,editable}:{
 }
 
 type Panel='Details'|'Effects'|'Actions'|'Advanced'|'More';
-export function StatusCard({status:s,category,duration,locked,editable,active,toggle,open,expand,children}:{
- status:CharacterStatus;category:Folder;duration:string;locked:boolean;editable:boolean;active:boolean;toggle:()=>void;
+export function StatusCard({status:s,damageTime,category,duration,locked,editable,active,toggle,open,expand,children}:{
+ status:CharacterStatus;damageTime:string;category:Folder;duration:string;locked:boolean;editable:boolean;active:boolean;toggle:()=>void;
  open:boolean;expand:()=>void;children:(panel:Panel)=>ReactNode;
 }){
  const [panel,select]=useState<Panel>('Details');
  const count=(p:Panel)=>p==='Effects'?s.effects?.length:p==='Actions'?s.actions?.length:undefined;
- const notes=[s.turnDamage?s.turnDamage+' / tur':'',s.rollModifier?'Zar '+(s.rollModifier>0?'+':'')+s.rollModifier:'',
+ const notes=[s.turnDamage?s.turnDamage+' · '+damageTime:'',s.rollModifier?'Zar '+(s.rollModifier>0?'+':'')+s.rollModifier:'',
    s.effects?.length?s.effects.length+' effect':'',s.actions?.length?s.actions.length+' action':'',
    s.linkedStatusSourceType||s.scriptSourceConditionId?'Linked':'',s.hidden&&editable?'Hidden':''].filter(Boolean);
  return <article className="st-card" id={'status-'+s.id} style={{'--st':statusColor(s,category)} as CSSProperties} data-active={active}>

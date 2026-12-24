@@ -2,8 +2,8 @@ import {LifeDates,emptyDates,sectionIcons} from './SheetIdentity';
 import './sheetFolio.css';
 import {StatusChoices,useSheetStatuses} from './StatusLibrary';
 import {StatusAdder,StatusAppearance,StatusCard,StatusCategories} from './StatusSheet';
-import {statusCategories,statusCategory,statusRoots,statusDestination,unassignedStatus,hasCustomStatusColor} from '../lib/statusCategories';
-import {instanceParams,withStatus,classifyStatus,policyFor} from '../lib/statusCatalog';
+import {assignedCategory,statusCategories,statusCategory,statusRoots,statusDestination,unassignedStatus,hasCustomStatusColor} from '../lib/statusCategories';
+import {instanceParams,withStatus,classifyStatus,policyFor,statusEvents} from '../lib/statusCatalog';
 import {Resources,Overview,CoreBarList,PersonalRules,StatDialog} from './SheetViews';
 import {bloodCheck,thresholdsFor} from '../lib/personalRules';
 import {CoreAttributes,Lineage,SystemPicker} from './CoreAttributes';
@@ -32,7 +32,8 @@ import {sinSleep} from '../lib/sinomorph';
 import {focusExpires,potionRules} from '../lib/polymorph';
 import {hasCore,resetDay,equipmentFailure,rewardStock,endEngineerBattle,hookDamage,movementSpend} from '../lib/engineer';
 import {upgradeSheet} from '../lib/sheetUpgrade';
-import {applyEffects,periodicDamage} from '../lib/battleEvents';
+import {applyEffects} from '../lib/battleEvents';
+import {personalTurn,runStatusEvent,expiredStatuses,announceExpiry,type StatusNotice} from '../lib/statusEvents';
 import {boundSword,checkCurse,equipUpdate} from '../lib/gearActions';
 import {rerollSources,spendUse} from '../lib/battleGear';
 import {castReplay,rememberRefresh} from '../lib/battleReplay';
@@ -823,6 +824,7 @@ async function announceGalleryImages(
 }
 
 interface CharactersProps {
+  battleRound?:number;
   embeddedCharacterId?: string | null;
   onBattleReroll?:()=>void;
   onBattleResult?:(message:BattleMessage)=>void;
@@ -833,7 +835,7 @@ interface CharactersProps {
   saveEmbeddedTemporary?: (edit: SheetEdit) => Promise<CharacterData>;
 }
 
-export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleResult, embeddedCharacterId = null, embeddedMode = false, embeddedSheet, embeddedBattleDm = false, saveBattleEdit, saveEmbeddedTemporary }) => {
+export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleReroll,onBattleResult, embeddedCharacterId = null, embeddedMode = false, embeddedSheet, embeddedBattleDm = false, saveBattleEdit, saveEmbeddedTemporary }) => {
   const temporary = !!saveEmbeddedTemporary;
   const providedSheet = !!embeddedSheet;
   const [userId, setUserId] = useState<string | null>(null);
@@ -1951,7 +1953,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
 
   const rememberStatusColors=(id:string,remove=false)=>{
     setCharStatuses(prev=>prev.map(s=>{
-      const category=statusCategory(statusFolders,s.folderId);
+      const category=assignedCategory(statusFolders,s,system?.statusRules);
       if(category.id!==id)return s;
       return {...s,customColor:hasCustomStatusColor(s,category),...(remove?{folderId:null}:{})};
     }));
@@ -2078,10 +2080,13 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
   };
 
   const insertStatus=(entry:CharacterStatus,blank=false)=>{
-    const next=blank?[...charStatuses,entry]:withStatus(charStatuses,entry,system?.statusRules?.bleed);
-    if(next===charStatuses){window.alert('Mevcut kanama daha güçlü olduğu için yeni statü uygulanmadı.');return}
+    if(!blank)entry={...entry,appliedBy:{action:entry.appliedBy?.action||'Import',actor:selectedCharacter?.name,round:battleRound}};
+    if(activeStatusCategoryId)entry={...entry,categoryOverride:true};
+    const rule=policyFor(entry,system?.statusRules).p;
+    const next=blank?[...charStatuses,entry]:withStatus(charStatuses,entry,rule);
+    if(next===charStatuses){window.alert(entry.name+' · Aktif statü korundu. Yeni statü uygulanmadı.');return}
     setStatusFolders(prev=>statusCategories(prev));
-    setCharStatuses(prev=>prev===charStatuses?next:blank?[...prev,entry]:withStatus(prev,entry,system?.statusRules?.bleed));
+    setCharStatuses(prev=>prev===charStatuses?next:blank?[...prev,entry]:withStatus(prev,entry,rule));
     setStatusQuery('');setStatusFilter('all');setAddingStatus(false);
     setOpenStatusId(blank?entry.id:null);
     requestAnimationFrame(()=>{
@@ -2129,7 +2134,20 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
 
   const applyStatusTimePassage = (changes: Partial<Record<CharacterStatusDurationType, number | 'deactivate'>>) => {
     const minutes=Number(changes.minute);
-    if(minutes>0)setBars(b=>focusExpires(b,charStatuses,minutes));
+    if(!selectedCharacter)return;
+    const notices:StatusNotice[]=[];
+    const announce=(message:StatusNotice)=>notices.push(message);
+    let timed:CharacterData={...selectedCharacter,core,bars,statuses:charStatuses,inventory:charInventory,
+      spells:charSpells,mainAttributes:mainAttrs,secondaryAttributes:secondaryAttrs,otherAttributes:otherAttrs,skills,resistances,
+      tags:charTags,features,generalItems:charGeneralItems,battleResources:battle};
+    if(changes['long-rest'])timed=runStatusEvent(timed,'long-rest',{announce});
+    else if(changes['short-rest'])timed=runStatusEvent(timed,'short-rest',{announce});
+    else if(changes.round===1&&!embeddedMode){
+      timed=personalTurn(timed,{announce});
+      const check=bloodCheck(core,timed.bars||bars,timed.statuses||[],()=>1+Math.floor(Math.random()*20));
+      if(check)announce({title:'Blood',text:check.message});
+      if(check?.status)timed.statuses=[...timed.statuses||[],classifyStatus(check.status,system?.statusRules)];
+    }
     const chains=charStatuses.filter(s=>s.active!==false&&tagsOf(s).includes('Restraint'));
     const updates=new Map<string,number>();
     if(chains.length&&!inCombat&&minutes>0){
@@ -2149,8 +2167,11 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
         }
       }
     }
-    setCharStatuses(prev => prev
-      .map((status) => {
+    const before=timed.statuses||[];
+    const after=before.map((status) => {
+        if(changes.battle&&status.removal?.battle)return null;
+        const clock=policyFor(status,system?.statusRules).p.countdown;
+        if(changes.round===1&&status.durationType==='round'&&clock&&clock!=='turn-end')return status;
         if(updates.has(status.id))return updates.get(status.id)!<0?null:{...status,restraintMinutes:updates.get(status.id)};
         const durationType = getStatusDurationType(status);
         const change = changes[durationType];
@@ -2172,7 +2193,14 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
           duration: formatStatusDurationAmount(nextAmount),
         };
       })
-      .filter((status): status is CharacterStatus => Boolean(status)));
+      .filter((status): status is CharacterStatus => Boolean(status));
+    timed=announceExpiry({...timed,statuses:after},expiredStatuses(before,after),{announce});
+    setCharStatuses(changes.battle?endEngineerBattle(timed.statuses||[]):timed.statuses||[]);
+    if(timed.inventory&&timed.inventory!==charInventory)setCharInventory(timed.inventory);
+    if(timed.bars&&timed.bars!==bars)setBars(timed.bars);
+    if(minutes>0)setBars(b=>focusExpires(b,charStatuses,minutes));
+    if(notices.length)setActionNotice(notices.map(n=>n.title+' · '+n.text).join(' / '));
+    for(const note of notices)onBattleResult?.(note);
   };
 
   const replenishActions = (actions: CharacterAction[] | undefined, triggers: CharacterReplenishTrigger[]): CharacterAction[] => (
@@ -2303,21 +2331,6 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
   };
 
   const handleEndTurn = () => {
-    if(!embeddedMode){
-      // The tracker owns its own turn clock. A standalone sheet advances one turn here.
-      const periodic=periodicDamage(charStatuses);
-      const tick=selectedCharacter&&periodic.length?applyEffects({...selectedCharacter,core,bars,statuses:charStatuses,inventory:charInventory,
-        spells:charSpells,mainAttributes:mainAttrs,secondaryAttributes:secondaryAttrs,otherAttributes:otherAttrs,skills,resistances,
-        tags:charTags,features,generalItems:charGeneralItems,battleResources:battle},periodic,undefined,{periodic:true}):undefined;
-      if(tick){
-        setBars(tick.sheet.bars||bars);
-        setCharStatuses(tick.sheet.statuses||[]);
-        if(tick.sheet.inventory)setCharInventory(tick.sheet.inventory);
-      }
-      const check=bloodCheck(core,tick?.sheet.bars||bars,tick?.sheet.statuses||charStatuses,()=>1+Math.floor(Math.random()*20));
-      if(check||tick)setActionNotice([tick?.summary,check?.message].filter(Boolean).join(' · '));
-      if(check?.status)setCharStatuses(prev=>[...prev,classifyStatus(check.status!,system?.statusRules)]);
-    }
     applyStatusTimePassage({
       round: 1,
       minute: 0.2,
@@ -2330,7 +2343,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
 
   const exitCombat = () => {
     if(inCombat)setCharInventory(items=>rewardStock(items,features,'end'));
-    setCharStatuses(endEngineerBattle);
+    setCharStatuses(prev=>endEngineerBattle(prev.filter(s=>!s.removal?.battle)));
     setCharSpells(prev=>expireNotes(prev,true));
     setBars(current => endBattleBars(current, battle));
     setBattle(undefined);
@@ -2340,10 +2353,8 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
   };
 
   const handleEndBattle = () => {
+    applyStatusTimePassage({battle:1});
     exitCombat();
-    applyStatusTimePassage({
-      battle: 1,
-    });
     applyActionReplenish(['battle']);
     resetResourceBars('battle-end');
     setScriptTriggerEvent(createScriptTriggerEvent('battle-end'));
@@ -3754,6 +3765,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     if (effect.effectType !== 'status' || !effect.statusEntry) return;
     const folderId = effect.statusFolderId || null;
     const status=buildImportedStatus(effect.statusEntry,folderId);
+    status.appliedBy={action:effect.statusEntry.name||status.name,actor:selectedCharacter?.name,round:battleRound};
     const active=new Set<string>();
     getCharacterContext(active);
     const reasons=matchingImmunities({resistances,statuses:charStatuses,inventory:charInventory,tags:charTags},active,tagsOf(status));
@@ -3768,7 +3780,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
         return;
       }
     }
-    setCharStatuses(prev => withStatus(prev,status,system?.statusRules?.bleed));
+    setCharStatuses(prev => withStatus(prev,status,policyFor(status,system?.statusRules).p));
     setActiveSheetTab('statuses');
     chooseStatusCategory(folderId?statusCategory(statusFolders,folderId).id:null);
   };
@@ -3776,6 +3788,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
   useEffect(() => {
     if (!selectedCharacter || hydratedId !== selectedCharacter.id) return;
     type LinkedStatusSource = {
+      name: string;
       type: NonNullable<CharacterStatus['linkedStatusSourceType']>;
       id: string;
       effects?: StatusEffect[];
@@ -3788,12 +3801,14 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
         id: item.id,
         effects: item.effects,
         enabled: !!item.equipped,
+        name:item.name,
       })),
       ...charInventory.map(item => ({
         type: 'inventory-item' as const,
         id: item.id,
         effects: item.effects,
         enabled: !!item.equipped,
+        name:item.name,
       })),
       ...charStatuses
         .filter(status => !status.linkedStatusSourceEffectId)
@@ -3801,6 +3816,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
           type: 'status' as const,
           id: status.id,
           effects: status.effects,
+          name:status.name,
           enabled: status.active ?? true,
         })),
     ];
@@ -3845,11 +3861,13 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
 
       wanted.forEach(({ source, effect, effectId }, key) => {
         if (existingKeys.has(key)) return;
-        next.push(buildImportedStatus(effect.statusEntry as Partial<CharacterStatus>, effect.statusFolderId || null, {
+        const linked=buildImportedStatus(effect.statusEntry as Partial<CharacterStatus>, effect.statusFolderId || null, {
           linkedStatusSourceType: source.type,
           linkedStatusSourceId: source.id,
           linkedStatusSourceEffectId: effectId,
-        }));
+        });
+        linked.appliedBy={action:source.name,actor:selectedCharacter.name,round:battleRound};
+        next.push(linked);
         changed = true;
       });
 
@@ -7067,7 +7085,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                 const status = buildImportedStatus(effect.statusEntry, effect.statusFolderId || null);
                 if(source==='spells'&&used.isSpellCast!==false&&'level' in entry&&policyFor(status,system?.statusRules).p.spellLevel===undefined)status.spellLevel=spellLevel(entry.level)??status.spellLevel;
                 if (copies > 1) status.name += ' (' + (i + 1) + ')';
-                paid.statuses.push(potionRules(status));
+                paid.statuses=withStatus(paid.statuses,{...potionRules(status),appliedBy:{actor:selectedCharacter.name,action:entry.name+' · '+used.name}},policyFor(status,system?.statusRules).p);
               }
             }
           }
@@ -7083,7 +7101,9 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
           const prevented:string[]=[];
           for(const status of paid.statuses){
             const previous=sheet.statuses.find(old=>old.id===status.id);
-            if(status.active===false||previous&&previous.active!==false)continue;
+            const rule=policyFor(status,system?.statusRules);
+            const extended=previous&&rule.p.stack==='extend'&&Number(status.duration)>Number(previous.duration);
+            if(status.active===false||previous&&previous.active!==false&&!extended)continue;
             const reasons=matchingImmunities({...sheet,resistances},immunities,tagsOf(status));
             if(!reasons.length)continue;
             const warning={target:selectedCharacter.name,status:status.name,reasons};
@@ -7091,8 +7111,21 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
             if(block===undefined)return;
             if(block){
               prevented.push(immunityReason(warning));
-              paid.statuses=paid.statuses.flatMap(s=>s!==status?[s]:previous?[previous]:[]);
+              const restore=previous?[previous]:rule.p.stack==='refresh'||rule.p.stack==='strongest'?
+                sheet.statuses.filter(old=>old.active!==false&&policyFor(old).id===rule.id&&!paid.statuses.some(s=>s.id===old.id)):[];
+              paid.statuses=paid.statuses.flatMap(s=>s!==status?[s]:restore);
             }
+          }
+          const events:StatusNotice[]=[];
+          for(const s of paid.statuses)if(s.appliedBy&&!sheet.statuses.some(old=>old.id===s.id)){
+            s.appliedBy={...s.appliedBy,actor:selectedCharacter.name,round:battleRound};
+          }
+          if(source==='spells'&&used.isSpellCast!==false){
+            const result=runStatusEvent({...selectedCharacter,...sheet,bars:paid.bars,inventory:paid.inventory,statuses:paid.statuses},
+              'cast',{eligible:sheet.statuses,announce:message=>events.push(message)});
+            paid.bars=result.bars||paid.bars;
+            paid.statuses=result.statuses||[];
+            paid.inventory=result.inventory||paid.inventory;
           }
           // Reuse the paid state and original inputs. Only the new roll's consequences survive.
           const finishCast = async (again:boolean) => {
@@ -7278,6 +7311,11 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
             if(message.replay)message.replay.state={...(used.mechanic==='curseSave'?{blade:{id:entry.id,bound:eventRolls[0].value<31}}:{}),restored:rememberRefresh([...next.inventory,...remaining],[...inventoryAfterRoll,...statusesAfterRoll]),curse:appliedCurse};
             for(const reason of blockedStatuses)if(!message.text.includes(reason))message.text+=' · '+reason;
             onBattleResult?.(message);
+            if(!again&&!testing){
+              for(const note of events)onBattleResult?.(note);
+              const names=next.statuses.filter(s=>!s.hidden&&!sheet.statuses.some(old=>old.id===s.id)).map(s=>s.name);
+              if(names.length)onBattleResult?.({title:'Statü uygulandı',text:names.join(' · ')});
+            }
             const followUps = next.inventory.flatMap(item => (item.actions || [])
               .filter(a => a.followUpReady && a.automation).map(a => actionTitle(item, a)));
             setActionNotice(followUps.length ? followUps.join(', ') + ' · Sıradaki eylemde kullanılabilir.'
@@ -7320,7 +7358,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
       const availableStatuses=activeSheetTab==='statuses'?charStatuses.filter(s=>isCharacterOwner||(!s.hidden&&isFolderVisible(statusFolders,s.folderId))):[];
       const statusCounts=new Map<string,number>();
       const visibleStatusItems=availableStatuses.filter(s=>{
-        const category=statusCategory(statusFolders,s.folderId);
+        const category=assignedCategory(statusFolders,s,system?.statusRules);
         statusCounts.set(category.id,(statusCounts.get(category.id)||0)+1);
         if(activeStatusCategoryId&&category.id!==activeStatusCategoryId)return false;
         if(statusFilter!=='all'&&(statusFilter==='active')!==(s.active!==false))return false;
@@ -10618,7 +10656,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                   try{payload=JSON.parse(raw)}catch{throw Error('Geçersiz JSON. Bir statü dışa aktarımını yapıştır.')}
                   await importSharedEntryPayload(payload,'status');
                 }}
-                apply={s=>insertStatus({...s,folderId:statusTarget})}/>}
+                apply={s=>insertStatus({...s,appliedBy:{action:"Library"},folderId:statusTarget})}/>}
               <div className="st-sheet">
                 <header className="st-title">
                   <h3>Statuses &amp; Effects <small>{availableStatuses.length}</small></h3>
@@ -10641,17 +10679,21 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                   {!visibleStatusItems.length&&<p role="status">No matching statuses.</p>}
                   {visibleStatusItems.map((status,idx)=>{
                     const actualIndex=charStatuses.indexOf(status);
-                    const category=statusCategory(statusFolders,status.folderId);
+                    const category=assignedCategory(statusFolders,status,system?.statusRules);
+                    const timing=policyFor(status,system?.statusRules).p;
+                    const damageTime=statusEvents[timing.trigger||'turn-start'];
                     const customColor=hasCustomStatusColor(status,category);
                     const patch=(change:Partial<CharacterStatus>)=>updateStatus(status.id,current=>({...current,...change}));
                     const isStatusActive=status.active??true;
                     const rayLocked=!!(isStatusActive&&status.tags?.includes('Tempting Ray')&&status.durationType==='round');
                     const open=openStatusId===status.id;
-                    return <StatusCard key={status.id} status={status} category={category} duration={formatStatusDuration(status)}
+                    return <StatusCard key={status.id} damageTime={damageTime} status={status} category={category} duration={formatStatusDuration(status)}
                       locked={rayLocked} editable={isCharacterOwner} active={isStatusActive} toggle={()=>patch({active:!isStatusActive})}
                       open={open} expand={()=>setOpenStatusId(open?null:status.id)}>
                       {panel=><>
                         {panel==='Details'&&<>
+                          {(timing.countdown||timing.stack)&&<small className="block text-stone-400">{[timing.stack==='separate'?'Independent':timing.stack,status.durationType==='round'?'Sayaç · '+statusEvents[timing.countdown||'turn-end']:''].filter(Boolean).join(' · ')}</small>}
+                          {status.appliedBy&&<small className="block text-sky-200 break-words">{[status.appliedBy.actor,status.appliedBy.action,status.appliedBy.round?'Round '+status.appliedBy.round:''].filter(Boolean).join(' · ')}</small>}
                           <div className="st-fields">
                             <label>Status Name<input disabled={!isCharacterOwner} placeholder="Status name" value={status.name} onChange={e=>patch({name:e.target.value})}/></label>
                             <StatusAppearance status={status} category={category} roots={statusRootCategories} editable={isCharacterOwner}
@@ -10691,7 +10733,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                             placeholder={getStatusDurationType(status) === 'custom' ? 'Duration' : 'Amount'}
                           />
                         ), 'min-w-[120px]')}
-                        {renderActionField('Tur başına hasar',<input disabled={!isCharacterOwner} type="number" min={0} className="bg-stone-900 rounded p-2" value={status.turnDamage??''} onChange={e=>{const n=Number(e.target.value);if(Number.isSafeInteger(n)&&n>=0&&n<=1000000)updateStatus(status.id,current=>({...current,turnDamage:n}))}}/> )}
+                        {renderActionField(timing.trigger?'Hasar · '+damageTime:'Tur başına hasar',<input disabled={!isCharacterOwner} type="number" min={0} className="bg-stone-900 rounded p-2" value={status.turnDamage??''} onChange={e=>{const n=Number(e.target.value);if(Number.isSafeInteger(n)&&n>=0&&n<=1000000)updateStatus(status.id,current=>({...current,turnDamage:n}))}}/> )}
                           </div>
                           <label>Description<textarea disabled={!isCharacterOwner} value={status.description||''} onChange={e=>patch({description:e.target.value})}
                             placeholder="Description of the status" rows={3}/></label>

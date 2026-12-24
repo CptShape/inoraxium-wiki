@@ -1,3 +1,4 @@
+import {policyFor,type StatusPolicy} from './statusCatalog';
 import type {CharacterEntryFolder,CharacterStatus} from '../types/character';
 
 export const fixedStatusCategories = [
@@ -40,6 +41,13 @@ export function statusCategory(folders:CharacterEntryFolder[],id?:string|null):C
     id=folder.parentId;
   }
   return unassignedStatus;
+}
+// A manual category (even explicitly unassigned) never changes the automation tags.
+export function assignedCategory(folders:CharacterEntryFolder[],status:CharacterStatus,rules?:Record<string,StatusPolicy>){
+  if(status.categoryOverride||status.folderId)return statusCategory(folders,status.folderId);
+  const {id,p}=policyFor(status,rules);
+  const category=p.category??(id==='bleed'?'Debuff':fixedStatusCategories.find(([name])=>status.tags?.includes(name))?.[0]);
+  return statusCategory(folders,statusDestination(folders,category));
 }
 export function statusDestination(folders:CharacterEntryFolder[],name?:string|null){
   if(!name)return null;

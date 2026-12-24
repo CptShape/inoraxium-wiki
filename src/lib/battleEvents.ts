@@ -1,5 +1,5 @@
 import {systemFor} from './characterSystems';
-import {bleedParams,targetParams,policyFor,effectiveTags,classifyStatus} from './statusCatalog';
+import {statusMerge,bleedParams,targetParams,policyFor,effectiveTags,classifyStatus} from './statusCatalog';
 import {recover,fatigue} from './exhaustion';
 import {bladeClone,potionRules,rememberHit,lastHit,writeHit,type Hit} from './polymorph';
 import {equipmentFailure,hasCore,revealMist} from './engineer';
@@ -257,7 +257,7 @@ function damageResistance(sheet:CharacterData,type?:string) {
   return matchingImmunities(sheet,new Set(),[type]).length?100:0;
 }
 
-export type EventOrigin={rear?:boolean;cloak?:boolean;whipHeal?:number;periodic?:boolean;checkImmunity?:(sheet:CharacterData,status:string,tags:string[])=>string|undefined;commandFatal?:boolean;cleanseIds?:string[];scorchMultiplier?:1|3;shieldDecision?:'keep'|'spend';row?:string;stamp?:number;battle?:string;age?:number;willing?:boolean;extreme?:boolean;actorMod?:number;actorLevel?:number;projectileName?:string;ally?:boolean;actorTags?:string[];actorStatuses?:CharacterStatus[];target?:string};
+export type EventOrigin={appliedBy?:CharacterStatus['appliedBy'];rear?:boolean;cloak?:boolean;whipHeal?:number;periodic?:boolean;checkImmunity?:(sheet:CharacterData,status:string,tags:string[])=>string|undefined;commandFatal?:boolean;cleanseIds?:string[];scorchMultiplier?:1|3;shieldDecision?:'keep'|'spend';row?:string;stamp?:number;battle?:string;age?:number;willing?:boolean;extreme?:boolean;actorMod?:number;actorLevel?:number;projectileName?:string;ally?:boolean;actorTags?:string[];actorStatuses?:CharacterStatus[];target?:string};
 export function periodicDamage(statuses:CharacterStatus[]=[]):Operation[] {
   return statuses.flatMap(s=>s.active!==false&&Number.isSafeInteger(s.turnDamage)&&s.turnDamage!>0
     ? [{kind:'damage' as const,type:s.damageType,amount:s.turnDamage,spell:s.spellLevel!==undefined,level:s.spellLevel}]:[]);
@@ -286,6 +286,9 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
   };
   let stolen=0,healing=0,biteBacklash=0;
   const removed:CharacterStatus[]=[];
+  const dispelled:CharacterStatus[]=[];
+  const statusNotes:string[]=[];
+  let restored=0;
   let landed=true;
   let vision=false,usedMixture:string|undefined;
   const legacyMixture=origin.actorStatuses?.find(s=>s.active!==false&&s.mixtureReady&&s.mixtureParts?.length===3);
@@ -328,9 +331,15 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
   const clear=(list:string[])=>{
     for(const s of sheet.statuses||[])if(s.active!==false&&tagsOf(s).some(t=>list.includes(t)))remove(s);
   };
-  const cleanse=()=>{
+  const cleanse=(dispel=false)=>{
     const ids=origin.cleanseIds??(sheet.statuses||[]).filter(cleanseDefaultReason).map(s=>s.id);
-    for(const s of sheet.statuses||[])if(ids.includes(s.id)){remove(s);messages.push(s.name+' kaldırıldı');}
+    for(const s of sheet.statuses||[])if(ids.includes(s.id)){
+      if(dispel?(s.removal?.dispel===false||(s.removal?.minDispel??0)>3):s.removal?.cleanse===false){
+        statusNotes.push('Korumalı statü kaldırılamadı');continue;
+      }
+      dispelled.push(s);remove(s);messages.push(s.name+' kaldırıldı');
+      statusNotes.push((s.hidden?'Statü':s.name)+' kaldırıldı');
+    }
   };
   const set=(field:'hp'|'armor',value:number)=>{
     const old=combatSnapshot(sheet).vitals[field].current;
@@ -339,6 +348,24 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
     sheet=editVital(sheet,{field,input:String(value-old>=0?'+':'')+(value-old)},'');
   };
   const policies=systemFor(original)?.statusRules;
+  // Reuse the sheet merge policy before running one-off placement effects.
+  const place=(s:CharacterStatus)=>{
+    const policy=policyFor(s,policies).p;
+    const {entry,replace,reason}=statusMerge(sheet.statuses||[],s,policy);
+    const name=s.hidden?'Statü':s.name;
+    if(reason){messages.push(reason);statusNotes.push(name+' · '+reason);return false}
+    if(entry!==s){
+      sheet={...sheet,statuses:sheet.statuses?.map(old=>old===replace[0]?entry:old)};
+      statusNotes.push(name+' · Süre uzadı ('+entry.duration+')');
+      messages.push(statusNotes.at(-1)!);
+      return false;
+    }
+    for(const old of replace)remove(old);
+    if(policy.removal)s.removal=policy.removal;
+    if(origin.appliedBy)s.appliedBy=origin.appliedBy;
+    statusNotes.push(name+(replace.length?' yenilendi':' uygulandı'));
+    return true;
+  };
   const queue=[...ops];
   for (const raw of queue) {
     const op={...raw};
@@ -350,7 +377,7 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
         sheet=spendUse(sheet,kiss.id);messages.push('Emergency Kiss · Düşüş durduruldu');continue;
       }
     }
-    if(op.mechanic==='dispel'){cleanse();continue;}
+    if(op.mechanic==='dispel'){cleanse(true);continue;}
     if(op.status){
       const tags=tagsOf(op.status);
       const core=hasCore(sheet);
@@ -473,11 +500,10 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
       if(prevent('Kanama',tags))continue;
       const id=crypto.randomUUID();
       const hit=bleedParams(op.rounds,amount,policies?.bleed);
-      const old=(sheet.statuses||[]).filter(s=>s.active!==false&&(s.ruleId==='bleed'||!s.ruleId&&s.name==='Kanama'&&s.turnDamage!==undefined));
-      if(hit.stack==='strongest'&&old.some(s=>(s.turnDamage||0)>hit.amount)){messages.push('Daha güçlü kanama sürüyor');continue}
-      if(hit.stack!=='separate')for(const s of old)remove(s);
-      sheet={...sheet,statuses:[...sheet.statuses||[],{id,ruleId:'bleed',name:'Kanama',tags,...(policies?.bleed?.spellLevel!=null?{spellLevel:policies.bleed.spellLevel}:{}),durationType:'round',duration:String(hit.rounds),
-        durationEndBehavior:'delete',turnDamage:hit.amount,active:true,description:'Tur başı '+hit.amount+' hasar.',effects:[]}]};
+      const bleed:CharacterStatus={id,ruleId:'bleed',name:'Kanama',tags,...(policies?.bleed?.spellLevel!=null?{spellLevel:policies.bleed.spellLevel}:{}),durationType:'round',duration:String(hit.rounds),
+        durationEndBehavior:'delete',turnDamage:hit.amount,active:true,description:hit.amount+' hasar.',effects:[]};
+      if(!place(bleed))continue;
+      sheet={...sheet,statuses:[...sheet.statuses||[],bleed]};
       statuses.push(id);messages.push('Kanama '+hit.amount+' × '+hit.rounds+' tur');
     } else if (op.kind==='damage'||op.kind==='currentHpDamage') {
       const sound=op.soundBonus||0;
@@ -537,6 +563,7 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
       const currentHp=op.mechanic==='cleanse'?combatSnapshot(sheet).vitals.hp:hp;
       const heal=op.kind==='healPercent'?Math.floor(currentHp.max*amount/100):amount;
       const gain=Math.max(0,Math.min(heal,currentHp.max-currentHp.current));
+      restored+=gain;
       set('hp',currentHp.current+gain);
       if(op.spell&&amount>0&&fatigue(sheet)&&sheet.bars){
         const before=fatigue(sheet);
@@ -572,13 +599,6 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
       }
       tags=effectiveTags(tags,policy);
       if(prevent(statusName,tags))continue;
-      if(tags.includes('Shape Lock')){
-        clear(['Shape Lock','Transformation','Polymorph']);
-        notices.push('Şekil değiştirme kilitlendi');
-      }
-      if(op.mechanic==='age'||op.mechanic==='ageOutside'){
-        for(const old of sheet.statuses||[])if(old.name.startsWith('Age Manipulation · '))remove(old);
-      }
       if(prior){
         if(original.statuses?.some(s=>s.id===prior.id))removed.push(prior);
         sheet={...sheet,statuses:sheet.statuses?.filter(s=>s.id!==prior.id)};
@@ -596,6 +616,15 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
           id:crypto.randomUUID(),active:true,effectType:'attribute',targetId,value:String(v)}))};
       if(data.grantsImmunity){
         next.effects.push({id:crypto.randomUUID(),active:true,effectType:'attribute',targetId:data.grantsImmunity,value:'immune'});
+      }
+      if(data.turnDamage!==undefined)next.turnDamage=data.turnDamage;
+      if(!place(next))continue;
+      if(tags.includes('Shape Lock')){
+        clear(['Shape Lock','Transformation','Polymorph']);
+        notices.push('Şekil değiştirme kilitlendi');
+      }
+      if(op.mechanic==='age'||op.mechanic==='ageOutside'){
+        for(const old of sheet.statuses||[])if(old.name.startsWith('Age Manipulation · '))remove(old);
       }
       sheet={...sheet,statuses:[...(sheet.statuses||[]),next]};
       next.tags=tags;
@@ -622,7 +651,7 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
         statuses.push(id);notices.push('PNEUMA Core · Görünmez');
       }
       if(tagged(next,'Retry'))next.pending='Başarısız sosyal denemeyi tekrarlarken avantajı hazırla';
-      if(data.turnDamage!==undefined){next.turnDamage=data.turnDamage;if(data.damageType)next.damageType=data.damageType;else if(data.tags?.includes('Poison'))next.damageType='Poison';}
+      if(data.turnDamage!==undefined){if(data.damageType)next.damageType=data.damageType;else if(data.tags?.includes('Poison'))next.damageType='Poison';}
       if(tagged(next,'Hook Needle')){
         next.movementDamage=Math.floor(damageDealt/2);
         next.description=next.duration+' tur · Maksimum MAP yarıya iner. Harcanan MAP başına '+next.movementDamage+' kanama.';
@@ -663,7 +692,7 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
     sheet=spendUse(sheet,rear.id);
     notices.push('Sırt zırhı · −%20 · Kalan '+(Number(rear.usageRemaining)-1)+'/2');
   }
-  return {sheet,hit,damageDealt,spellHits,spellDamageLevel,qualifyingHit,notices,bars,statuses,prevented,removed,healing,biteBacklash,stolen,redirects,protector,riskWon,vision,usedMixture,summary:messages.join(' · ')};
+  return {sheet,dispelled,restored,statusNotes,hit,damageDealt,spellHits,spellDamageLevel,qualifyingHit,notices,bars,statuses,prevented,removed,healing,biteBacklash,stolen,redirects,protector,riskWon,vision,usedMixture,summary:messages.join(' · ')};
 }
 
 export function reverseEffects(sheet:CharacterData, receipt:Receipt):CharacterData {

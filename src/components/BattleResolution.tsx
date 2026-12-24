@@ -128,7 +128,7 @@ function CleanseTarget({row,index,choice,choose,store,battleId,uid,dm}:ShieldWat
   choose:(index:number,choice:CleanseChoice)=>void;
 }){
   const {character,unavailable}=useBattleSheet(store,battleId,row,uid,dm);
-  const statuses=character?.statuses?.filter(s=>dm||!s.hidden||character.userId===uid||character.controlUserIds?.includes(uid))||[];
+  const statuses=character?.statuses?.filter(s=>s.removal?.cleanse!==false&&(dm||!s.hidden||character.userId===uid||character.controlUserIds?.includes(uid)))||[];
   const knownIds=statuses.map(s=>s.id);
   const priorKnown=new Set(choice?.knownIds||[]);
   const selected=statuses.filter(s=>choice?.statusIds.includes(s.id)||!priorKnown.has(s.id)&&!!cleanseDefaultReason(s)).map(s=>s.id);

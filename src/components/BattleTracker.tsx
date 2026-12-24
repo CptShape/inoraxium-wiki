@@ -1,3 +1,4 @@
+import {systemSnapshot} from '../lib/characterSystems';
 import { useCharacterManager } from '../lib/useCharacterManager';
 import {hasPlague,plagueMessage,interceptMessage} from '../lib/gearActions';
 import {rerollSources} from '../lib/battleGear';
@@ -203,7 +204,9 @@ function EncounterView({ store,id,uid,name,back,start }: {
   const shields=sheet.character?.statuses?.filter(s=>tagged(s,'Spell Shield')||tagged(s,'Shield Owner'))||[];
   const infectionNotices=sheet.character?.statuses?.filter(s=>tagged(s,'Infection Vision')||tagged(s,'No Darkvision'))||[];
   const pendingEffects=sheet.character?.statuses?.filter(s=>s.active!==false&&(s.pending||tagged(s,'Boiling Blood')||tagged(s,'Wayfinder')||tagged(s,'Cage')||tagged(s,'Disruptor')||tagged(s,'Disarmed')||tagged(s,'Anti Magic')||tagged(s,'Disguise')||tagged(s,'Rebalance')||tagged(s,'Tools of Banishment')))||[];
-  const [panel,setPanel]=useState<{id:string;key:EditableVital|'settings'|'death'}>();
+  const [panel,setPanel]=useState<{id:string;key:EditableVital|'settings'|'death'|'defeat'}>();
+  const [killer,setKiller]=useState('');
+  const hasKillRules=systemSnapshot().some(s=>Object.values(s.statusRules||{}).some(p=>p.trigger==='kill'||p.countdown==='kill'));
   const target=isDm && panel ? rows.find(row=>row.id===panel.id) : undefined;
   const editing=useBattleSheet(store,id,panel?.key==='settings'?undefined:target,uid,isDm);
   const [setup,setSetup]=useState<{row:string;mode:InitiativeMode|'auto';plan:NonNullable<Awaited<ReturnType<EncounterStore['initiative']>>>}>();
@@ -334,7 +337,8 @@ function EncounterView({ store,id,uid,name,back,start }: {
               <thead><tr><th scope="col">Status</th><th scope="col">Turn</th><th scope="col">Name</th><th scope="col">Armor / HP</th><th scope="col">Initiative</th><th scope="col">Action</th></tr></thead>
               <tbody>{ordered.map(row => <tr key={row.id} className={battle.turnId===row.id ? 'battle-current' : ''} data-status={row.status} aria-current={battle.turnId===row.id ? 'true' : undefined}>
                 <td>{isDm ? <select aria-label={'Status for ' + row.name} value={row.status} disabled={busy}
-                  onChange={e => e.target.value==='downed'?setPanel({id:row.id,key:'death'}):void run(() => store.status(id,uid!,row.id,e.target.value as BattleStatus))}>
+                  onChange={e => e.target.value==='downed'?setPanel({id:row.id,key:'death'}):
+                    e.target.value==='defeated'&&hasKillRules?(setKiller(''),setPanel({id:row.id,key:'defeat'})):void run(() => store.status(id,uid!,row.id,e.target.value as BattleStatus))}>
                   {Object.entries(BATTLE_STATUSES).map(([status,label]) => <option key={status} value={status}>{label}</option>)}
                 </select> : <span>{BATTLE_STATUSES[row.status]}</span>}
                   {row.death && <button className="bt-death" disabled={!isDm} aria-label={'Death saves for '+row.name} onClick={()=>setPanel({id:row.id,key:'death'})}>
@@ -375,7 +379,7 @@ function EncounterView({ store,id,uid,name,back,start }: {
           <header><h2>{selected.name} <small>{sheet.temporary ? 'Battle-only sheet' : 'Character sheet'}</small></h2>
             <button type="button" aria-label="Close character sheet" onClick={() => { setDialog(undefined); setSelectedId(''); }}><X size={16}/></button></header>
           {sheet.character ? <div className="battle-embedded-sheet">
-            <Characters embeddedBattleDm={isDm && !!selected.addedBy && selected.addedOwner===sheet.character.userId &&
+            <Characters battleRound={battle.round} embeddedBattleDm={isDm && !!selected.addedBy && selected.addedOwner===sheet.character.userId &&
               (selected.addedBy===sheet.character.userId || !!sheet.character.controlUserIds?.includes(selected.addedBy))} onBattleResult={post} onBattleReroll={()=>void run(async()=>{
                 const previous=lastCast.current;
                 if(!previous||previous.row!==selected.id)throw Error('Zarı sohbetten seç.');
@@ -525,8 +529,21 @@ function EncounterView({ store,id,uid,name,back,start }: {
     </BattleDialog>}
     {setup && isDm && <BattleStartDialog {...setup.plan} cancel={()=>setSetup(undefined)}
       begin={plan=>{setSetup(undefined);roll(setup.row,setup.mode,plan.answers);}}/>}
-    {target && panel && <BattleDialog title={(panel.key==='settings'?'Settings':panel.key==='death'?'Death Save':labels[panel.key])+' · '+target.name} close={()=>setPanel(undefined)}>
-      {panel.key==='settings' ? <>
+    {target && panel && <BattleDialog title={(panel.key==='settings'?'Settings':panel.key==='death'?'Death Save':panel.key==='defeat'?'Defeated':labels[panel.key])+' · '+target.name} close={()=>setPanel(undefined)}>
+      {panel.key==='defeat'?<>
+        <div className="battle-dialog-body">
+          <label>Son darbeyi vuran<select value={killer} onChange={e=>setKiller(e.target.value)}>
+            <option value="">On Kill tetikleme</option>
+            {rows.filter(r=>r.id!==target.id).map(r=><option key={r.id} value={r.id}>{r.name}</option>)}
+          </select></label>
+          {operationError&&<p role="alert">{operationError}</p>}
+        </div>
+        <footer><button disabled={busy} onClick={()=>setPanel(undefined)}>Vazgeç</button>
+          <button className="battle-primary" disabled={busy} onClick={()=>void run(async()=>{
+            await store.status(id,uid!,target.id,'defeated',undefined,undefined,rows.find(r=>r.id===killer));
+            setPanel(undefined);
+          })}>Defeated</button></footer>
+      </>:panel.key==='settings' ? <>
         <VisibilityPanel row={target} busy={busy} change={(key,mode)=>void run(()=>store.visibility(id,uid!,target.id,key,mode))}/>
         {operationError && <p role="alert">{operationError}</p>}
         <footer><button className="battle-primary" onClick={()=>setPanel(undefined)}>Done</button></footer>

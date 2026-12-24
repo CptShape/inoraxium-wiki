@@ -1,3 +1,6 @@
+import {systemFor} from './characterSystems';
+import {policyFor} from './statusCatalog';
+import {personalTurn,runStatusEvent,announceExpiry,expiredStatuses,type StatusNotice} from './statusEvents';
 import {recover} from './exhaustion';
 import {hasCore,resetDay,rewardStock,endEngineerBattle} from './engineer';
 import {expireNotes,movementPenalty,tagged} from './combatRules';
@@ -30,6 +33,8 @@ export type CharacterTimeAction = 'short-rest' | 'long-rest' | 'skip-minute' | '
 
 export interface CharacterTimeProgressionOptions {
   minutes?: number;
+  announce?:(message:StatusNotice)=>void;
+  trackerTurn?:boolean;
   legacyTurnBarIds?: readonly string[];
 }
 
@@ -68,11 +73,16 @@ import {focusExpires} from './polymorph';
 const applyStatusTimePassage = (
   statuses: CharacterStatus[] | undefined,
   changes: Partial<Record<CharacterStatusDurationType, number | 'deactivate'>>,
+  clock?:CharacterData,
 ): CharacterStatus[] => (
   (statuses || [])
     .map((status) => {
       const durationType = getStatusDurationType(status);
       const change = changes[durationType];
+      if(clock&&durationType==='round'){
+        const when=policyFor(status,systemFor(clock)?.statusRules).p.countdown;
+        if(when&&when!=='turn-end')return status;
+      }
       if (!change || durationType === 'custom') return status;
 
       if (change === 'deactivate') {
@@ -458,6 +468,8 @@ export const applyCharacterTimeProgression = (
   action: CharacterTimeAction,
   options: CharacterTimeProgressionOptions = {},
 ): CharacterData => {
+  if(action==='end-turn'&&!options.trackerTurn)character=personalTurn(character,options);
+  if(action==='short-rest'||action==='long-rest')character=runStatusEvent(character,action,options);
   let nextCharacter = character;
   if (character.inventory && (action !== 'skip-minute' || (options.minutes ?? 1) > 0)) {
     nextCharacter = { ...character, inventory: expireFollowUps(character.inventory) };
@@ -502,7 +514,7 @@ export const applyCharacterTimeProgression = (
       statuses: applyStatusTimePassage(nextCharacter.statuses, {
         round: 1,
         minute: 0.2,
-      }),
+      },character),
     };
     replenishTriggers = ['round'];
     resetTrigger = 'turn-end';
@@ -518,7 +530,7 @@ export const applyCharacterTimeProgression = (
       battleResources: undefined,
       statuses: applyStatusTimePassage(endEngineerBattle(nextCharacter.statuses||[]), {
         battle: 1,
-      }).filter(s=>!s.tags?.some(tag=>['Overlook','Tempting Ray','Ray Pull'].includes(tag))),
+      }).filter(s=>!s.removal?.battle&&!s.tags?.some(tag=>['Overlook','Tempting Ray','Ray Pull'].includes(tag))),
     };
     replenishTriggers = ['battle'];
     resetTrigger = 'battle-end';
@@ -535,6 +547,7 @@ export const applyCharacterTimeProgression = (
     };
   }
 
+  nextCharacter=announceExpiry(nextCharacter,expiredStatuses(character.statuses,nextCharacter.statuses),options);
   if(['long-rest','short-rest','skip-minute','end-turn'].includes(action)&&nextCharacter.bars){
     nextCharacter.bars=focusExpires(nextCharacter.bars,character.statuses||[],action==='end-turn'?0.2:action==='short-rest'?60:options.minutes??(action==='skip-minute'?1:480));
   }

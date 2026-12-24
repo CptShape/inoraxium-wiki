@@ -1,4 +1,5 @@
-import {statusCategories,statusRoots,statusCategory,statusColor,unassignedStatus} from '../lib/statusCategories';
+import {systemFor} from '../lib/characterSystems';
+import {statusCategories,statusRoots,assignedCategory,statusColor,unassignedStatus} from '../lib/statusCategories';
 import { useCharacterManager } from '../lib/useCharacterManager';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, BookOpen, Copy, Dices, FolderOpen, ImageIcon, Layers3, PackageCheck, Power, Search, Shield, Sparkles, Trash2 } from 'lucide-react';
@@ -683,7 +684,7 @@ export const HomebrewLibraryViewer: React.FC<HomebrewLibraryViewerProps> = ({
     }
 
     return (character.statuses || []).map((entry) => {
-      const folder=statusCategory(statusCategories(character.statusFolders),entry.folderId);
+      const folder=assignedCategory(statusCategories(character.statusFolders),entry,systemFor(character)?.statusRules);
       return {kind:'status',entry,folderLabel:folder.name,folderId:folder.id===unassignedStatus.id?null:folder.id,folderColor:folder.color,statusAccent:statusColor(entry,folder)};
     });
   }, [category, character]);
@@ -889,7 +890,7 @@ export const HomebrewLibraryViewer: React.FC<HomebrewLibraryViewerProps> = ({
     }
     const entry = (character.statuses || []).find(item => item.id === status.linkedStatusSourceId);
     if (!entry) return null;
-    const folder=statusCategory(statusCategories(character.statusFolders),entry.folderId);
+    const folder=assignedCategory(statusCategories(character.statusFolders),entry,systemFor(character)?.statusRules);
       return {kind:'status',entry,folderLabel:folder.name,folderId:folder.id===unassignedStatus.id?null:folder.id,folderColor:folder.color,statusAccent:statusColor(entry,folder)};
   }, [character]);
 

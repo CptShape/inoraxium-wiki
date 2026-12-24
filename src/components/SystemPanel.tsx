@@ -189,7 +189,7 @@ export function SystemPanel({admin,systems,characters,close}:Props){
           {!!statusChanges.length&&<div className="cr-block"><h4>Statü değişiklikleri <span>{statusChanges.length}</span></h4>
             {statusChanges.map(key=>{
               const p=draft.statusRules?.[key],before=previous?.statusRules?.[key];
-              const fields:Record<string,string>={rounds:'Süre',damage:'Hasar',roll:'Zar',stack:'Birikme',modifiers:'Bonuslar',name:'Paylaşım',tags:'Kaynak etiketleri'};
+              const fields:Record<string,string>={rounds:'Süre',damage:'Hasar',roll:'Zar',stack:'Tekrar uygulama',category:'Kategori',trigger:'Hasar tetikleyicisi',countdown:'Tur sayacı',removal:'Kaldırma ve koruma',modifiers:'Bonuslar',name:'Paylaşım',tags:'Kaynak etiketleri'};
               const changes=[p?.spellLevel!==before?.spellLevel?(p?.spellLevel===null?'Büyü değil':p?.spellLevel===undefined?'Seviye kaynaktan':'Büyü Sv. '+p.spellLevel):'',
                 ...Object.keys(fields).filter(k=>JSON.stringify(p?.[k as keyof typeof p])!==JSON.stringify(before?.[k as keyof typeof before])).map(k=>fields[k]),
                 ...['addTags','removeTags'].flatMap(k=>{
@@ -199,7 +199,7 @@ export function SystemPanel({admin,systems,characters,close}:Props){
                 })].filter(Boolean);
               return <div className="cr-line" key={key}><b>{statusNames[key]||p?.name||before?.name||key}</b><span>{changes.join(' · ')}</span></div>
             })}
-            <small>Statü değişiklikleri bir sonraki uygulamada devreye girer.</small>
+            <small>Kategori ve tetikleyiciler mevcut statülerde de güncellenir. Hasar, süre, bonuslar ve korumalar yeni uygulamalara yansır.</small>
           </div>}
           <p>Yayın, bu sisteme bağlı tüm karakterlerde hesapları günceller. Mevcut HP, XP ve dağıtılan puanlar korunur. Aşağıda erişebildiğin {assigned.length} karakter gösteriliyor.</p>
           {!error&&<table><thead><tr><th>Karakter</th><th>Mevcut</th><th>Yeni</th><th>Fark</th></tr></thead>

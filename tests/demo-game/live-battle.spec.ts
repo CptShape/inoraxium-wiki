@@ -178,6 +178,7 @@ test('public lobby, private additions, initiative and live DM transfer', async (
     await expect(observer.locator('.bt-chat')).toContainText('WIS');
     const instanceSheet = owner.getByRole('region',{name:'Mire Goblin 1 character sheet'});
     await instanceSheet.getByRole('button',{name:'Attributes',exact:true}).click();
+    await instanceSheet.getByRole('button',{name:'Bars',exact:true}).click();
     await instanceSheet.getByRole('textbox',{name:'Current Combat AP',exact:true}).fill('3');
     await expect(instanceSheet.locator('.sheet-live')).toHaveText(/Yerel kayıt|Güncel|Savaşta kayıtlı/);
     await expect(instanceSheet.getByText('Savaşta kayıtlı')).toBeVisible();
@@ -190,6 +191,7 @@ test('public lobby, private additions, initiative and live DM transfer', async (
     await expect(observer.locator('.bt-chat')).toContainText(/Attack \d+ · Hasar 120/);
     await expect(observer.locator('.bt-chat')).not.toContainText('Long instructions');
     await linkedSheet.getByRole('button',{name:'Attributes',exact:true}).click();
+    await linkedSheet.getByRole('button',{name:'Bars',exact:true}).click();
     await linkedSheet.getByRole('textbox',{name:'Current Combat AP',exact:true}).fill('1');
     await expect(linkedSheet.locator('.sheet-live')).toHaveText(/Yerel kayıt|Güncel|Savaşta kayıtlı/);
     await expect(observer.getByRole('row').filter({hasText:'Elara Vane'}).getByRole('meter',{name:'Combat AP'})).toHaveAttribute('value','1');
@@ -296,6 +298,7 @@ test('public lobby, private additions, initiative and live DM transfer', async (
     await expect(owner.locator('.pending-effects')).toContainText('Üzerinde büyü kullanıldığında');
     await expect(shieldSheet.locator('.desk-condition').filter({hasText:'Spell Shield'})).toContainText('Long Rest');
     await shieldSheet.getByRole('button',{name:'Open statuses'}).click();
+    await shieldSheet.getByRole('button',{name:'Edit Spell Shield',exact:true}).click();
     await expect(shieldSheet.getByPlaceholder('Status name',{exact:true})).toHaveValue('Spell Shield');
     await owner.getByRole('button',{name:'Close character sheet'}).click();
     await attackLog.click();
@@ -523,6 +526,7 @@ test('public lobby, private additions, initiative and live DM transfer', async (
     await expect(quick.getByRole('meter',{name:'Armor'})).toHaveAttribute('value','3');
     await owner.getByRole('button',{name:'Elara Vane',exact:true}).click();
     await owner.getByRole('region',{name:'Elara Vane character sheet'}).getByRole('button',{name:'Attributes',exact:true}).click();
+    await owner.getByRole('region',{name:'Elara Vane character sheet'}).getByRole('button',{name:'Bars',exact:true}).click();
     await owner.getByRole('button',{name:'Next Turn'}).click();
     await expect(owner.getByRole('row').filter({hasText:'Mire Goblin 1'})).toHaveAttribute('aria-current','true');
     await expect(owner.getByRole('region',{name:'Elara Vane character sheet'}).getByRole('textbox',{name:'Current Combat AP',exact:true})).toHaveValue('4');
@@ -608,6 +612,7 @@ test('two open sheets preserve independent bar edits and reflect remote changes'
       await tab.goto('http://127.0.0.1:5178/inoraxium-wiki/#tools/characters');
       await tab.getByRole('button',{name:'Load Character Sheet'}).click();
       await tab.getByRole('button',{name:'Attributes',exact:true}).click();
+      await tab.getByRole('button',{name:'Bars',exact:true}).click();
       await expect(tab.getByRole('button',{name:/^(Save|Load)$/})).toHaveCount(0);
     }
     const cap=(p:Page)=>p.getByLabel('Current Combat AP',{exact:true});
@@ -620,6 +625,7 @@ test('two open sheets preserve independent bar edits and reflect remote changes'
     await useEmulator(viewer,uid+'-viewer','Viewer',uid);
     await viewer.goto('http://127.0.0.1:5178/inoraxium-wiki/#tools/characters');
     await viewer.getByRole('button',{name:'Load Character Sheet'}).click();
+    await viewer.getByRole('button',{name:'Play',exact:true}).click();
     const meter = viewer.locator('.desk-meter').filter({hasText:'Reaction AP'});
     await expect(meter).toContainText('4');
     await expect(viewer.locator('.combat-mode')).toBeDisabled();
@@ -627,6 +633,7 @@ test('two open sheets preserve independent bar edits and reflect remote changes'
     await expect(meter).toContainText('3');
     await expect(rap(b)).toHaveValue('3');
     await a.getByRole('button',{name:'Character',exact:true}).click();
+    await a.getByRole('button',{name:'Play',exact:true}).click();
     await a.getByText('Modifier Breakdown',{exact:true}).click();
     await expect(a.locator('.play-utilities')).toContainText('WIS MOD');
     await a.getByText('Version History',{exact:true}).click();
@@ -732,6 +739,7 @@ test('only an editor can enroll a sheet and the current DM edits the original un
     await talents.getByRole('button',{name:'Oluştur'}).click();
     await expect.poll(async()=>(await getDocFromServer(source)).data()?.features?.[0]?.name).toBe('Night watch');
     await panel.getByRole('button',{name:'Attributes',exact:true}).click();
+    await panel.getByRole('button',{name:'Bars',exact:true}).click();
     await panel.getByRole('textbox',{name:'Current Combat AP',exact:true}).fill('3');
     await expect.poll(saved).toBe('3');
     await dm.getByRole('button',{name:'Close character sheet'}).click();

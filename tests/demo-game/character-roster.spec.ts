@@ -486,6 +486,14 @@ test('rules library filters and edits status classification on desktop and mobil
   await shot('mobile-index');
   await button('Kanama').click();
   await shot('mobile-detail');
+  await page.getByLabel('Tekrar uygulama').selectOption('extend');
+  await page.getByLabel('Hasar tetikleyicisi').selectOption('turn-end');
+  await page.getByLabel('Tur sayacı').selectOption('round-end');
+  await page.getByRole('combobox',{name:'Kategori',exact:true}).selectOption('Special');
+  await page.getByText('Kaldırma ve koruma',{exact:true}).click();
+  await page.getByRole('combobox',{name:'Cleanse',exact:true}).selectOption('false');
+  await shot('mobile-automation');
+  expect(await page.locator('.cr-detail').evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThan(3);
   await button('Fiziksel').click();
   await expect(page.getByText(/artık etkin filtrelerle eşleşmiyor/)).toBeVisible();
   await button('Fiziksel').click();
@@ -499,7 +507,7 @@ test('rules library filters and edits status classification on desktop and mobil
   }
   await button('Önizle').click();await button('Sisteme yayımla').click();
   await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('roster-test-system')||'null'))).toMatchObject({
-    revision:2,statusRules:{bleed:{spellLevel:null,addTags:['Poison','Physical'],removeTags:['Debuff']}}
+    revision:2,statusRules:{bleed:{category:'Special',stack:'extend',trigger:'turn-end',countdown:'round-end',removal:{cleanse:false},spellLevel:null,addTags:['Poison','Physical'],removeTags:['Debuff']}}
   });
   await page.reload();await button('Character Rules').click();await button('Statüler').click();await button('Kanama').click();
   await expect(button('Büyü değil')).toHaveAttribute('aria-pressed','true');

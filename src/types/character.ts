@@ -377,6 +377,9 @@ export type WorldDate={day:string;month:string;year:string};
 export interface CharacterStatus {
   customColor?: boolean;
   categoryOverride?: boolean;
+  appliedBy?: {actor?:string; action:string; round?:number};
+  // Snapshot eligibility on application, including for battle-only copies.
+  removal?: {dispel?:boolean;cleanse?:boolean;minDispel?:number;death?:boolean;battle?:boolean};
   ruleId?:string;
   contestWins?:number;contestLosses?:number;attackPenalty?:number;pool?:number;
   sustained?:boolean;
