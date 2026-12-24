@@ -1,3 +1,6 @@
+import {runPassives} from '../lib/spellTriggers';
+import {SpellDesk} from './SpellDesk';
+import {placement,spellGroups,spellFields,mechanic as spellMechanic} from '../lib/spellBook';
 import {LifeDates,emptyDates,sectionIcons} from './SheetIdentity';
 import './sheetFolio.css';
 import {StatusChoices,useSheetStatuses} from './StatusLibrary';
@@ -859,7 +862,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
   const [picker,setPicker]=useState<'new'|'copy'|'import'>();
   const [importSystem,chooseImport]=useState<CharacterSystem>();
   const [accounts,setAccounts]=useState<NonNullable<CharacterData['economy']>['accounts']>();
-  const [itemImport,setItemImport]=useState<{raw:string;folder:string}>();
+  const [itemImport,setItemImport]=useState<{raw:string;folder:string;kind?:'spell'|'item'}>();
   const [gold,setGold]=useState(0);
   const [detail,inspect]=useState('');
   const [advanced,setAdvanced]=useState(false);
@@ -1023,7 +1026,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
   const [spellFolders, setSpellFolders] = useState<CharacterEntryFolder[]>([]);
   const [activeSpellCategoryId, setActiveSpellCategoryId] = useState<string | null>(null);
   const [collapsedSpellFolders, setCollapsedSpellFolders] = useState<string[]>([]);
-  const [expandedSpellDescriptions, setExpandedSpellDescriptions] = useState<string[]>([]);
+
   const [expandedSpellActionDescriptions, setExpandedSpellActionDescriptions] = useState<string[]>([]);
   const [homebrewImageUploadTarget, setHomebrewImageUploadTarget] = useState<{ type: 'general-item' | 'inventory-item' | 'spell'; id: string } | null>(null);
   const [homebrewImageUploadingId, setHomebrewImageUploadingId] = useState<string | null>(null);
@@ -1078,7 +1081,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
   const generalItemDescriptionRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
   const inventoryDescriptionRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
   const inventoryActionDescriptionRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
-  const spellDescriptionRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
+
   const spellActionDescriptionRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
   const backstoryRef = useRef<HTMLTextAreaElement | null>(null);
   const notesRef = useRef<HTMLTextAreaElement | null>(null);
@@ -1326,7 +1329,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
   }, [activeInventoryCategoryId, inventoryFolders]);
 
   useEffect(() => {
-    if (activeSpellCategoryId && !spellFolders.some(folder => folder.id === activeSpellCategoryId)) {
+    if (activeSpellCategoryId && !Object.keys(spellGroups).includes(activeSpellCategoryId) && !spellFolders.some(folder => folder.id === activeSpellCategoryId)) {
       setActiveSpellCategoryId(null);
     }
   }, [activeSpellCategoryId, spellFolders]);
@@ -1382,7 +1385,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     setExpandedGeneralItemDescriptions([]);
     setExpandedInventoryDescriptions([]);
     setExpandedInventoryActionDescriptions([]);
-    setExpandedSpellDescriptions([]);
+
     setExpandedSpellActionDescriptions([]);
     setExpandedBackstory(false);
     setExpandedNotes(false);
@@ -1430,18 +1433,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     });
   }, [charInventory, expandedInventoryActionDescriptions]);
 
-  useEffect(() => {
-    charSpells.forEach((spell) => {
-      const el = spellDescriptionRefs.current[spell.id];
-      if (!el) return;
-      if (expandedSpellDescriptions.includes(spell.id)) {
-        el.style.height = 'auto';
-        el.style.height = `${el.scrollHeight}px`;
-      } else {
-        el.style.height = '';
-      }
-    });
-  }, [charSpells, expandedSpellDescriptions]);
+
 
   useEffect(() => {
     charSpells.forEach((spell) => {
@@ -1783,48 +1775,6 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     ]);
   };
 
-  const getFolderDepth = (folders: CharacterEntryFolder[], folderId: string | null | undefined): number => {
-    let depth = 0;
-    let current = folderId ?? null;
-    while (current) {
-      current = folders.find(folder => folder.id === current)?.parentId ?? null;
-      depth += 1;
-    }
-    return depth;
-  };
-
-  const getFolderPathLabel = (folders: CharacterEntryFolder[], folderId: string | null | undefined): string => {
-    const names: string[] = [];
-    let current = folderId ?? null;
-    while (current) {
-      const folder = folders.find(entry => entry.id === current);
-      if (!folder) break;
-      names.unshift(folder.name || 'Untitled Folder');
-      current = folder.parentId ?? null;
-    }
-    return names.join(' / ');
-  };
-
-  const getOrderedFolders = (folders: CharacterEntryFolder[], parentId: string | null = null): CharacterEntryFolder[] => {
-    const directChildren = folders.filter(folder => (folder.parentId ?? null) === parentId);
-    return directChildren.flatMap(folder => [folder, ...getOrderedFolders(folders, folder.id)]);
-  };
-
-  const getFolderOrderIndex = (folders: CharacterEntryFolder[], folderId: string | null | undefined): number => {
-    if (!folderId) return -1;
-    return getOrderedFolders(folders).findIndex(folder => folder.id === folderId);
-  };
-
-  const getRootFolderId = (folders: CharacterEntryFolder[], folderId: string | null | undefined): string | null => {
-    let current = folderId ?? null;
-    let root: string | null = null;
-    while (current) {
-      root = current;
-      current = folders.find(folder => folder.id === current)?.parentId ?? null;
-    }
-    return root;
-  };
-
   const isFolderInTree = (folders: CharacterEntryFolder[], rootFolderId: string, folderId: string | null | undefined): boolean => (
     folderId === rootFolderId || isFolderDescendant(folders, rootFolderId, folderId)
   );
@@ -1840,21 +1790,6 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     return true;
   };
 
-  const getCollapsedFolderAncestor = (
-    folders: CharacterEntryFolder[],
-    collapsedFolderIds: string[],
-    folderId: string | null | undefined
-  ): string | null => {
-    let current = folderId ?? null;
-    let collapsedAncestor: string | null = null;
-    while (current) {
-      if (collapsedFolderIds.includes(current)) {
-        collapsedAncestor = current;
-      }
-      current = folders.find(entry => entry.id === current)?.parentId ?? null;
-    }
-    return collapsedAncestor;
-  };
 
   const updateDiceMacroFolder = (folderId: string, updater: (folder: CharacterEntryFolder) => CharacterEntryFolder) => {
     setDiceMacroFolders(prev => prev.map(folder => folder.id === folderId ? updater(folder) : folder));
@@ -1929,7 +1864,12 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
   };
 
   const updateSpellFolder = (folderId: string, updater: (folder: CharacterEntryFolder) => CharacterEntryFolder) => {
-    setSpellFolders(prev => prev.map(folder => folder.id === folderId ? updater(folder) : folder));
+    setSpellFolders(prev => prev.map(folder => {
+      if(folder.id!==folderId)return folder;
+      const next=updater(folder);
+      if(!next.parentId&&['Main',...Object.keys(spellGroups)].some(name=>name.toLowerCase()===next.name.trim().toLowerCase()))return folder;
+      return next;
+    }));
   };
 
   const moveSpellFolder = (folderId: string, direction: 'up' | 'down') => {
@@ -2053,7 +1993,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     if(changes['long-rest'])timed=runStatusEvent(timed,'long-rest',{announce});
     else if(changes['short-rest'])timed=runStatusEvent(timed,'short-rest',{announce});
     else if(changes.round===1&&!embeddedMode){
-      timed=personalTurn(timed,{announce});
+      timed=personalTurn(timed,{announce,ask:m=>window.confirm(m)});
       const check=bloodCheck(core,timed.bars||bars,timed.statuses||[],()=>1+Math.floor(Math.random()*20));
       if(check)announce({title:'Blood',text:check.message});
       if(check?.status)timed.statuses=[...timed.statuses||[],classifyStatus(check.status,system?.statusRules)];
@@ -2108,6 +2048,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     setCharStatuses(changes.battle?endEngineerBattle(timed.statuses||[]):timed.statuses||[]);
     if(timed.inventory&&timed.inventory!==charInventory)setCharInventory(timed.inventory);
     if(timed.bars&&timed.bars!==bars)setBars(timed.bars);
+    if(timed.spells&&timed.spells!==charSpells)setCharSpells(timed.spells);
     if(minutes>0)setBars(b=>focusExpires(b,charStatuses,minutes));
     if(notices.length)setActionNotice(notices.map(n=>n.title+' · '+n.text).join(' / '));
     for(const note of notices)onBattleResult?.(note);
@@ -2788,6 +2729,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
   const cloneActionForImport = (action: Partial<CharacterAction> = {}): CharacterAction => {
     const effects = Array.isArray(action.effects) ? action.effects.map(cloneEffectForImport) : [];
     return {
+      detailPrompt:action.detailPrompt,sequence:action.sequence,bleed:action.bleed,rechargeActionId:action.rechargeActionId,
       mechanic:action.mechanic,embeddedSpellLevel:action.embeddedSpellLevel,grantNotes:action.grantNotes,note:action.note,noteTurns:action.noteTurns,mixture:action.mixture,arcaneCatcher:action.arcaneCatcher,requireCheck:action.requireCheck,magazine:action.magazine,options:action.options?structuredClone(action.options):undefined,spend:action.spend,
       manualOutcome:action.manualOutcome,requiresGearId:action.requiresGearId,requiresEquipped:action.requiresEquipped,combatOnly:action.combatOnly,
       ...(action.instrumentAction ? { instrumentAction: action.instrumentAction } : {}),
@@ -3054,7 +2996,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
   });
 
   const buildImportedSpell = (entry: Partial<CharacterSpell>, folderId: string | null): CharacterSpell => ({
-    passive:entry.passive,
+    ...spellFields(entry), passive:entry.passive,mechanicId:entry.mechanicId??spellMechanic({name:entry.name||''}),
     id: `sp_${uid()}`,
     name: typeof entry.name === 'string' ? entry.name : 'Imported Spell',
     description: typeof entry.description === 'string' ? entry.description : '',
@@ -3067,7 +3009,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     replenishTrigger: entry.replenishTrigger || 'custom',
     replenishAmount: typeof entry.replenishAmount === 'string' ? entry.replenishAmount : '',
     magicSchool: typeof entry.magicSchool === 'string' ? entry.magicSchool : '',
-    color: typeof entry.color === 'string' ? entry.color : '#7c3aed',
+    color: typeof entry.color === 'string' ? entry.color : '',
     macros: Array.isArray(entry.macros) ? entry.macros.map(cloneMacroForImport) : [],
     actions: Array.isArray(entry.actions) ? copyActions(entry.actions,cloneActionForImport) : [],
     localVariables: Array.isArray(entry.localVariables) ? entry.localVariables.map(cloneLocalVariableForImport) : [],
@@ -3800,7 +3742,9 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
 
     if (payload.kind === 'spell') {
       const folderId = getMatchingFolderIdByName(spellFolders, payload.folderName);
-      setCharSpells(prev => [...prev, buildImportedSpell(resolvedEntry as Partial<CharacterSpell>, folderId)]);
+      const dest=inventoryTarget?placement(inventoryTarget):{};
+      if(['Passive','Special'].includes(inventoryTarget||''))delete dest.folderId;
+      setCharSpells(prev => [...prev, {...buildImportedSpell(resolvedEntry as Partial<CharacterSpell>, folderId),...dest}]);
       return;
     }
 
@@ -3817,25 +3761,6 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     }
 
     setSheetDiceMacros(prev => [...prev, buildImportedDiceMacro(resolvedEntry as Partial<CharacterDiceMacro>, null)]);
-  };
-
-  const importSharedEntry = async (expectedKind: CharacterEntryExportKind) => {
-    if (!canEditInventory && !isCharacterOwner) {
-      window.alert('You do not have permission to import entries into this character.');
-      return;
-    }
-
-    try {
-      const raw = await importJsonTextWithChoice();
-      if (!raw) return;
-      const parsed = JSON.parse(raw) as CharacterEntryExportPayload;
-      await importSharedEntryPayload(parsed, expectedKind);
-      setDiceError(null);
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Import failed.';
-      setDiceError(message);
-      window.alert(message);
-    }
   };
 
   const chooseHomebrewImage = (type: 'general-item' | 'inventory-item' | 'spell', id: string) => {
@@ -4558,34 +4483,6 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     }
   };
 
-  const addSpell = (folderId: string | null = activeSpellCategoryId) => {
-    const categoryColor = folderId
-      ? spellFolders.find(folder => folder.id === getRootFolderId(spellFolders, folderId))?.color
-      : null;
-    setCharSpells(prev => [
-      ...prev,
-      {
-        id: `spell_${uid()}`,
-        name: 'New Spell',
-        description: '',
-        homebrewImageUrl: '',
-        homebrewImageThumbUrl: '',
-        level: 'Cantrip',
-        resourceCost: '1 AP',
-        usageRemaining: '',
-        totalUsage: '',
-        replenishTrigger: 'custom',
-        replenishAmount: '',
-        magicSchool: '',
-        color: categoryColor || '#7c3aed',
-        macros: [],
-        actions: [],
-        localVariables: [],
-        hidden: false,
-        folderId,
-      },
-    ]);
-  };
 
   const updateSpell = (spellId: string, updater: (spell: CharacterSpell) => CharacterSpell) => {
     setCharSpells(prev => prev.map(spell => spell.id === spellId ? updater(spell) : spell));
@@ -4593,7 +4490,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
 
   const removeSpell = (spellId: string) => {
     setCharSpells(prev => prev.filter(spell => spell.id !== spellId));
-    setExpandedSpellDescriptions(prev => prev.filter(id => id !== spellId));
+
   };
 
   const moveSpell = (spellId: string, direction: 'up' | 'down') => {
@@ -4653,13 +4550,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     }));
   };
 
-  const toggleSpellDescription = (spellId: string) => {
-    setExpandedSpellDescriptions(prev => (
-      prev.includes(spellId)
-        ? prev.filter(id => id !== spellId)
-        : [...prev, spellId]
-    ));
-  };
+
 
   const toggleSpellActionDescription = (actionId: string) => {
     setExpandedSpellActionDescriptions(prev => (
@@ -6612,7 +6503,8 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
         const common = { id: blueprint.id, name: blueprint.name, description: blueprint.description, actions: blueprint.actions, macros: [] };
         if (blueprint.type === 'spell') {
           setCharSpells(prev => [...prev, { ...common, level: blueprint.level, magicSchool: blueprint.school,
-            resourceCost: '', usageRemaining: '', totalUsage: '', color: '#b58bee', folderId: null }]);
+            resourceCost: '', usageRemaining: '', totalUsage: '', color: '', ...placement(itemImport?.folder||null) }]);
+          if(itemImport){setItemImport(undefined);setStudio(null);return}
           setActiveSpellCategoryId(null);
         } else {
           setCharInventory(prev=>[...prev,{...common,quantity:blueprint.quantity,status:'unequipped',folderId:itemImport?.folder||destination(inventoryFolders,'Unimportant')}]);
@@ -6715,11 +6607,19 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
             s.appliedBy={...s.appliedBy,actor:selectedCharacter.name,round:battleRound};
           }
           if(source==='spells'&&used.isSpellCast!==false){
-            const result=runStatusEvent({...selectedCharacter,...sheet,bars:paid.bars,inventory:paid.inventory,statuses:paid.statuses},
-              'cast',{eligible:sheet.statuses,announce:message=>events.push(message)});
+            const result=runStatusEvent({...selectedCharacter,...sheet,spells:paid.spells,bars:paid.bars,inventory:paid.inventory,statuses:paid.statuses},
+              'cast',{ask:m=>window.confirm(m),eligible:sheet.statuses,announce:message=>events.push(message)});
+            paid.spells=result.spells||paid.spells;
             paid.bars=result.bars||paid.bars;
             paid.statuses=result.statuses||[];
             paid.inventory=result.inventory||paid.inventory;
+          }
+          if(paid.spells.some(s=>s.trigger)){
+            const opts={before:{...selectedCharacter,...sheet},ask:(m:string)=>window.confirm(m),announce:(m:StatusNotice)=>events.push(m)};
+            let watched={...selectedCharacter,...sheet,...paid} as CharacterData;
+            if(paid.statuses.some(s=>!sheet.statuses.some(x=>x.id===s.id)))watched=runPassives(watched,'status',opts);
+            watched=runPassives(watched,'threshold',opts);
+            paid.spells=watched.spells||paid.spells;paid.bars=watched.bars||paid.bars;
           }
           // Reuse the paid state and original inputs. Only the new roll's consequences survive.
           const finishCast = async (again:boolean) => {
@@ -6901,6 +6801,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
                 groups:[{label:'Büyü yapan',limit:1,effects:[{kind:'damage',mechanic:'fieldHit',type:'Magic',amount:0}]}]});
             }
             const message=castMessage(entry,used,eventRolls,count,summary+"\n"+instructions,again,!!next.resonating);
+            if('dmPrompt' in entry&&entry.dmPrompt)message.text+='\nDM · '+entry.dmPrompt;
             natOne.current=eventRolls.some(r=>r.natural===1);
             message.replay=castReplay(entry,used,eventRolls,count,!!next.resonating,resolution?finalContext[resolution.modifierId]:undefined);
             if(message.replay)message.replay.state={...(used.mechanic==='curseSave'?{blade:{id:entry.id,bound:eventRolls[0].value<31}}:{}),restored:rememberRefresh([...next.inventory,...remaining],[...inventoryAfterRoll,...statusesAfterRoll]),curse:appliedCurse};
@@ -6928,16 +6829,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
           edit={setStudio} cast={(ref, count,index,units,ingredients,text) => void cast(ref, count, stepId,index,units,ingredients,text)} report={!stepId || castReport?.stepId===stepId ? castReport : null} busy={castBusy}
           resend={() => { if (castReport) void publishCast(castReport); }}/>
       );
-      const spellRootCategories = spellFolders.filter(folder => (folder.parentId ?? null) === null);
-      const activeSpellCategory = activeSpellCategoryId
-        ? spellFolders.find(folder => folder.id === activeSpellCategoryId) || null
-        : null;
-      const visibleSpellItems = charSpells
-        .filter(spell => isFolderVisible(spellFolders, spell.folderId))
-        .filter(spell => activeSpellCategoryId
-          ? isFolderInTree(spellFolders, activeSpellCategoryId, spell.folderId)
-          : spell.folderId === null
-        );
+
       const statusRootCategories=statusRoots(statusFolders);
       const activeStatusCategory=[...statusRootCategories,unassignedStatus].find(f=>f.id===activeStatusCategoryId);
       const availableStatuses=activeSheetTab==='statuses'?charStatuses.filter(s=>isCharacterOwner||(!s.hidden&&isFolderVisible(statusFolders,s.folderId))):[];
@@ -7058,6 +6950,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
       });
 
       (charSpells || []).forEach((spell) => {
+        if(spell.locked)return;
         const spellLocalContext = getLocalVariableContext(spell.localVariables, finalContext);
         (spell.actions || []).forEach((action) => {
           (action.effects || []).forEach((effect) => {
@@ -8102,7 +7995,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
             addRollResults(initiative,true);
             setActionNotice('Savaş başladı.');
           }}/>}
-        {isCharacterOwner && studio === 'import' && <ActionStudio choices={choices} initial={itemImport?.raw}
+        {isCharacterOwner && studio === 'import' && <ActionStudio choices={choices} initial={itemImport?.raw} expected={itemImport?.kind}
           close={() => {setItemImport(undefined);setStudio(null)}} onImport={importBlueprint}/>}
         {isCharacterOwner && studio && studio !== 'import' && editingEntry && editingEntry.actions?.some(a => a.id === studio.actionId) &&
           <ActionEditor key={actionKey(studio)} entry={editingEntry} target={studio} choices={choices} bars={bars}
@@ -8605,54 +8498,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
           </div>
         )}
 
-        {activeSheetTab === 'spells' && (
-        <div className="sticky top-[9.35rem] z-20 mb-6 rounded-2xl border border-violet-800/30 bg-stone-950/88 px-3 py-3 shadow-[0_10px_24px_rgba(0,0,0,0.22)] backdrop-blur-md overflow-visible">
-          <div className="flex items-center justify-between gap-3 overflow-visible">
-          <div className="flex gap-2 overflow-x-auto overflow-y-visible py-0.5">
-            <button
-              aria-pressed={activeSpellCategoryId===null} onClick={() => setActiveSpellCategoryId(null)}
-              className={`shrink-0 rounded-xl border px-4 py-2 text-sm font-bold leading-none transition-all cursor-pointer ${
-                !activeSpellCategoryId
-                  ? 'border-violet-300/60 bg-violet-900/45 text-violet-100 shadow-[0_0_16px_rgba(167,139,250,0.16)]'
-                  : 'border-stone-700/60 bg-stone-900/55 text-stone-400 hover:border-violet-700/45 hover:text-violet-200'
-              }`}
-              style={{ fontFamily: "'Cinzel', serif" }}
-            >
-              Main
-            </button>
-            {spellRootCategories.map((folder) => (
-              <button
-                key={folder.id}
-                aria-pressed={activeSpellCategoryId===folder.id} onClick={() => setActiveSpellCategoryId(folder.id)}
-                className={`shrink-0 rounded-xl border px-4 py-2 text-sm font-bold leading-none transition-all cursor-pointer ${
-                  activeSpellCategoryId === folder.id
-                    ? 'text-violet-50 shadow-[0_0_16px_rgba(167,139,250,0.16)]'
-                    : 'bg-stone-900/55 text-stone-300 hover:text-violet-100'
-                }`}
-                style={{
-                  fontFamily: "'Cinzel', serif",
-                  borderColor: activeSpellCategoryId === folder.id ? `${folder.color || '#7c3aed'}cc` : `${folder.color || '#334155'}66`,
-                  background: activeSpellCategoryId === folder.id
-                    ? `linear-gradient(135deg, ${folder.color || '#7c3aed'}66, rgba(12, 10, 9, 0.72))`
-                    : `linear-gradient(135deg, ${folder.color || '#334155'}22, rgba(12, 10, 9, 0.52))`,
-                }}
-              >
-                {folder.name || 'Untitled Category'}
-              </button>
-            ))}
-          </div>
-          {isCharacterOwner && (
-            <button
-              onClick={() => importSharedEntry('spell')}
-              className="shrink-0 rounded-xl border border-violet-700/50 bg-violet-900/35 px-4 py-2 text-sm font-bold leading-none text-violet-100 hover:bg-violet-900/55 cursor-pointer"
-              style={{ fontFamily: "'Cinzel', serif" }}
-            >
-              Import
-            </button>
-          )}
-          </div>
-        </div>
-        )}
+
 
         {activeSheetTab==='statuses'&&<div className="st-tabs">
           <button aria-label="Main" aria-pressed={!activeStatusCategoryId} onClick={()=>chooseStatusCategory(null)}>Main <small>{availableStatuses.length}</small></button>
@@ -10809,628 +10655,315 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
                   </>}
                 />}
 
-                {activeSheetTab === 'spells' && (
-                <div className="rounded-2xl border border-violet-800/30 bg-gradient-to-br from-violet-950/30 via-black/22 to-fuchsia-950/16 p-6 relative overflow-hidden shadow-[0_18px_50px_rgba(76,29,149,0.18)]">
-
-                  <div className="flex items-center justify-between border-b border-violet-800/30 pb-3 mb-4 relative z-10">
-                    <div>
-
-                      <h3 className="text-xl font-bold text-violet-100" style={{ fontFamily: "'Cinzel', serif" }}>
-                        ✦ Spells & Abilities
-                      </h3>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {isCharacterOwner&&<button className="sheet-import" onClick={() => setStudio('import')}><Upload size={14}/> Import JSON</button>}
-                      <button
-                        onClick={() => openHomebrewLibrary('spells')}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-indigo-900/30 border border-indigo-800/40 rounded text-xs text-indigo-200 hover:bg-indigo-900/50 cursor-pointer"
-                      >
-                        <Share2 size={13} /> Share Web
-                      </button>
-                      {isCharacterOwner && activeSpellCategoryId && (
-                        <button
-                          onClick={() => addSpell(activeSpellCategoryId)}
-                          className="px-2 py-1 bg-amber-900/40 border border-amber-800/40 rounded text-xs text-amber-200 hover:bg-amber-900/60 cursor-pointer"
-                        >
-                          + Add Spell to {activeSpellCategory?.name || 'Category'}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {!isCharacterOwner && (
-                    <div className="mb-3 text-sm text-stone-500 italic">
-                      Only the character owner can edit spells and abilities.
-                    </div>
-                  )}
-
-                  {!activeSpellCategoryId && renderFolderTree(spellFolders, {
+                {activeSheetTab==='spells'&&<SpellDesk key={selectedCharacter.id}
+                  spells={charSpells} folders={spellFolders} group={activeSpellCategoryId} go={setActiveSpellCategoryId}
+                  data={{...selectedCharacter,...sheet,combos,favoriteActions:pins}} choices={choices} values={finalContext}
+                  bars={bars} schools={system?.spellSchools} edit={isCharacterOwner} testing={testing} visible={id=>isFolderVisible(spellFolders,id)}
+                  set={setCharSpells} pin={setPins} remove={removeSpell}
+                  add={source=>{
+                    const base=buildImportedSpell(source||{name:'New Spell',level:'Cantrip',color:''},source?.folderId||null);
+                    const dest=activeSpellCategoryId?placement(activeSpellCategoryId):{};
+                    if(source&&['Passive','Special'].includes(activeSpellCategoryId||''))delete dest.folderId;
+                    const s={...base,...dest,name:source?source.name+' (Copy)':base.name};
+                    setCharSpells(old=>[...old,s]);return s
+                  }}
+                  open={(spell,action)=>setStudio({source:'spells',entryId:spell.id,actionId:action.id})}
+                  load={async(raw,blueprint)=>{
+                    if(blueprint){setItemImport({raw,folder:activeSpellCategoryId||'',kind:'spell'});setStudio('import')}
+                    else await importSharedEntryPayload(JSON.parse(raw),'spell',activeSpellCategoryId||'')
+                  }}
+                  categories={()=><>
+                  <button
+  onClick={() => openHomebrewLibrary('spells')}
+  className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-indigo-900/30 border border-indigo-800/40 rounded text-xs text-indigo-200 hover:bg-indigo-900/50 cursor-pointer"
+>
+  <Share2 size={13} /> Share Web
+</button>
+                                    {renderFolderTree(spellFolders, {
                     editable: isCharacterOwner,
                     emptyLabel: 'No spell categories yet. Add a folder here and it will become a spell tab.',
                     title: 'Spell Categories',
                     description: 'Root folders appear as spell category tabs. Subfolders stay inside their category.',
                     addLabel: '+ Add Category',
-                    showChildren: false,
+                    showChildren: true,
                     onAddRoot: () => addSpellFolder(),
                     onAddChild: (parentId) => addSpellFolder(parentId),
                     onMove: moveSpellFolder,
                     onUpdate: updateSpellFolder,
                     onRemove: removeSpellFolder,
                   })}
-
-                  {!activeSpellCategoryId && (
-                    <div className="mb-6 rounded-xl border border-violet-800/20 bg-black/20 p-4">
-                      <div className="flex items-center justify-between mb-3">
-                        <div>
-                          <h4 className="text-lg font-bold text-violet-100" style={{ fontFamily: "'Cinzel', serif" }}>General Spells</h4>
-                          <p className="text-sm text-stone-500">Spells and abilities that are not assigned to a category.</p>
-                        </div>
-                        {isCharacterOwner && (
+                  </>}
+                  menu={(spell,spellIndex)=><>
                           <button
-                            onClick={() => addSpell(null)}
-                            className="px-2 py-1 bg-amber-900/40 border border-amber-800/40 rounded text-xs text-amber-200 hover:bg-amber-900/60 cursor-pointer"
-                          >
-                            + Add General Spell
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  )}
+          onClick={() => shareSpell(spell)}
+          className="inline-flex items-center gap-1 px-2 py-1 text-xs text-sky-300 hover:text-sky-200 border border-sky-800/30 rounded hover:bg-sky-900/20 cursor-pointer"
+        >
+          <Share2 size={12} /> Share
+        </button>
+        <button
+          onClick={() => openHomebrewViewer('spell', spell.id)}
+          className="inline-flex items-center gap-1 px-2 py-1 text-xs text-indigo-300 hover:text-indigo-200 border border-indigo-800/30 rounded hover:bg-indigo-900/20 cursor-pointer"
+        >
+          <Share2 size={12} /> Share Web
+        </button>
+        <button
+          onClick={() => void copyEntryId(spell.id)}
+          className="inline-flex items-center gap-1 px-2 py-1 text-xs text-amber-300 hover:text-amber-200 border border-amber-800/30 rounded hover:bg-amber-900/20 cursor-pointer"
+          title={`Copy ID: ${spell.id}`}
+        >
+          <Copy size={12} /> ID
+        </button>
+        <button
+          onClick={() => exportCharacterEntry('spell', spell, spellFolders.find(folder => folder.id === spell.folderId)?.name || null)}
+          className="inline-flex items-center gap-1 px-2 py-1 text-xs text-emerald-300 hover:text-emerald-200 border border-emerald-800/30 rounded hover:bg-emerald-900/20 cursor-pointer"
+        >
+          Export
+        </button>
+        <button
+          onClick={() => openSendToParty('spell', spell)}
+          className="inline-flex items-center gap-1 px-2 py-1 text-xs text-cyan-300 hover:text-cyan-200 border border-cyan-800/30 rounded hover:bg-cyan-900/20 cursor-pointer"
+        >
+          Send to Party
+        </button>
+        {isCharacterOwner && (
+          <>
+            <button
+              onClick={() => moveSpell(spell.id, 'up')}
+              disabled={spellIndex === 0}
+            className="p-1 text-stone-500 hover:text-amber-300 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+          >
+            <ArrowUp size={15} />
+          </button>
+          <button
+            onClick={() => moveSpell(spell.id, 'down')}
+            disabled={spellIndex === charSpells.length - 1}
+            className="p-1 text-stone-500 hover:text-amber-300 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+          >
+            <ArrowDown size={15} />
+          </button>
+                  </>)}</>}
+                  play={(spell,action)=><>{actionButtons(spell,action,'spells')}
+                    {!action.automation&&action.macros?.map(m=><button key={m.id} onClick={()=>void rollSpellActionMacro(spell,action,m)}>{m.name} · Roll</button>)}
+                  </>}
+                  tools={(spell,tab)=><>
+                  {tab==='General'&&renderHomebrewImageControls('spell',spell.id,spell.homebrewImageUrl,spell.homebrewImageThumbUrl,isCharacterOwner)}
+                  {tab==='Roll'&&spell.macros?.map(m=><button key={m.id} onClick={()=>void rollSpellMacro(spell,m)}>{m.name} · Roll</button>)}
+                  {tab==='Advanced'&&<>
+                      {renderLocalVariablesEditor(
+      spell.localVariables,
+      (kind) => addSpellLocalVariable(spell.id, kind),
+      (variableIndex, updater) => updateSpellLocalVariable(spell.id, variableIndex, updater),
+      (variableIndex) => removeSpellLocalVariable(spell.id, variableIndex),
+      isCharacterOwner
+    )}
 
-                  {activeSpellCategoryId && (
-                  <div className="mb-6">
-                    {renderFolderTree(spellFolders, {
-                      editable: isCharacterOwner,
-                      emptyLabel: `No subfolders in ${activeSpellCategory?.name || 'this category'} yet.`,
-                      title: `${activeSpellCategory?.name || 'Category'} Subfolders`,
-                      description: 'Subfolders organize this category only and do not appear in the category bar.',
-                      addLabel: '+ Add Subfolder',
-                      rootParentId: activeSpellCategoryId,
-                      onAddRoot: () => addSpellFolder(activeSpellCategoryId),
-                      onAddChild: (parentId) => addSpellFolder(parentId),
-                      onMove: moveSpellFolder,
-                      onUpdate: updateSpellFolder,
-                      onRemove: removeSpellFolder,
-                    })}
-                  </div>
-                  )}
-
-                  {visibleSpellItems.length === 0 ? (
-                    <div className="text-sm text-stone-500 italic border border-dashed border-stone-700 rounded-lg px-3 py-4 text-center">
-                      {activeSpellCategoryId
-                        ? `No spells in ${activeSpellCategory?.name || 'this category'} yet.`
-                        : 'No general spells or abilities yet.'}
-                    </div>
-                  ) : (
-                    <div className="space-y-4">
-                      {visibleSpellItems
-                        .sort((a, b) => {
-                          const orderA = getFolderOrderIndex(spellFolders, a.folderId);
-                          const orderB = getFolderOrderIndex(spellFolders, b.folderId);
-                          if (orderA !== orderB) return orderA - orderB;
-                          return charSpells.findIndex(spell => spell.id === a.id) - charSpells.findIndex(spell => spell.id === b.id);
-                        })
-                        .map((spell, spellIndex, visibleSpells) => {
-                        const collapsedAncestorId = getCollapsedFolderAncestor(spellFolders, collapsedSpellFolders, spell.folderId);
-                        const effectiveFolderId = collapsedAncestorId ?? spell.folderId ?? null;
-                        const previousCollapsedAncestorId = spellIndex > 0 ? getCollapsedFolderAncestor(spellFolders, collapsedSpellFolders, visibleSpells[spellIndex - 1].folderId) : null;
-                        const previousFolderId = spellIndex > 0 ? (previousCollapsedAncestorId ?? visibleSpells[spellIndex - 1].folderId ?? null) : null;
-                        const folderLabel = getFolderPathLabel(spellFolders, effectiveFolderId);
-                        const folderDepth = getFolderDepth(spellFolders, effectiveFolderId);
-                        const isFolderSectionCollapsed = !!collapsedAncestorId;
-                        const shouldShowFolderHeader = !!folderLabel && effectiveFolderId !== activeSpellCategoryId;
-                        return (
-                        <React.Fragment key={spell.id}>
-                        {shouldShowFolderHeader && previousFolderId !== effectiveFolderId && (
-                          <div
-                            className="relative rounded-lg border px-4 py-2 text-sm font-bold tracking-wide text-amber-100 flex items-center justify-between gap-3"
-                            style={{
-                              marginLeft: `${Math.max(0, folderDepth - 1) * 20}px`,
-                              borderColor: `${spellFolders.find(folder => folder.id === effectiveFolderId)?.color || '#7c3aed'}55`,
-                              background: `${spellFolders.find(folder => folder.id === effectiveFolderId)?.color || '#7c3aed'}18`,
-                            }}
-                          >
-                            {folderDepth > 0 && (
-                              <div
-                                className="absolute -left-4 top-1/2 h-px w-4"
-                                style={{ backgroundColor: `${spellFolders.find(folder => folder.id === effectiveFolderId)?.color || '#7c3aed'}88` }}
-                              />
-                            )}
-                            <span>{folderLabel}</span>
-                            <button
-                              onClick={() => effectiveFolderId && setCollapsedSpellFolders(prev => prev.includes(effectiveFolderId) ? prev.filter(id => id !== effectiveFolderId) : [...prev, effectiveFolderId])}
-                              className="px-2 py-1 text-xs text-amber-200 border border-amber-800/40 rounded hover:bg-amber-900/20 cursor-pointer shrink-0"
-                            >
-                              {isFolderSectionCollapsed ? 'Show' : 'Collapse'}
-                            </button>
-                          </div>
-                        )}
-                        {!isFolderSectionCollapsed && (
-                        <div className="relative" style={{ marginLeft: `${getFolderDepth(spellFolders, effectiveFolderId) * 20}px` }}>
-                        {effectiveFolderId && (
-                          <div
-                            className="absolute -left-4 top-0 bottom-0 w-px"
-                            style={{ background: `linear-gradient(to bottom, ${spellFolders.find(folder => folder.id === effectiveFolderId)?.color || '#7c3aed'}aa, ${spellFolders.find(folder => folder.id === effectiveFolderId)?.color || '#7c3aed'}22)` }}
-                          />
-                        )}
-                        <div
-                          id={`spell-${spell.id}`}
-                          className="relative rounded-xl border p-4 shadow-lg flex flex-col gap-3"
-                          style={{
-                            borderColor: `${spell.color || '#7c3aed'}88`,
-                            background: `linear-gradient(135deg, ${spell.color || '#7c3aed'}22, rgba(12, 10, 9, 0.72))`,
-                            boxShadow: `0 8px 24px ${spell.color || '#7c3aed'}22`,
-                          }}
-                        >
-                          {effectiveFolderId && (
-                            <div
-                              className="absolute -left-4 top-7 h-px w-4"
-                              style={{ backgroundColor: `${spellFolders.find(folder => folder.id === effectiveFolderId)?.color || '#7c3aed'}88` }}
-                            />
-                          )}
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="flex items-center gap-2">
-                              <span
-                                className="inline-block h-3 w-3 rounded-full border border-white/30"
-                                style={{ backgroundColor: spell.color || '#7c3aed' }}
-                              />
-                              <span className="text-xs uppercase tracking-[0.22em] text-stone-300">Spell Card</span>
-                            </div>
-                            <div className="flex items-center gap-1">
-                              <button
-                                onClick={() => updateSpell(spell.id, current => ({ ...current, hidden: !current.hidden }))}
-                                className="px-2 py-1 text-xs text-amber-200 border border-amber-800/40 rounded hover:bg-amber-900/20 cursor-pointer"
-                              >
-                                {spell.hidden ? 'Show' : 'Hide'}
-                              </button>
-                              <button
-                                onClick={() => shareSpell(spell)}
-                                className="inline-flex items-center gap-1 px-2 py-1 text-xs text-sky-300 hover:text-sky-200 border border-sky-800/30 rounded hover:bg-sky-900/20 cursor-pointer"
-                              >
-                                <Share2 size={12} /> Share
-                              </button>
-                              <button
-                                onClick={() => openHomebrewViewer('spell', spell.id)}
-                                className="inline-flex items-center gap-1 px-2 py-1 text-xs text-indigo-300 hover:text-indigo-200 border border-indigo-800/30 rounded hover:bg-indigo-900/20 cursor-pointer"
-                              >
-                                <Share2 size={12} /> Share Web
-                              </button>
-                              <button
-                                onClick={() => void copyEntryId(spell.id)}
-                                className="inline-flex items-center gap-1 px-2 py-1 text-xs text-amber-300 hover:text-amber-200 border border-amber-800/30 rounded hover:bg-amber-900/20 cursor-pointer"
-                                title={`Copy ID: ${spell.id}`}
-                              >
-                                <Copy size={12} /> ID
-                              </button>
-                              <button
-                                onClick={() => exportCharacterEntry('spell', spell, spellFolders.find(folder => folder.id === spell.folderId)?.name || null)}
-                                className="inline-flex items-center gap-1 px-2 py-1 text-xs text-emerald-300 hover:text-emerald-200 border border-emerald-800/30 rounded hover:bg-emerald-900/20 cursor-pointer"
-                              >
-                                Export
-                              </button>
-                              <button
-                                onClick={() => openSendToParty('spell', spell)}
-                                className="inline-flex items-center gap-1 px-2 py-1 text-xs text-cyan-300 hover:text-cyan-200 border border-cyan-800/30 rounded hover:bg-cyan-900/20 cursor-pointer"
-                              >
-                                Send to Party
-                              </button>
-                              {isCharacterOwner && (
-                                <>
-                                  <button
-                                    onClick={() => moveSpell(spell.id, 'up')}
-                                    disabled={spellIndex === 0}
-                                  className="p-1 text-stone-500 hover:text-amber-300 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
-                                >
-                                  <ArrowUp size={15} />
-                                </button>
-                                <button
-                                  onClick={() => moveSpell(spell.id, 'down')}
-                                  disabled={spellIndex === visibleSpells.length - 1}
-                                  className="p-1 text-stone-500 hover:text-amber-300 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
-                                >
-                                  <ArrowDown size={15} />
-                                </button>
-                                <button
-                                  onClick={() => removeSpell(spell.id)}
-                                  className="p-1 text-stone-500 hover:text-red-400 cursor-pointer"
-                                  >
-                                    <Trash2 size={16} />
-                                  </button>
-                                </>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="flex flex-wrap gap-3 items-end">
-                            {renderActionField('Spell Name', (
-                              <input
-                                type="text"
-                                value={spell.name}
-                                onChange={(e) => updateSpell(spell.id, current => ({ ...current, name: e.target.value }))}
-                                disabled={!isCharacterOwner}
-                                className="bg-stone-900/60 border border-stone-800 rounded px-3 py-2 text-base text-amber-100 focus:outline-none focus:border-amber-500/40 disabled:opacity-60"
-                                placeholder="Spell or ability name"
-                              />
-                            ), 'min-w-[220px] flex-1')}
-                            {renderActionField('Level', (
-                              <input
-                                type="text"
-                                value={spell.level}
-                                onChange={(e) => updateSpell(spell.id, current => ({ ...current, level: e.target.value }))}
-                                disabled={!isCharacterOwner}
-                                className="bg-stone-900/60 border border-stone-800 rounded px-3 py-2 text-sm text-amber-100 focus:outline-none focus:border-amber-500/40 disabled:opacity-60"
-                                placeholder="Level"
-                              />
-                            ), 'min-w-[140px]')}
-                            {renderActionField('Color', (
-                              <input
-                                type="color"
-                                value={spell.color || '#7c3aed'}
-                                onChange={(e) => updateSpell(spell.id, current => ({ ...current, color: e.target.value }))}
-                                disabled={!isCharacterOwner}
-                                className="h-10 w-14 bg-stone-900/60 border border-stone-800 rounded px-1 py-1 cursor-pointer disabled:opacity-60"
-                              />
-                            ), 'min-w-[64px]')}
-                            {renderActionField('Category', (
-                              <select
-                                value={spell.folderId ?? ''}
-                                onChange={(e) => updateSpell(spell.id, current => ({ ...current, folderId: e.target.value || null }))}
-                                disabled={!isCharacterOwner}
-                                className="bg-stone-900/60 border border-stone-800 rounded px-3 py-2 text-sm text-amber-100 focus:outline-none focus:border-amber-500/40 disabled:opacity-60"
-                              >
-                                <option value="">No folder</option>
-                                {getFolderOptions(spellFolders).map(option => (
-                                  <option key={option.id} value={option.id}>
-                                    {option.label}
-                                  </option>
-                                ))}
-                              </select>
-                            ), 'min-w-[200px]')}
-                          </div>
-                          {!spell.hidden && (
-                          <>
-                          <textarea
-                            ref={(el) => { spellDescriptionRefs.current[spell.id] = el; }}
-                              value={spell.description}
-                              onChange={(e) => updateSpell(spell.id, current => ({ ...current, description: e.target.value }))}
-                              disabled={!isCharacterOwner}
-                              placeholder="Description"
-                              rows={expandedSpellDescriptions.includes(spell.id) ? 3 : 6}
-                              className="w-full bg-stone-900/60 border border-stone-800 rounded px-3 py-2 text-sm text-amber-100 focus:outline-none focus:border-amber-500/40 resize-none disabled:opacity-60"
-                            />
-                          <div className="flex items-center gap-3">
-                            <button
-                              onClick={() => toggleSpellDescription(spell.id)}
-                              className="text-sm text-amber-300 hover:text-amber-200 cursor-pointer"
-                            >
-                              {expandedSpellDescriptions.includes(spell.id) ? 'Show More' : 'Hide'}
-                            </button>
-                          </div>
-
-                          {renderHomebrewImageControls(
-                            'spell',
-                            spell.id,
-                            spell.homebrewImageUrl,
-                            spell.homebrewImageThumbUrl,
-                            isCharacterOwner
-                          )}
-
-                          <div className="flex flex-wrap gap-3 items-end">
-                            {renderActionField('Cost', (
-                              <input
-                                type="text"
-                                value={spell.resourceCost}
-                                onChange={(e) => updateSpell(spell.id, current => ({ ...current, resourceCost: e.target.value }))}
-                                disabled={!isCharacterOwner}
-                                className="bg-stone-900/60 border border-stone-800 rounded px-3 py-2 text-sm text-amber-100 focus:outline-none focus:border-amber-500/40 disabled:opacity-60"
-                                placeholder="Cost"
-                              />
-                            ), 'w-[140px] flex-none')}
-                            {renderActionField('Remaining', (
-                              <input
-                                type="text"
-                                inputMode="numeric"
-                                pattern="[0-9]*"
-                                value={spell.usageRemaining}
-                                onChange={(e) => updateSpell(spell.id, current => ({ ...current, usageRemaining: sanitizeWholeNumberInput(e.target.value) }))}
-                                disabled={!isCharacterOwner}
-                                className="bg-stone-900/60 border border-stone-800 rounded px-3 py-2 text-sm text-amber-100 focus:outline-none focus:border-amber-500/40 disabled:opacity-60"
-                                placeholder="0"
-                              />
-                            ), 'w-[11ch] flex-none')}
-                            {renderActionField('Max', (
-                              <input
-                                type="text"
-                                inputMode="numeric"
-                                pattern="[0-9]*"
-                                value={spell.totalUsage}
-                                onChange={(e) => updateSpell(spell.id, current => ({ ...current, totalUsage: sanitizeWholeNumberInput(e.target.value) }))}
-                                disabled={!isCharacterOwner}
-                                className="bg-stone-900/60 border border-stone-800 rounded px-3 py-2 text-sm text-amber-100 focus:outline-none focus:border-amber-500/40 disabled:opacity-60"
-                                placeholder="0"
-                              />
-                            ), 'w-[11ch] flex-none')}
-                            {renderActionField('Replenish On', (
-                              <select
-                                value={spell.replenishTrigger || 'custom'}
-                                onChange={(e) => updateSpell(spell.id, current => ({ ...current, replenishTrigger: e.target.value as CharacterReplenishTrigger }))}
-                                disabled={!isCharacterOwner}
-                                className="bg-stone-900/60 border border-stone-800 rounded px-3 py-2 text-sm text-amber-100 focus:outline-none focus:border-amber-500/40 disabled:opacity-60"
-                                title="When this spell regains usage"
-                              >
-                                {REPLENISH_TRIGGER_OPTIONS.map(option => (
-                                  <option key={option.value} value={option.value}>{option.label}</option>
-                                ))}
-                              </select>
-                            ), 'min-w-[150px]')}
-                            {renderActionField('Gain', (
-                              <input
-                                type="text"
-                                inputMode="numeric"
-                                pattern="[0-9]*"
-                                value={spell.replenishAmount || ''}
-                                onChange={(e) => updateSpell(spell.id, current => ({ ...current, replenishAmount: sanitizeWholeNumberInput(e.target.value) }))}
-                                disabled={!isCharacterOwner}
-                                className="bg-stone-900/60 border border-stone-800 rounded px-3 py-2 text-sm text-amber-100 focus:outline-none focus:border-amber-500/40 disabled:opacity-60"
-                                placeholder="0"
-                              />
-                            ), 'w-[11ch] flex-none')}
-                          </div>
-
-                          {renderLocalVariablesEditor(
-                            spell.localVariables,
-                            (kind) => addSpellLocalVariable(spell.id, kind),
-                            (variableIndex, updater) => updateSpellLocalVariable(spell.id, variableIndex, updater),
-                            (variableIndex) => removeSpellLocalVariable(spell.id, variableIndex),
-                            isCharacterOwner
-                          )}
-
-                          <div className="bg-black/20 p-3 rounded-lg border border-amber-800/10">
-                            <div className="flex justify-between items-center mb-2">
-                              <label className="text-sm font-bold text-stone-300">Spell Macros</label>
-                              {isCharacterOwner && (
-                                <button
-                                  onClick={() => addSpellMacro(spell.id)}
-                                  className="text-xs bg-amber-900/20 hover:bg-amber-900/40 px-2 py-1 rounded text-amber-300 cursor-pointer"
-                                >
-                                  + Add Macro
-                                </button>
-                              )}
-                            </div>
-                            {(spell.macros || []).length === 0 ? (
-                              <span className="text-[10px] text-stone-600 italic">No macros added.</span>
-                            ) : (
-                              <div className="space-y-2">
-                                {(spell.macros || []).map((macro) => (
-                                  <div key={macro.id} className="grid grid-cols-1 md:grid-cols-[140px_1fr_auto_auto] gap-2 items-center">
-                                    <input
-                                      type="text"
-                                      value={macro.name}
-                                      onChange={(e) => updateSpellMacro(spell.id, macro.id, current => ({ ...current, name: e.target.value }))}
-                                      disabled={!isCharacterOwner}
-                                      className="bg-stone-900 border border-stone-800 rounded px-2 py-1.5 text-sm text-amber-100 focus:outline-none disabled:opacity-60"
-                                      placeholder="Spell macro name"
-                                    />
-                                    <input
-                                      type="text"
-                                      value={macro.formula}
-                                      onChange={(e) => updateSpellMacro(spell.id, macro.id, current => ({ ...current, formula: e.target.value }))}
-                                      disabled={!isCharacterOwner}
-                                      className="bg-stone-900 border border-stone-800 rounded px-2 py-1.5 text-sm text-emerald-300 font-mono focus:outline-none disabled:opacity-60"
-                                      placeholder="1d20 + @int_mod"
-                                    />
+    <div className="bg-black/20 p-3 rounded-lg border border-amber-800/10">
+      <div className="flex justify-between items-center mb-2">
+        <label className="text-sm font-bold text-stone-300">Spell Macros</label>
+        {isCharacterOwner && (
+          <button
+            onClick={() => addSpellMacro(spell.id)}
+            className="text-xs bg-amber-900/20 hover:bg-amber-900/40 px-2 py-1 rounded text-amber-300 cursor-pointer"
+          >
+            + Add Macro
+          </button>
+        )}
+      </div>
+      {(spell.macros || []).length === 0 ? (
+        <span className="text-[10px] text-stone-600 italic">No macros added.</span>
+      ) : (
+        <div className="space-y-2">
+          {(spell.macros || []).map((macro) => (
+            <div key={macro.id} className="grid grid-cols-1 md:grid-cols-[140px_1fr_auto_auto] gap-2 items-center">
+              <input
+                type="text"
+                value={macro.name}
+                onChange={(e) => updateSpellMacro(spell.id, macro.id, current => ({ ...current, name: e.target.value }))}
+                disabled={!isCharacterOwner}
+                className="bg-stone-900 border border-stone-800 rounded px-2 py-1.5 text-sm text-amber-100 focus:outline-none disabled:opacity-60"
+                placeholder="Spell macro name"
+              />
+              <input
+                type="text"
+                value={macro.formula}
+                onChange={(e) => updateSpellMacro(spell.id, macro.id, current => ({ ...current, formula: e.target.value }))}
+                disabled={!isCharacterOwner}
+                className="bg-stone-900 border border-stone-800 rounded px-2 py-1.5 text-sm text-emerald-300 font-mono focus:outline-none disabled:opacity-60"
+                placeholder="1d20 + @int_mod"
+              />
+              <button
+                disabled={spell.locked} onClick={() => rollSpellMacro(spell, macro)}
+                className="flex items-center gap-1 px-3 py-1 bg-amber-700/40 text-amber-200 rounded border border-amber-600/40 hover:bg-amber-700/60 transition-colors text-xs font-bold cursor-pointer"
+              >
+                <Dices size={12} /> Roll
+              </button>
+              {isCharacterOwner ? (
+                <button
+                  onClick={() => removeSpellMacro(spell.id, macro.id)}
+                  className="text-stone-600 hover:text-red-400 cursor-pointer justify-self-end"
+                >
+                  <Trash2 size={14} />
+                </button>
+              ) : (
+                <div />
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+                  </>}
+                  {tab==='Resources'&&spell.actions?.map(a=><div key={a.id}><b>{a.name}</b>{renderActionUsageControls(a,up=>updateSpellAction(spell.id,a.id,up),isCharacterOwner)}</div>)}
+                  {tab==='Actions'&&<>
+                          {isCharacterOwner && (
+          <button
+            onClick={() => addSpellAction(spell.id)}
+            className="text-xs bg-amber-900/20 hover:bg-amber-900/40 px-2 py-1 rounded text-amber-300 cursor-pointer"
+          >
+            + Add Action
+          </button>
+        )}
+                  {spell.actions?.map(action=><div className="iv-row" key={action.id}><b>{action.name}</b>
                                     <button
-                                      onClick={() => rollSpellMacro(spell, macro)}
-                                      className="flex items-center gap-1 px-3 py-1 bg-amber-700/40 text-amber-200 rounded border border-amber-600/40 hover:bg-amber-700/60 transition-colors text-xs font-bold cursor-pointer"
-                                    >
-                                      <Dices size={12} /> Roll
-                                    </button>
-                                    {isCharacterOwner ? (
-                                      <button
-                                        onClick={() => removeSpellMacro(spell.id, macro.id)}
-                                        className="text-stone-600 hover:text-red-400 cursor-pointer justify-self-end"
-                                      >
-                                        <Trash2 size={14} />
-                                      </button>
-                                    ) : (
-                                      <div />
-                                    )}
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                          <div className="bg-black/20 p-3 rounded-lg border border-amber-800/10">
-                            <div className="flex justify-between items-center mb-2">
-                              <label className="text-sm font-bold text-stone-300">Actions</label>
-                              {isCharacterOwner && (
-                                <button
-                                  onClick={() => addSpellAction(spell.id)}
-                                  className="text-xs bg-amber-900/20 hover:bg-amber-900/40 px-2 py-1 rounded text-amber-300 cursor-pointer"
-                                >
-                                  + Add Action
-                                </button>
-                              )}
-                            </div>
-                            {(spell.actions || []).length === 0 ? (
-                              <span className="text-xs text-stone-600 italic">No actions added.</span>
-                            ) : (
-                              <div className="space-y-3">
-                                {(spell.actions || []).map((action) => {
-                                  const isExpanded = expandedSpellActionDescriptions.includes(action.id);
-                                  return (
-                                    <div key={action.id} className="rounded-lg border border-amber-800/15 bg-amber-950/10 p-3">
-                                      {actionButtons(spell, action, 'spells')}
-                                      <div className="flex flex-wrap gap-2 items-start mb-2">
-                                        {renderActionField('Name', (
-                                          <input
-                                            type="text"
-                                            value={action.name}
-                                            onChange={(e) => updateSpellAction(spell.id, action.id, current => ({ ...current, name: e.target.value }))}
-                                            disabled={!isCharacterOwner}
-                                            placeholder="Action name"
-                                            className="bg-stone-900 border border-stone-800 rounded px-3 py-2 text-sm text-amber-100 focus:outline-none disabled:opacity-60"
-                                          />
-                                        ), 'min-w-[180px]')}
-                                        {renderActionField('Cost', (
-                                          <input
-                                            type="text"
-                                            value={action.cost}
-                                            onChange={(e) => updateSpellAction(spell.id, action.id, current => ({ ...current, cost: e.target.value }))}
-                                            disabled={!isCharacterOwner}
-                                            placeholder="Cost"
-                                            className="bg-stone-900 border border-stone-800 rounded px-3 py-2 text-sm text-amber-100 focus:outline-none disabled:opacity-60"
-                                          />
-                                        ), 'min-w-[140px]')}
-                                        {renderActionUsageControls(action, updater => updateSpellAction(spell.id, action.id, updater), isCharacterOwner)}
-                                        <button
-                                          onClick={() => shareSpellAction(spell, action)}
-                                          className="inline-flex items-center gap-1 px-3 py-2 bg-sky-900/30 border border-sky-800/40 rounded text-sm text-sky-200 hover:bg-sky-900/50 cursor-pointer"
-                                        >
-                                          <Share2 size={14} /> Share
-                                        </button>
-                                        {isCharacterOwner && (
-                                          <button
-                                            onClick={() => removeSpellAction(spell.id, action.id)}
-                                            className="p-2 text-stone-500 hover:text-red-400 cursor-pointer"
-                                          >
-                                            <Trash2 size={14} />
-                                          </button>
-                                        )}
-                                      </div>
-                                      <textarea
-                                        ref={(el) => { spellActionDescriptionRefs.current[action.id] = el; }}
-                                        value={action.description}
-                                        onChange={(e) => updateSpellAction(spell.id, action.id, current => ({ ...current, description: e.target.value }))}
-                                        disabled={!isCharacterOwner}
-                                        rows={isExpanded ? 2 : 6}
-                                        placeholder="Action description"
-                                        className="w-full bg-stone-900 border border-stone-800 rounded px-4 py-3 text-base text-amber-100 focus:outline-none resize-none disabled:opacity-60"
-                                      />
-                                      <BattleSettingsEditor action={action} bars={bars} disabled={!isCharacterOwner} onImportStatus={importStatusApplyEffect} onChange={(battleSettings, effects) => updateSpellAction(spell.id, action.id, current => ({ ...current, battleSettings, ...(effects ? { effects } : {}) }))} />
-                                      <button
-                                        onClick={() => toggleSpellActionDescription(action.id)}
-                                        className="mt-2 text-base text-amber-300 hover:text-amber-200 cursor-pointer"
-                                      >
-                                        {isExpanded ? 'Show More' : 'Hide'}
-                                      </button>
-                                      <div className="mt-3 rounded-lg border border-amber-800/10 bg-black/20 p-3">
-                                        <div className="flex justify-between items-center mb-2">
-                                          <label className="text-sm font-bold text-stone-300">Action Macros</label>
-                                          {isCharacterOwner && (
-                                            <button
-                                              onClick={() => addSpellActionMacro(spell.id, action.id)}
-                                              className="text-xs bg-amber-900/20 hover:bg-amber-900/40 px-2 py-1 rounded text-amber-300 cursor-pointer"
-                                            >
-                                              + Add Macro
-                                            </button>
-                                          )}
-                                        </div>
-                                        {(action.macros || []).length === 0 ? (
-                                          <span className="text-xs text-stone-600 italic">No macros added.</span>
-                                        ) : (
-                                          <div className="space-y-2">
-                                            {(action.macros || []).map((macro) => (
-                                              <div key={macro.id} className="grid grid-cols-1 md:grid-cols-[140px_1fr_auto_auto] gap-2 items-center">
-                                                <input
-                                                  type="text"
-                                                  value={macro.name}
-                                                  onChange={(e) => updateSpellActionMacro(spell.id, action.id, macro.id, current => ({ ...current, name: e.target.value }))}
-                                                  disabled={!isCharacterOwner}
-                                                  className="bg-stone-900 border border-stone-800 rounded px-2 py-1.5 text-sm text-amber-100 focus:outline-none disabled:opacity-60"
-                                                />
-                                                <input
-                                                  type="text"
-                                                  value={macro.formula}
-                                                  onChange={(e) => updateSpellActionMacro(spell.id, action.id, macro.id, current => ({ ...current, formula: e.target.value }))}
-                                                  disabled={!isCharacterOwner}
-                                                  className="bg-stone-900 border border-stone-800 rounded px-2 py-1.5 text-sm text-emerald-300 font-mono focus:outline-none disabled:opacity-60"
-                                                />
-                                                <button
-                                                  onClick={() => rollSpellActionMacro(spell, action, macro)}
-                                                  className="flex items-center gap-1 px-3 py-1 bg-amber-700/40 text-amber-200 rounded border border-amber-600/40 hover:bg-amber-700/60 transition-colors text-xs font-bold cursor-pointer"
-                                                >
-                                                  <Dices size={12} /> Roll
-                                                </button>
-                                                {isCharacterOwner && (
-                                                  <button
-                                                    onClick={() => removeSpellActionMacro(spell.id, action.id, macro.id)}
-                                                    className="text-stone-600 hover:text-red-400 cursor-pointer justify-self-end"
-                                                  >
-                                                    <Trash2 size={14} />
-                                                  </button>
-                                                )}
-                                              </div>
-                                            ))}
-                                          </div>
-                                        )}
-                                      </div>
-                                      <div className="mt-3 rounded-lg border border-amber-800/10 bg-black/20 p-3">
-                                        <div className="flex justify-between items-center mb-2">
-                                          <label className="text-sm font-bold text-stone-300">Effects</label>
-                                          {isCharacterOwner && (
-                                            <div className="flex flex-wrap gap-2">
-                                              <button
-                                                onClick={() => addSpellActionEffect(spell.id, action.id)}
-                                                className="text-xs bg-amber-900/20 hover:bg-amber-900/40 px-2 py-1 rounded text-amber-300 cursor-pointer"
-                                              >
-                                                + Add Effect
-                                              </button>
-                                              <button
-                                                onClick={() => importStatusApplyEffect(effect => updateSpellAction(spell.id, action.id, current => ({ ...current, effects: [...(current.effects || []), effect] })))}
-                                                className="text-xs bg-indigo-900/20 hover:bg-indigo-900/40 px-2 py-1 rounded text-indigo-300 cursor-pointer"
-                                              >
-                                                + Add Status
-                                              </button>
-                                              <button
-                                                onClick={() => updateSpellAction(spell.id, action.id, current => ({ ...current, effects: [...(current.effects || []), buildBarUpdateEffect()] }))}
-                                                className="text-xs bg-cyan-900/20 hover:bg-cyan-900/40 px-2 py-1 rounded text-cyan-300 cursor-pointer"
-                                              >
-                                                + Bar Update
-                                              </button>
-                                              <button
-                                                onClick={() => updateSpellAction(spell.id, action.id, current => ({ ...current, effects: [...(current.effects || []), buildItemUpdateEffect()] }))}
-                                                className="text-xs bg-emerald-900/20 hover:bg-emerald-900/40 px-2 py-1 rounded text-emerald-300 cursor-pointer"
-                                              >
-                                                + Item Update
-                                              </button>
-                                            </div>
-                                          )}
-                                        </div>
-                                        {(action.effects || []).length === 0 ? (
-                                          <span className="text-[10px] text-stone-600 italic">No effects added.</span>
-                                        ) : (
-                                          <div className="space-y-2">
-                                            {(action.effects || []).map((effect, effectIndex) => renderEffectEditorRow(
-                                              effect,
-                                              effectIndex,
-                                              (index, updater) => updateSpellActionEffect(spell.id, action.id, index, updater),
-                                              (index) => removeSpellActionEffect(spell.id, action.id, index),
-                                              isCharacterOwner,
-                                              'Target ID (e.g. str_mod)',
-                                              'Value (e.g. +2)',
-                                              spell.localVariables
-                                            ))}
-                                          </div>
-                                        )}
-                                      </div>
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                            )}
-                          </div>
-                          </>
-                          )}
-                        </div>
-                        </div>
-                        )}
-                        </React.Fragment>
-                      )})}
+                    onClick={() => shareSpellAction(spell, action)}
+                    className="inline-flex items-center gap-1 px-3 py-2 bg-sky-900/30 border border-sky-800/40 rounded text-sm text-sky-200 hover:bg-sky-900/50 cursor-pointer"
+                  >
+                    <Share2 size={14} /> Share
+                  </button>
+                  {isCharacterOwner && (
+                    <button
+                      onClick={() => {if(combos.some(c=>c.steps.some(s=>s.entryId===spell.id&&s.actionId===action.id)))return window.alert('Remove from Combo first');if(window.confirm('Delete action?')){removeSpellAction(spell.id,action.id);setPins(old=>old.filter(k=>k!==actionKey({source:'spells',entryId:spell.id,actionId:action.id})))}}}
+                      className="p-2 text-stone-500 hover:text-red-400 cursor-pointer"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  )}
+                  </div>)}</>}
+                  {tab==='Effects'&&spell.actions?.map(action=><div key={action.id}><b>{action.name}</b>
+                                  <div className="mt-3 rounded-lg border border-amber-800/10 bg-black/20 p-3">
+                  <div className="flex justify-between items-center mb-2">
+                    <label className="text-sm font-bold text-stone-300">Effects</label>
+                    {isCharacterOwner && (
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          onClick={() => addSpellActionEffect(spell.id, action.id)}
+                          className="text-xs bg-amber-900/20 hover:bg-amber-900/40 px-2 py-1 rounded text-amber-300 cursor-pointer"
+                        >
+                          + Add Effect
+                        </button>
+                        <button
+                          onClick={() => importStatusApplyEffect(effect => updateSpellAction(spell.id, action.id, current => ({ ...current, effects: [...(current.effects || []), effect] })))}
+                          className="text-xs bg-indigo-900/20 hover:bg-indigo-900/40 px-2 py-1 rounded text-indigo-300 cursor-pointer"
+                        >
+                          + Add Status
+                        </button>
+                        <button
+                          onClick={() => updateSpellAction(spell.id, action.id, current => ({ ...current, effects: [...(current.effects || []), buildBarUpdateEffect()] }))}
+                          className="text-xs bg-cyan-900/20 hover:bg-cyan-900/40 px-2 py-1 rounded text-cyan-300 cursor-pointer"
+                        >
+                          + Bar Update
+                        </button>
+                        <button
+                          onClick={() => updateSpellAction(spell.id, action.id, current => ({ ...current, effects: [...(current.effects || []), buildItemUpdateEffect()] }))}
+                          className="text-xs bg-emerald-900/20 hover:bg-emerald-900/40 px-2 py-1 rounded text-emerald-300 cursor-pointer"
+                        >
+                          + Item Update
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  {(action.effects || []).length === 0 ? (
+                    <span className="text-[10px] text-stone-600 italic">No effects added.</span>
+                  ) : (
+                    <div className="space-y-2">
+                      {(action.effects || []).map((effect, effectIndex) => renderEffectEditorRow(
+                        effect,
+                        effectIndex,
+                        (index, updater) => updateSpellActionEffect(spell.id, action.id, index, updater),
+                        (index) => removeSpellActionEffect(spell.id, action.id, index),
+                        isCharacterOwner,
+                        'Target ID (e.g. str_mod)',
+                        'Value (e.g. +2)',
+                        spell.localVariables
+                      ))}
                     </div>
                   )}
                 </div>
-                )}
+                  </div>)}
+                  {tab==='Advanced'&&spell.actions?.map(action=>{
+                    const isExpanded=expandedSpellActionDescriptions.includes(action.id);
+                    return <details key={action.id}><summary>{action.name} · Macros & battle settings</summary>
+                                    <textarea
+                  ref={(el) => { spellActionDescriptionRefs.current[action.id] = el; }}
+                  value={action.description}
+                  onChange={(e) => updateSpellAction(spell.id, action.id, current => ({ ...current, description: e.target.value }))}
+                  disabled={!isCharacterOwner}
+                  rows={isExpanded ? 2 : 6}
+                  placeholder="Action description"
+                  className="w-full bg-stone-900 border border-stone-800 rounded px-4 py-3 text-base text-amber-100 focus:outline-none resize-none disabled:opacity-60"
+                />
+                <BattleSettingsEditor action={action} bars={bars} disabled={!isCharacterOwner} onImportStatus={importStatusApplyEffect} onChange={(battleSettings, effects) => updateSpellAction(spell.id, action.id, current => ({ ...current, battleSettings, ...(effects ? { effects } : {}) }))} />
+                <button
+                  onClick={() => toggleSpellActionDescription(action.id)}
+                  className="mt-2 text-base text-amber-300 hover:text-amber-200 cursor-pointer"
+                >
+                  {isExpanded ? 'Show More' : 'Hide'}
+                </button>
+                <div className="mt-3 rounded-lg border border-amber-800/10 bg-black/20 p-3">
+                  <div className="flex justify-between items-center mb-2">
+                    <label className="text-sm font-bold text-stone-300">Action Macros</label>
+                    {isCharacterOwner && (
+                      <button
+                        onClick={() => addSpellActionMacro(spell.id, action.id)}
+                        className="text-xs bg-amber-900/20 hover:bg-amber-900/40 px-2 py-1 rounded text-amber-300 cursor-pointer"
+                      >
+                        + Add Macro
+                      </button>
+                    )}
+                  </div>
+                  {(action.macros || []).length === 0 ? (
+                    <span className="text-xs text-stone-600 italic">No macros added.</span>
+                  ) : (
+                    <div className="space-y-2">
+                      {(action.macros || []).map((macro) => (
+                        <div key={macro.id} className="grid grid-cols-1 md:grid-cols-[140px_1fr_auto_auto] gap-2 items-center">
+                          <input
+                            type="text"
+                            value={macro.name}
+                            onChange={(e) => updateSpellActionMacro(spell.id, action.id, macro.id, current => ({ ...current, name: e.target.value }))}
+                            disabled={!isCharacterOwner}
+                            className="bg-stone-900 border border-stone-800 rounded px-2 py-1.5 text-sm text-amber-100 focus:outline-none disabled:opacity-60"
+                          />
+                          <input
+                            type="text"
+                            value={macro.formula}
+                            onChange={(e) => updateSpellActionMacro(spell.id, action.id, macro.id, current => ({ ...current, formula: e.target.value }))}
+                            disabled={!isCharacterOwner}
+                            className="bg-stone-900 border border-stone-800 rounded px-2 py-1.5 text-sm text-emerald-300 font-mono focus:outline-none disabled:opacity-60"
+                          />
+                          <button
+                            disabled={spell.locked} onClick={() => rollSpellActionMacro(spell, action, macro)}
+                            className="flex items-center gap-1 px-3 py-1 bg-amber-700/40 text-amber-200 rounded border border-amber-600/40 hover:bg-amber-700/60 transition-colors text-xs font-bold cursor-pointer"
+                          >
+                            <Dices size={12} /> Roll
+                          </button>
+                          {isCharacterOwner && (
+                            <button
+                              onClick={() => removeSpellActionMacro(spell.id, action.id, macro.id)}
+                              className="text-stone-600 hover:text-red-400 cursor-pointer justify-self-end"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                    </details>
+                  })}
+                  </>}
+                />}
           </div>
         </div>
       </StatusChoices.Provider>

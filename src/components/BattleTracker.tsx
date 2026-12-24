@@ -524,7 +524,7 @@ function EncounterView({ store,id,uid,name,back,start }: {
       {!event.groups&&isDm?<DefineEvent entry={event} save={async groups=>{
         await store.define(id,uid,event,groups);
         setEvent({...event,groups,revision:event.revision+1});
-      }}/> : <ResolvePanel spectator={!isDm&&!player} store={store} battleId={id} uid={uid} reaction={protector.character?combatSnapshot(protector.character).ap.reaction.current:undefined} entry={event} rows={ordered} dm={isDm} cancel={()=>setEvent(undefined)}
+      }}/> : <ResolvePanel pause={(row,name)=>{setEvent(undefined);setSelectedId(row);setNotice(name+' · Tepkiyi kullan, sonra sohbetten bekleyen büyüyü seç.')}} spectator={!isDm&&!player} store={store} battleId={id} uid={uid} reaction={protector.character?combatSnapshot(protector.character).ap.reaction.current:undefined} entry={event} rows={ordered} dm={isDm} cancel={()=>setEvent(undefined)}
         submit={async(action,choices)=>{const result=isDm||action==='request'?await store.resolve(id,uid,event,action,choices,askImmunity):await store.queue(id,uid,player||'',event,action==='undo'?'undo':'apply',choices);setNotice(result);}}/>}
     </BattleDialog>}
     {setup && isDm && <BattleStartDialog {...setup.plan} cancel={()=>setSetup(undefined)}

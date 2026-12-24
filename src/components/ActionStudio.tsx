@@ -115,8 +115,8 @@ export function PlanFields({ plan, choices, change, advanced }: { plan: Automati
   </>;
 }
 
-export function ActionStudio({ choices, onImport, close, initial }: {
-  initial?:string;
+export function ActionStudio({ choices, onImport, close, initial, expected }: {
+  initial?:string;expected?:'spell'|'item';
   choices: Target[]; onImport: (blueprint: Blueprint) => void; close: () => void;
 }) {
   const [json, setJson] = useState('');
@@ -126,7 +126,7 @@ export function ActionStudio({ choices, onImport, close, initial }: {
   const parse = (text: string) => {
     try {
       const blueprint = readBlueprint(text);
-      if(initial&&blueprint.type!=='item')throw Error('Choose an item blueprint.');
+      if(initial&&blueprint.type!==(expected??'item'))throw Error('Choose a '+(expected??'item')+' blueprint.');
       if (blueprint.type === 'item') for (const a of blueprint.actions) {
         for (const r of rules(a.automation!)) {
           if (r.kind === 'item' && r.name === '$self') {

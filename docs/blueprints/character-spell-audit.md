@@ -9,7 +9,7 @@ Hedefi oyuncu önerebilir. DM sohbet olayını onayladığında sonuçlar hedefl
 - Sinomorph dallarındaki sahne kararları ile Eccessive Evolution cezası DM’de kaldı.
 - Performative Fighter için Silence kontrolü, Arcane Catcher için yakalanan büyünün içeriği ve depolanacak hasar DM’ye ait.
 - D-02 hasar alındığında STR kontrolü yapar. Yürümeyi Koşullu etkilerden bildir. Başarısız DEX sonrasında turu DM bitirir. H-03 hareket kaynaklı kanamayı ve azami MAP düşüşünü sahnede izle.
-- Otomatik kurtarmalar Reaction penceresi açmaz. Stat Exchange seçimini Play, manuel zar, Toolbox, initiative ve elle başlatılan koşullu kontrollerde yapabilirsin.
+- Stat Exchange seçimi Play, manuel zar, Toolbox, initiative, elle başlatılan koşullu kontroller ve Battle Tracker hedef çözümündeki otomatik kurtarmalarda kullanılabilir.
 
 ## Ayrton Octappen (NEW)
 
@@ -19,7 +19,7 @@ Hedefi oyuncu önerebilir. DM sohbet olayını onayladığında sonuçlar hedefl
 | Jump | Savaşta mesafe, savaş dışında DEX | İniş ve düşme hasarı |
 | Animorphology | Biçimi sorar ve 2 tur kaydeder | Hayvan uygunluğu, kısmi form, DM'in verdiği forma özgü bonuslar |
 | Cunning Stab | Canlı silah listesi ve hasar önizlemesi, yönle hasar türü ve iki tur kanama | Silahı, yönü ve OBS’de mesafeyi seç. Hareketle artan silahlarda temel hasar kullanılır. |
-| Stat Exchange | İki tur, manuel zar öncesi normal ve en yüksek MOD aralıkları, tek kullanım | Kullanıp kullanmamayı seç. Otomatik kurtarmalar seçim ekranı açmaz. |
+| Stat Exchange | İki tur, zar öncesi normal ve en yüksek MOD aralıkları, tek kullanım | Kullanıp kullanmamayı seç. Tracker hedef çözümünde otomatik kurtarma seçimini DM onaylar. |
 | Forced Therianthropy | İlk ve sonraki CON 12+, tur atlama, bağlı hedef sayısı, çoklu halde INT 13+ ve çözülme | Canlı türü, temas ve hayvan biçimi |
 | Sorgoth's Lustful Tentacles | Alan hasarı, CHA kurtarması ve 14 veya altında mevcut 1 MAP aktarımı | 12 m içindeki hedefleri seç. Sohbetten çözünce ayrıca manuel MAP ekleme. |
 | Hemorrphology | 13 tarif, Blood maliyeti, eşik uyarısı, mızrakta 1–4 doz | Özel sıvı ve formülü olmayan iksirlerin sahne etkileri |

@@ -14,6 +14,7 @@ export const tagsOf=(s:Partial<Status>)=>Array.isArray(s.tags)?s.tags.filter(t=>
 export const tagged=(s:Status,key:string)=>s.active!==false&&tagsOf(s).includes(key);
 export const has=(ss:Status[]|undefined,key:string)=>!!ss?.some(s=>tagged(s,key));
 export function spellLevel(value:string|number|undefined):number|undefined {
+ if(/^cantrip$/i.test(String(value).trim()))return 0;
  const match=String(value??'').match(/\d+/);
  return match?Number(match[0]):undefined;
 }

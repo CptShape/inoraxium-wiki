@@ -535,6 +535,7 @@ export function itemPlan(entry:Entry,action:CharacterAction,choices:Target[]){
   return {...plan,costs:[...plan.costs,{kind:'item' as const,name:entry.name,targetId:entry.id,amount:1}]};
 }
 export function previewAction(entry: Entry, action: CharacterAction, choices: Target[], inCombat = true, count = 1):{reason:string;changes:Map<string,number>} {
+  if('locked' in entry&&entry.locked)return {reason:entry.lockReason||'Spell locked',changes:new Map()};
   const changes = new Map<string, number>();
   const blocked = (reason: string) => ({ reason, changes: new Map<string, number>() });
   if(choices.some(t=>t.bloodDown))return blocked('Blood · Baygınken eylem kullanılamaz.');

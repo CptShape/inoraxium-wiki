@@ -366,6 +366,7 @@ export const buildCharacterFormulaContext = (character: CharacterData | null | u
     });
 
     charSpells.forEach(spell => {
+      if(spell.locked)return;
       const spellLocalContext = buildLocalVariableContext(spell.localVariables, sourceContext);
       (spell.actions || []).forEach(action => {
         (action.effects || []).forEach(effect => {

@@ -1,3 +1,4 @@
+import {runPassives,rememberAnswers} from './spellTriggers';
 import {systemFor} from './characterSystems';
 import {runStatusEvent,type StatusNotice} from './statusEvents';
 import type {StatusEvent} from './statusCatalog';
@@ -299,8 +300,20 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
         if(remote&&(!actor||actor.data.status==='unknown'))throw Error('Sohbet kaynağı artık görünür değil.');
         const changes:Receipt[]=[], children:{id:string;private:boolean;penalty?:boolean}[]=[];
         const pending:{row:BattleCombatant;message:BattleMessage;secret:boolean}[]=[];
+        let reactionIndex=0;
+        const reaction=(state:NonNullable<typeof actor>)=>(message:string)=>{
+          if(!ask)return false;
+          const key=JSON.stringify(['reaction',state.row,state.data.createdAt,reactionIndex++,message]);
+          if(!decisions.has(key))throw new ImmunityDecisionNeeded(key,{reaction:true,target:state.data.name,status:message,reasons:[]});
+          return decisions.get(key)!;
+        };
+        const passive=(state:NonNullable<typeof actor>,event:Parameters<typeof runPassives>[1],before?:CharacterData)=>{
+          state.next=runPassives(state.next,event,{before,ask:reaction(state),announce:message=>pending.push({
+            row:{...state.data,id:state.row},secret:!!entry.private||state.data.status==='unknown',message
+          })});
+        };
         const fire=(state:NonNullable<typeof actor>,event:StatusEvent,eligible?:CharacterData['statuses'],secret=false)=>{
-          state.next=runStatusEvent(state.next,event,{die,eligible,announce:message=>pending.push({
+          state.next=runStatusEvent(state.next,event,{die,eligible,ask:reaction(state),announce:message=>pending.push({
             row:{...state.data,id:state.row},secret:secret||entry.private||state.data.status==='unknown',message
           })});
         };
@@ -710,13 +723,20 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
           const speaker=kinetic?.sourceRow?await load(kinetic.sourceRow,true):undefined;
           const effective=kinetic&&(!speaker||speaker.data.createdAt!==kinetic.sourceStamp||has(speaker.next.statuses,'Silence')||has(speaker.next.statuses,'Unconscious'))?actorStatus.filter(s=>!tagged(s,'Kinetic')):actorStatus;
           const whipHeal=mechanic==='loveWhip'&&actor&&actor!==target&&whipTarget(actor.next,target.next)?ops[0].whipHeal:undefined;
+          const priorSheet=target.next;
+          if(ops.some(o=>o.spell))passive(target,'targeted');
           const result=applyEffects(target.next,ops,die,{
+            askReaction:reaction(target),
             appliedBy:entry.private||actor?.data.status==='unknown'?{action:'Gizli kaynak'}:
               {actor:actor?.data.name??record.name,action:record.title,round:encounter?.round},
             rear:decisionsForRow?.rear,cloak:decisionsForRow?.cloak,whipHeal,checkImmunity:checkFor(target),commandFatal,cleanseIds:mechanic==='dispel'?[choice.statusId!]:cleanseChoice?.statusIds,scorchMultiplier,shieldDecision:decision?.decision,battle:id,row:who,stamp:actor?.data.createdAt,age:choice.age,willing:choice.willing,extreme:choice.extreme,
             actorMod:actorStats.int_mod,actorLevel:actorStats.level,projectileName:entry.title,actorTags:actor?.next.tags,actorStatuses:effective,target:row,
             ally:target.next.statuses?.some(s=>tagged(s,'Project Analysis')&&s.sourceRow&&actor?.data.relations?.[s.sourceRow]==='ally')});
           target.next=absorb(result.sheet,result.spellDamageLevel,result.notices);
+          if(result.statuses.length)passive(target,'status');
+          if(result.saves)passive(target,'save');
+          if(actor&&result.damageDealt>0)passive(actor,'deal-damage');
+          passive(target,'threshold',priorSheet);
           if(result.dispelled.length)fire(target,'dispel',result.dispelled);
           if(result.damageDealt>0)fire(target,'damage',beforeStatuses);
           if(result.restored>0)fire(target,'heal',beforeStatuses);
@@ -866,8 +886,8 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
           if(!undo&&(character!==updated||initiatives.has(row)||downs.has(row)||defeated.has(row)))changes.push({...makeReceipt(row,data.createdAt,bases.get(row)??character,updated),initiative:initiatives.get(row),down:downs.get(row),defeated:defeated.get(row)});
           if(character===updated)continue;
           if (linked) {
-            saveVersion(tx,doc(collection(linkedRef(character.id),'versions')),character,['bars','statuses',...(character.inventory!==updated.inventory?['inventory']:[]),...(reroll&&actor?.row===row?['rerolls','battleResources']:[])]);
-            tx.update(linkedRef(character.id),stripUndefinedDeep({bars:updated.bars,statuses:updated.statuses,...(reroll&&actor?.row===row?{rerolls:updated.rerolls,battleResources:updated.battleResources}:{}),...(character.inventory!==updated.inventory?{inventory:updated.inventory}:{}),updatedAt:Date.now()}) as Record<string,unknown>);
+            saveVersion(tx,doc(collection(linkedRef(character.id),'versions')),character,['bars','statuses',...(character.spells!==updated.spells?['spells']:[]),...(character.inventory!==updated.inventory?['inventory']:[]),...(reroll&&actor?.row===row?['rerolls','battleResources']:[])]);
+            tx.update(linkedRef(character.id),stripUndefinedDeep({bars:updated.bars,statuses:updated.statuses,...(character.spells!==updated.spells?{spells:updated.spells}:{}),...(reroll&&actor?.row===row?{rerolls:updated.rerolls,battleResources:updated.battleResources}:{}),...(character.inventory!==updated.inventory?{inventory:updated.inventory}:{}),updatedAt:Date.now()}) as Record<string,unknown>);
             writeStats(tx,id,row,combatSnapshot(updated));
           } else writeTemporary(tx,id,row,updated);
         }
@@ -1067,7 +1087,9 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
       const data=(await tx.get(rowRef(id,row))).data();
       tx.update(rowRef(id,row),key==='ap'?{apVisibility:mode}:{visibility:{...data?.visibility,[key]:mode}});
     }),
-    updateVital: (id:string,uid:string,row:string,edit:VitalEdit) => journal.record(id,'field' in edit?edit.field.toUpperCase():'AC',async tx=>{
+    updateVital: (id:string,uid:string,row:string,edit:VitalEdit) => {
+      const ask=rememberAnswers(typeof window==='undefined'?undefined:m=>window.confirm(m));
+      return journal.record(id,'field' in edit?edit.field.toUpperCase():'AC',async tx=>{
       await dm(tx,id,uid);
       const record=(await tx.get(rowRef(id,row))).data() as BattleCombatant|undefined;
       if (!record) throw Error('This combatant was removed.');
@@ -1089,15 +1111,16 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
       if(!guard&&delta>0&&'field' in adjusted)updated=rememberHit(updated,adjusted.field==='armor'?delta:0,adjusted.field==='hp'?delta:0,true);
       if(!guard&&'field' in adjusted&&!adjusted.direct){
         const healed=adjusted.field==='hp'&&/^\+\d+$/.test(adjusted.input.trim())&&Number(adjusted.input)>0;
-        if(delta>0||healed)updated=runStatusEvent(updated,healed?'heal':'damage',{announce:message=>log(id,uid,{...record,id:row},message,tx)});
+        if(delta>0||healed)updated=runStatusEvent(updated,healed?'heal':'damage',{ask,announce:message=>log(id,uid,{...record,id:row},message,tx)});
       }
+      updated=runPassives(updated,'threshold',{before:character,ask,announce:message=>log(id,uid,{...record,id:row},message,tx)});
       if(guard)log(id,uid,{...record,id:row},{title:'Beyaz sis',text:mistText},tx);
       if (linked) {
         tx.update(linkedRef(character.id),stripUndefinedDeep({bars:updated.bars,statuses:updated.statuses,
-          inventory:updated.inventory,otherAttributes:updated.otherAttributes,updatedAt:Date.now()}) as Record<string,unknown>);
+          ...(character.spells!==updated.spells?{spells:updated.spells}:{}),inventory:updated.inventory,otherAttributes:updated.otherAttributes,updatedAt:Date.now()}) as Record<string,unknown>);
         writeStats(tx,id,row,combatSnapshot(updated));
       } else writeTemporary(tx,id,row,updated);
-    }),
+    })},
     saveTemporary: (id: string, uid: string, row: string, edit: SheetEdit) => journal.record(id,'Sheet',async tx => {
       await dm(tx,id,uid);
       const record = (await tx.get(rowRef(id,row))).data() as BattleCombatant | undefined;
@@ -1225,6 +1248,7 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
       });
     },
     advance: (id: string, uid: string, rowIds: string[], expected: Pick<Encounter,'turnId'|'round'>, answers=new Map<string,string[]>()) => {
+      const ask=rememberAnswers(typeof window==='undefined'?undefined:m=>window.confirm(m));
       const dice=[1,2].map(()=>Math.floor(Math.random()*20)+1);
       return journal.record(id,'Turn',async tx => {
         const battle = await dm(tx,id,uid);
@@ -1260,7 +1284,7 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
           const guard=state.sheet.statuses?.find(s=>tagged(s,'Protection')&&s.battleId===id&&s.sourceRow);
           const provider=guard&&rows.find(r=>r.id===guard.sourceRow&&r.createdAt===guard.sourceStamp);
           state.sheet=runStatusEvent(state.sheet,event,{
-            die,battle:provider?id:'',announce:message=>messages.push({row,message}),
+            die,ask:m=>ask(row.name+' · '+m),battle:provider?id:'',announce:message=>messages.push({row,message}),
             redirect:effects=>{
               if(provider)messages.push({row:provider,message:{title:'Divert',
                 text:(row.status==='unknown'?'Korunan hedef':row.name)+' · '+effects.reduce((n,o)=>n+(o.amount||0),0)+' hasar · Koruyucu ücretsiz / yönlendir 1 Reaction AP',

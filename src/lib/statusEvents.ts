@@ -1,3 +1,4 @@
+import {runPassives} from './spellTriggers';
 import type {CharacterData,CharacterStatus} from '../types/character';
 import {systemFor} from './characterSystems';
 import {policyFor,statusEvents,type StatusEvent} from './statusCatalog';
@@ -6,6 +7,7 @@ import {absorb} from './battleLinks';
 
 export type StatusNotice={title:string;text:string};
 type Options={
+  ask?:(message:string)=>boolean;
   die?:()=>number; battle?:string; eligible?:CharacterStatus[];
   announce?:(note:StatusNotice)=>void;
   redirect?:(ops:Operation[])=>void;
@@ -24,6 +26,7 @@ export function expiredStatuses(before:CharacterStatus[]=[],after:CharacterStatu
 // Only the triggering instance fires on expiry/dispel. Generated damage is terminal:
 // it uses normal armor, resistance and shield rules without emitting a recursive event.
 export function runStatusEvent(initial:CharacterData,event:StatusEvent,options:Options={}):CharacterData {
+  if(event==='turn-start'||event==='turn-end'||event==='damage'||event==='cast')initial=runPassives(initial,event,options);
   const policies=systemFor(initial)?.statusRules;
   const ending=event==='expire'||event==='dispel';
   const candidates=ending?options.eligible||[]:(initial.statuses||[]).filter(s=>

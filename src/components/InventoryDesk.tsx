@@ -26,7 +26,7 @@ const icons=[Swords,FlaskConical,Hammer,KeyRound,Package];
 const tabs=['General','Properties','Effects','Actions','Resources','Advanced'];
 const text=(v:string)=>v.normalize('NFKD').toLowerCase().replace(/[\u0300-\u036f]/g,'').replace(/ı/g,'i');
 const num=(value:string)=>Math.max(0,Math.min(Number.MAX_SAFE_INTEGER,Math.trunc(Number(value)||0)));
-function Modal({name,close,children}:{name:string;close:()=>void;children:ReactNode}){
+export function Modal({name,close,children}:{name:string;close:()=>void;children:ReactNode}){
  const ref=useRef<HTMLDivElement>(null);
  useEffect(()=>{
   const prev=document.activeElement;ref.current?.focus();

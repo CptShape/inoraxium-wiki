@@ -1,3 +1,7 @@
+import {targets,previewAction} from '../lib/actionBlueprint';
+import {buildCharacterFormulaContext} from '../lib/characterContext';
+import {actionHealth} from '../lib/inventoryChecks';
+import {pathOf} from '../lib/inventoryFolders';
 import {attackPlan,targetRules} from '../lib/targetRolls';
 import type {Operation,ScorchChoice,CleanseChoice,AlternativeChoice} from '../lib/battleEventSchema';
 import {EventEditor} from './EventEditor';
@@ -156,7 +160,9 @@ function CleanseTarget({row,index,choice,choose,store,battleId,uid,dm}:ShieldWat
       </>}
   </fieldset>;
 }
-function ShieldWatch({store,battleId,uid,dm,row,report}:ShieldWatchProps&{
+function ShieldWatch({store,battleId,uid,dm,row,report,entry,pause,notify}:ShieldWatchProps&{
+  notify:(id:string,waiting:boolean)=>void;
+  entry:BattleResult;pause?:(row:string,name:string)=>void;
   row:BattleCombatant;report:(id:string,status:string|null)=>void;
 }){
   const {character,unavailable}=useBattleSheet(store,battleId,row,uid,dm);
@@ -165,7 +171,23 @@ function ShieldWatch({store,battleId,uid,dm,row,report}:ShieldWatchProps&{
   useEffect(()=>{
     if(character||unavailable||row.schemaVersion!==3)report(row.id,current);
   },[character,unavailable,row.id,row.schemaVersion,current,report]);
-  return null;
+  const [skip,skipReaction]=useState(false);
+  const available=()=>{
+  if(!character||!pause||skip||row.id===entry.row||!character.spells?.some(s=>s.spellType==='Reaction'||s.actions?.some(a=>a.arcaneCatcher)))return [];
+  const values=buildCharacterFormulaContext(character);
+  const choices=targets({...character,bars:character.bars||[],inventory:character.inventory||[],generalItems:character.generalItems||[],spells:character.spells,
+    attributes:[...character.mainAttributes||[],...character.secondaryAttributes||[],...character.otherAttributes||[],...character.skills||[]],values,statuses:character.statuses||[]});
+  return character.spells.flatMap(s=>s.locked||pathOf(character.spellFolders||[],s.folderId).some(f=>f.hidden)?[]:
+    (s.actions||[]).filter(a=>(a.arcaneCatcher?incoming(entry.groups):s.spellType==='Reaction')&&a.automation&&
+      actionHealth(s,a,choices,values).state!=='Broken'&&!previewAction(s,a,choices,true).reason).map(a=>({s,a})));
+  };
+  const options=available();
+  useEffect(()=>{notify(row.id,!!options.length)},[notify,row.id,options.length]);
+  if(!options.length||!pause)return null;
+  return <fieldset className="bt-options bt-shield"><legend>{row.name} · Reaction</legend>
+    <small>Önce tepkiyi Play üzerinden kullan. Bekleyen büyüye sohbetten dönebilirsin.</small>
+    {options.map(({s,a})=><button key={s.id+a.id} type="button" onClick={()=>pause(row.id,s.name)}>{s.name} · {a.name}</button>)}
+    <button type="button" onClick={()=>skipReaction(true)}>Atla</button></fieldset>;
 }
 
 function EquipmentDecision({store,battleId,uid,dm,row,obscura,attack,value,change}:ShieldWatchProps&{
@@ -211,7 +233,7 @@ function SuggestedTarget({store,battleId,uid,dm,row,tag,add}:ShieldWatchProps&{r
   return null;
 }
 
-export function ResolvePanel({rows,entry,dm,spectator,submit,cancel,reaction,store,battleId,uid}:ShieldWatchProps&{spectator?:boolean;reaction?:number;
+export function ResolvePanel({pause,rows,entry,dm,spectator,submit,cancel,reaction,store,battleId,uid}:ShieldWatchProps&{pause?:(row:string,name:string)=>void;spectator?:boolean;reaction?:number;
   rows:BattleCombatant[];entry:BattleResult;
   submit:(action:Parameters<EncounterStore['resolve']>[3],choices:Selection[])=>Promise<void>;cancel:()=>void;
 }) {
@@ -292,7 +314,13 @@ export function ResolvePanel({rows,entry,dm,spectator,submit,cancel,reaction,sto
   const [report]=useState(()=>(row:string,status:string|null)=>remember(old=>old.get(row)===status?old:new Map(old).set(row,status)));
   const watched=choices.flatMap((c,i)=>(c.combo?groups[i].combo!:groups[i].effects).some(op=>op.spell)
     ?rows.filter(row=>c.targets.includes(row.id)).map(row=>({row,i})):[]);
+  const [waiting,setWaiting]=useState<Set<string>>(()=>new Set());
+  const [notify]=useState(()=>(id:string,pending:boolean)=>setWaiting(previous=>{
+    if(previous.has(id)===pending)return previous;
+    const next=new Set(previous);if(pending)next.add(id);else next.delete(id);return next;
+  }));
   const ready=watched.every(({row,i})=>{
+    if(waiting.has(row.id))return false;
     const id=known.get(row.id);
     return id===null||!!id&&choices[i].shields?.some(s=>s.row===row.id&&s.shieldId===id);
   });
@@ -449,8 +477,8 @@ export function ResolvePanel({rows,entry,dm,spectator,submit,cancel,reaction,sto
         const shieldId=known.get(row.id),c=choices[i];
         const decision=c.shields?.find(s=>s.row===row.id&&s.shieldId===shieldId)?.decision;
         const proposed=entry.proposal?.choices[i]?.shields?.find(s=>s.row===row.id)?.decision;
-        return <div key={row.id}>
-          <ShieldWatch {...{store,battleId,uid,dm,row,report}}/>
+        return <div key={row.id+i}>
+          <ShieldWatch notify={notify} entry={entry} pause={spectator?undefined:pause} {...{store,battleId,uid,dm,row,report}}/>
           {shieldId===undefined?<small>{row.name} · Kalkan kontrol ediliyor…</small>:shieldId&&(step===i||!group)&&
             <fieldset className="bt-options bt-shield"><legend>⚠ {row.name} üzerinde Spell Shield var</legend>
               {proposed&&<small>Oyuncunun önerisi · {proposed==='spend'?'Spell Shield harca':'Yine de uygula'}</small>}

@@ -1,3 +1,4 @@
+import {Modal as SpellOptions} from './InventoryDesk';
 import {actionKind, matchesActionKind} from '../lib/actionKind';
 import {pathOf} from '../lib/inventoryFolders';
 import {ResourceTrack} from './CombatTags';
@@ -260,6 +261,7 @@ export function ActionButtons({ refillSpell, reroll, instrument, values, modifie
     {...m,formula:m.formula.replace(/@int_mod\b/ig,'(@int_mod + '+(inCombat&&/^(attack|saldırı)/i.test(m.name)?3:5)+')')}:m)}:action;
   const effects = actionPreview(entry, display, values, ['naturalCheck','focusDie','evolution','staminaCheck'].includes(action.mechanic||'')?0:modifier, instrument.bonus);
   if (instrument.resonance && canResonate(entry,action)) effects.unshift('Resonant Casting · ×2');
+  const [browsing,browse]=useState(false),[query,searchModes]=useState('');
   const [selecting, setSelecting] = useState(false);
   const plan = isAutomation(action.automation) ? castPlan(itemPlan(entry,action,choices)!, choices, inCombat) : undefined;
   const { reason:blocked,changes } = previewAction(entry, action, choices, inCombat);
@@ -293,7 +295,18 @@ export function ActionButtons({ refillSpell, reroll, instrument, values, modifie
         <input type="checkbox" checked={ingredients.includes(i)} disabled={!ingredients.includes(i)&&ingredients.length>=mixture.count}
           onChange={e=>choose(e.target.checked?[...ingredients,i]:ingredients.filter(n=>n!==i))}/>{label}</label>)}
     </fieldset>}
-    {!!base.options?.length&&<label className="cast-choice">Seçenek
+    {source==='spells'&&(base.options?.length||0)>6?<div className="cast-choice"><button onClick={()=>{browse(true);searchModes('')}}>{base.options?.[index]?.label} ▾</button><small>{base.options?.[index]?.description}</small>
+    {browsing&&<SpellOptions name="Choose a mode" close={()=>browse(false)}><div className="iv-stack">
+      <input type="search" placeholder="Search options" value={query} onChange={e=>searchModes(e.target.value)}/>
+      {base.options?.map((o,i)=>{
+        if(!fold(o.label+' '+(o.description||'')).includes(fold(query)))return null;
+        const mode=prepareAction(base,choices,i);
+        const preview=actionPreview(entry,mode,values,modifier,instrument.bonus);
+        const cost=mode.automation?castPlan(mode.automation,choices,inCombat).costs.map(r=>r.amount+' '+(resolve(r,choices)?.name||r.name)):[];
+        const issue=previewAction(entry,mode,choices,inCombat).reason;
+        return <button key={i} aria-pressed={index===i} onClick={()=>{pick(i);browse(false)}}>{o.label} · {[...cost,...preview,issue||o.description].filter(Boolean).join(' · ')}</button>
+      })}
+    </div></SpellOptions>}</div>:!!base.options?.length&&<label className="cast-choice">Seçenek
       <select value={index} onChange={e=>pick(Number(e.target.value))}>{base.options.map((o,i)=>{
         const item=(base.mechanic==='craftAmmo'?o.gains:o.costs)?.find(r=>r.kind==='item');
         const preview=base.mechanic==='stab'?actionPreview(entry,prepareAction(base,choices,i),values,modifier,false).join(' · '):'';
@@ -372,7 +385,7 @@ export function PlayDesk({ resources,inventoryFolders,testing,pins,pin,combos, c
   const filters = ['All','Ready','Favorites',...Object.values(sourceLabels),'Combo'];
   const passive=(sheet.features||[]).filter(f=>visible(f,'features')&&f.active!==false&&!f.actions?.length&&
     (filter===sourceLabels.features||filter==='All'&&search.trim())&&kind==='All'&&fold(f.name+' '+f.group+' '+f.description).includes(fold(search)));
-  const manualRolls = ({entry,action,source}:ActionRow) => !testing && !action.automation && (action.macros || []).map((macro,i) =>
+  const manualRolls = ({entry,action,source}:ActionRow) => !testing && !("locked" in entry&&entry.locked) && !action.automation && (action.macros || []).map((macro,i) =>
     <button key={macro.id} onClick={()=>roll(entry,action,source,i)}><Dices size={15}/>{macro.name || macro.formula}</button>);
   const entries:ActionRow[] = sources.flatMap(source => (sheet[source]||[]).filter(e => visible(e, source)).flatMap(entry =>
     (entry.actions || []).filter(a=>!['inspiration','mist','sibbir','rearArmor'].includes(a.mechanic||'')).map(action => ({ source, entry, action, displaySource:source==='inventory'&&'folderId' in entry&&entry.folderId&&pathOf(inventoryFolders,entry.folderId)[0]?.name!=='Equipment'?'generalItems':source }))));

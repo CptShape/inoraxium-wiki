@@ -210,6 +210,24 @@ export interface CharacterGalleryImage {
 }
 
 export interface CharacterSpell {
+  spellType?: 'Active'|'Passive'|'Reaction'|'Conditional';
+  special?:boolean;
+  spellTags?:string[];
+  targetType?:string;
+  range?:string;
+  durationLabel?:string;
+  damageType?:string;
+  locked?:boolean;
+  lockReason?:string;
+  customColor?:boolean;
+  mechanicId?:string;
+  favorite?:boolean;
+  dmPrompt?:string;
+  trigger?:{
+    event:'turn-start'|'turn-end'|'cast'|'targeted'|'deal-damage'|'damage'|'status'|'save'|'threshold';
+    bar:string; amount:number; conditionBar?:string; threshold?:number;
+    requireStatus?:string; confirm?:boolean;
+  };
   passive?:'schizophrenicPlague';
   id: string;
   name: string;

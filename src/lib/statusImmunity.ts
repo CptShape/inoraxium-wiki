@@ -14,7 +14,7 @@ function key(name:string){
   return aliases[normalized]??normalized;
 }
 
-export type ImmunityWarning={target:string;status:string;reasons:string[]};
+export type ImmunityWarning={reaction?:boolean;target:string;status:string;reasons:string[]};
 export type AskImmunity=(warning:ImmunityWarning)=>Promise<boolean|undefined>;
 export function immunityReason(warning:ImmunityWarning){
   return warning.status+' engellendi ('+warning.reasons.join(', ')+' bağışıklığı)';

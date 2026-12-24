@@ -22,6 +22,7 @@ export type RuleKey=keyof typeof defaults;
 export type CharacterSystem = {
   id:string;name:string;dmIds:string[];revision:number;
   startLevel:number;startPoints:number;pointsPerLevel:number;
+  spellSchools?:string[];
   equipmentSlots?:{name:string;limit:number|null}[];
   statusRules?:Record<string,StatusPolicy>;
   rules:typeof defaults;races:Race[];classes:HeroClass[];
@@ -121,6 +122,7 @@ export function parseRule(k:RuleKey,source:string,ctx:Record<string,number>={}){
   return {value,text:tokens.join(' ').replace(/([a-z]) \(/g,'$1(')};
 }
 export function validateSystem(s:CharacterSystem){
+  if(s.spellSchools&&(!Array.isArray(s.spellSchools)||s.spellSchools.some(x=>typeof x!=='string'||!x.trim()||x.length>80)))throw Error('Geçersiz büyü okulu');
   if(s.equipmentSlots){
     const names=new Set<string>();
     for(const slot of s.equipmentSlots){

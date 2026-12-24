@@ -9,7 +9,7 @@ import {dmChoices,publishSystem,versionList} from '../lib/characterSystemStore';
 import {buildCharacterFormulaContext} from '../lib/characterContext';
 import type {CharacterData} from '../types/character';
 
-const tabs=['Genel','Formüller','Irklar','Sınıflar','Geçiş ve önizleme','Geçmiş','Statüler','Ekipman'];
+const tabs=['Genel','Formüller','Irklar','Sınıflar','Geçiş ve önizleme','Geçmiş','Statüler','Ekipman','Büyüler'];
 const icons=[Settings2,ScrollText,Dna,Swords,Eye,History,Library,ShieldCheck];
 const settings={startLevel:'Başlangıç seviyesi',startPoints:'İlk seviye puanı',pointsPerLevel:'Seviye başına puan'};
 const stats=['level','level_mod','hp_base','hp_max','ac','armor_max','ap_combat','ap_movement','ap_reaction','proficiency','initiative_base'];
@@ -211,6 +211,8 @@ export function SystemPanel({admin,systems,characters,close}:Props){
               return <tr key={c.id}><td>{c.name}</td><td>{old[preview]??0}</td><td>{next[preview]}</td><td>{diff>0?'+':''}{diff}</td></tr>
             })}</tbody></table>}
         </>}
+        {tab===8&&<><h3>Büyü okulları</h3><p>Her satıra bir okul gir. Mevcut büyüler kendi değerlerini korur.</p>
+          <textarea className="w-full p-3" rows={10} aria-label="Büyü okulları" defaultValue={draft.spellSchools?.join('\n')} onChange={e=>update({spellSchools:[...new Set(e.target.value.split('\n').map(x=>x.trim()).filter(Boolean))]})}/></>}
         {tab===7&&<>
           <div className="cs-between"><h3>Ekipman slotları</h3>
             <input placeholder="Yeni slot" value={slotName} onChange={e=>setSlotName(e.target.value)}/>

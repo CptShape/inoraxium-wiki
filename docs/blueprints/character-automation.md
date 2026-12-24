@@ -34,6 +34,15 @@ Mevcut dört otomasyonu gözden geçirmek için [karakter test ve devir rehberin
 
 V1 ayrıştırıcısı izin verilen alanları denetler. Aşağıdaki karakter modeli parçalarını Import JSON dosyasına yapıştırma. V1 içindeki `type: "item"` seçilen kategoride bir `inventory` kaydı oluşturur. Play üzerinden içe aktarımda varsayılan kategori Unimportant olur. Yeni bir kural mevcut alanlara sığmıyorsa eksik adımı açıkça belirt. Kod değişikliği yapılacaksa veri tipi, yürütme, önizleme, kopyalama, kaydetme ve testleri birlikte güncelle.
 
+### Spells ve eski kayıtlar
+
+- Main görünür klasörlerin tümünü gösterir. Passive ve Special sanal sekmelerdir. Bir Poxmaster büyüsü aynı zamanda Passive olabilir. Klasör bağlantısını koru. Kilit için `locked` ve `lockReason` kullan. Klasör ismi veya kartın kapanması kullanım engeli değildir.
+- Add Spell ekranı boş kayıt, kopya, karakter dışa aktarımı ve aksiyon v1 kabul eder. Aktarımda yeni kimlik ver. Mevcut büyüyü güncellerken büyü ve aksiyon kimliklerini koru. Mevcut karaktere ait sayaçları, yerel değerleri ve aktif durumları diğer sheet'ten kopyalama.
+- Magic School, Play'deki Bard ve takip aksiyonlarını etkiler. Character Rules içindeki okullar öneri listesidir. Cantrip sıfırdır. Bilinmeyen seviyeyi Unknown bırak. Properties altında menzil, hasar türü, süre ve hedef açıklaması kartta görünür. Hedeflere uygulanan gerçek sonuçları ortak aksiyon editöründe ayarla. Ortak ve aksiyon başına haklar ayrıdır.
+- Özel büyü davranışlarının sabit kimlikleri `spellBook.ts` içinde bulunur. Yeni özel mekanikleri eklerken ilk kullanım, yeniden adlandırma, kopya ve savaş sohbetinden tekrar zar atmayı sınayın. `dmPrompt` savaş sohbetinde görünür.
+- Automation içindeki pasif kaynak işlemi karakterin kendi barını değiştirir. Durum etiketi veya bar eşiği, onay ve ortak kullanım hakkı tanımlanabilir. Eşik olayı yalnızca yukarıdan aşağıya geçişte çalışır. Tetikleyici zincirleme yeni olay üretmez. Daha karmaşık özel kuralları ilgili yürütme koduna ekle. `spellBook.test.ts` ve `spellBook.emulator.test.ts` örneklerine bak.
+- Tracker hedef seçiminde kullanılabilir Reaction büyüsü varsa Play ekranından tepkiyi çalıştır veya Atla seç. Bekleyen büyü sohbetten yeniden açılır. Stat Exchange, hedefin otomatik kurtarması öncesinde DM'e sorulur. Aynı işlem yeniden denenince seçim ve zarlar korunur.
+
 ### Inventory ve eski kayıtlar
 
 Karakterde yeni eşya için `inventory` kullan. `generalItems` eski kayıt, paylaşım ve geri yükleme uyumluluğu için okunur. `unifiedInventory` kimlikleri koruyarak Combo, favori ve bağlı kaynak türlerini taşır. Envanter alt klasörleri için `destination` ve `pathOf` kullan. Dizi sırasına göre kategori seçme.

@@ -56,7 +56,7 @@ export function sinCleansing(statuses:CharacterStatus[]){
 }
 export function sinSleep(c:CharacterData){
   const bar=c.bars?.find(b=>b.id==='bar_mutagen');
-  if(!bar||!c.spells?.some(s=>s.actions?.some(a=>a.mechanic==='evolution')))return c;
+  if(!bar||!c.spells?.some(s=>!s.locked&&s.actions?.some(a=>a.mechanic==='evolution')))return c;
   const capacity=buildCharacterFormulaContext(c).mutagen_max;
   if(!Number.isFinite(capacity))return c;
   const amount=Math.max(0,Math.floor(capacity/2)-(has(c.statuses,'Hunger')?1:0));

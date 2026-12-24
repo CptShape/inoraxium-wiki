@@ -1,3 +1,4 @@
+import {mechanic as spellMechanic} from './spellBook';
 import {classifyStatus} from './statusCatalog';
 import {systemFor} from './characterSystems';
 import {checkCurse} from './gearActions';
@@ -70,9 +71,9 @@ export function replayConsequences(sheet:CharacterData,replay:Replay,result:Retu
 export function castReplay(entry:Entry,a:CharacterAction,rolls:CastRoll[],count:number,resonant:boolean,modifier?:number):Replay|undefined{
  if(!rolls.some(r=>r.expression))return;
  // Never embed the source sheet, item, costs or unrelated macros in a public chat document.
- const source={name:entry.name,...('magicSchool' in entry?{magicSchool:'',level:entry.level}:'quantity' in entry?{quantity:1}:{})} as Entry;
+ const source={name:entry.name,...('magicSchool' in entry?{magicSchool:'',level:entry.level,mechanicId:spellMechanic(entry)}:'quantity' in entry?{quantity:1}:{})} as Entry;
  const {id,name,category,forcedCritical,embeddedSpellLevel,instrumentAction,arcaneCatcher,requireCheck,battleEvent,battleSettings,mechanic,isSpellCast,note,chained,speech,storedBonus,rollResolution}=a;
- const action:CharacterAction={id,name,description:/magical melodies/i.test(entry.name)?a.description:'',cost:'',usageRemaining:'',category,forcedCritical,embeddedSpellLevel,instrumentAction,
+ const action:CharacterAction={id,name,description:spellMechanic(entry)==='magical melodies'?a.description:'',cost:'',usageRemaining:'',category,forcedCritical,embeddedSpellLevel,instrumentAction,
   arcaneCatcher,requireCheck,battleEvent,battleSettings,mechanic,isSpellCast,note,chained,speech,storedBonus,rollResolution,
   ...(a.automation?.costs.some(r=>r.targetId==='bar_rap')?{automation:{costs:a.automation.costs.filter(r=>r.targetId==='bar_rap'),statuses:[],gains:[],conditions:[]}}:{}),
   macros:a.macros?.map(m=>({id:m.id,name:m.name,formula:/@dex_mod/i.test(m.formula)?'@dex_mod':''})),

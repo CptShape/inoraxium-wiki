@@ -1,4 +1,4 @@
-import type {CharacterInventoryItem as Item,CharacterAction as Action,CharacterData} from '../types/character';
+import type {CharacterInventoryItem as Item,CharacterAction as Action,CharacterData,CharacterSpell} from '../types/character';
 import {isAutomation,prepareAction,validatePlan,type Target,rules} from './actionBlueprint';
 import {validTemplate} from './battleEventSchema';
 import {slots,slotFor} from './inventoryFolders';
@@ -27,12 +27,12 @@ export function itemDependencies(data:Partial<CharacterData>,ids:Set<string>){
  for(const pin of data.favoriteActions||[])try{if(has(JSON.parse(pin)[1]))names.add('Play · Favorites')}catch{/* non-action favorite */}
  return [...names];
 }
-export function actionHealth(item:Item,a:Action,choices:Target[],values?:Record<string,number>){
+export function actionHealth(item:Item|CharacterSpell,a:Action,choices:Target[],values?:Record<string,number>){
  if(!a.automation)return {state:'Manual',note:a.cost||'Manual outcome'};
  const bad=(note:string)=>({state:'Broken',note});
  if(!isAutomation(a.automation))return bad('Invalid automation');
  try{
-  const issue=validatePlan(a.automation,choices,!!(a.maxUsage||a.usageRemaining),!!(a.manualOutcome||a.options?.length||a.macros?.length||a.effects?.length||a.rollResolution||a.battleEvent?.length||a.resultText||item.consumable));
+  const issue=validatePlan(a.automation,choices,!!(a.maxUsage||a.usageRemaining),!!(a.manualOutcome||a.options?.length||a.macros?.length||a.effects?.length||a.rollResolution||a.battleEvent?.length||a.resultText||("consumable" in item&&item.consumable)));
   if(issue)return bad(issue);
   if(a.battleEvent&&!validTemplate(a.battleEvent,a.macros?.length||0))return bad('Invalid target or roll');
   for(const [index,o] of (a.options||[]).entries()){
@@ -42,7 +42,7 @@ export function actionHealth(item:Item,a:Action,choices:Target[],values?:Record<
    if(o.battleEvent&&!validTemplate(o.battleEvent,prepared.macros?.length||0))return bad(o.label+' · Invalid target');
   }
   if(a.requiresGearId&&!choices.some(t=>t.gear&&t.id===a.requiresGearId))return bad('Missing linked gear');
-  if(a.magazine&&!item.magazine)return bad('Missing magazine');
+  if(a.magazine&&(!("magazine" in item)||!item.magazine))return bad('Missing magazine');
   if(a.spend&&!a.magazine&&a.mechanic!=='craftAmmo'&&!choices.some(t=>t.id===a.spend?.bar))return bad('Missing resource');
   if(a.rechargeActionId&&!item.actions?.some(x=>x.id===a.rechargeActionId&&x.id!==a.id&&Number(x.maxUsage)>0))return bad('Missing recharge action');
   for(const m of [...a.macros||[],...(a.options||[]).flatMap(o=>o.macros||[])]){
