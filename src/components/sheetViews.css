@@ -1,0 +1,45 @@
+.cs-core.cs-summary{grid-template-columns:minmax(0,1fr);gap:18px}
+.cs-summary>fieldset:not(.cs-lineage){grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr));align-items:center}
+.cs-summary>fieldset:not(.cs-lineage)>.cs-between,.cs-summary>fieldset:not(.cs-lineage)>progress{grid-column:1/-1}
+.hero-stats,.sv-grid,.sv-overview{display:grid;gap:12px;min-width:0}
+.hero-stats{grid-template-columns:repeat(auto-fit,minmax(min(158px,100%),1fr))}
+.sv-grid{grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr))}
+.sv-overview{margin-bottom:18px}
+.sv-overview section,.sv-profile,.hero-stats section,.sv-rolls{background:#151310e6;color:#eee6d9;border:1px solid #574428;border-radius:12px;padding:16px;min-width:0}
+.sv-profile{margin-bottom:18px}
+.hero-stats section{padding:11px;display:grid;gap:10px}
+.hero-stats .cs-step{justify-content:center}
+.hero-stats .cs-step input{flex:1}
+.sv-grid>button.cs-between{justify-content:space-between;white-space:normal;text-align:left;overflow-wrap:anywhere}
+.sv-grid b,.sv-total strong,.sv-glance,.sv-overview h3,.sv-profile h3,.sv-rolls summary,.sv-resources h4,.sv-resources small{color:#efc78e}
+.sv-overview h3,.sv-profile h3,.sv-resources h4{font-weight:650;margin:0 0 10px}
+.sv-overview summary,.sv-rolls summary{cursor:pointer;font-weight:600}
+.sv-overview details,.sv-overview details>*{margin-top:12px}
+.sv-bar{border:1px solid #39342b;border-radius:10px;padding:12px}
+.sv-bar input{width:82px}
+.sv-bar progress,.sv-resources progress{display:block;width:100%;height:7px;margin-top:5px}
+.sv-glance,.sv-resources .sv-inline{display:flex;gap:6px;flex-wrap:wrap}
+.sv-resources{grid-column:1/-1;display:grid;gap:7px;font-variant-numeric:tabular-nums}
+.play-desk .sv-resources button,.sv-glance button,.sv-economy{background:#1e1b16;border:1px solid #483b2b;border-radius:8px;padding:7px 9px;cursor:pointer;color:#faf2e4;margin:0;min-width:0;line-height:1.3}
+.sv-economy[aria-pressed=true],.sv-glance button:hover,.play-desk .sv-resources button:hover{background:#332718;border-color:#b38a58}
+.sv-resources .sv-inline>*{flex:1 1 55px}
+.play-desk .sv-resources .sv-meter,.play-desk .sv-resources .sv-inline button{display:block;white-space:normal}
+.play-desk .sv-resources .sv-meter{width:100%;text-align:left}
+.play-desk .sv-resources .sv-inline .sv-meter{text-align:center;width:auto}
+.sv-resources .sv-inline small{font-size:11px}
+.sheet-workspace .sheet-mast .sheet-utility-actions button[aria-label="Sheet Settings"]{width:auto;display:flex;align-items:center;gap:4px}
+.sv-resources .sv-inline b,.sv-resources .sv-inline small{display:block;overflow-wrap:anywhere}
+.sv-resources .sv-inline .sv-meter>div{display:block;font-size:12px}
+.sv-resources .sv-inline .sv-meter b{margin-top:3px}
+.sv-resources h4{font-size:12px;letter-spacing:.07em;text-transform:uppercase;margin:6px 0 0}
+.sv-minor .sv-meter progress{display:none}
+.sv-total{border-top:1px solid #685034;padding-top:12px}
+.cs-core.cs-picker{max-height:88dvh;overflow:auto;overflow-wrap:anywhere}
+.cs-core.cs-picker code{white-space:normal}
+@media(max-width:680px){
+.sheet-mast .sheet-utility-actions:has(.sv-glance){display:flex;flex-wrap:wrap}
+.sheet-mast .sv-glance{flex:1;gap:3px}
+.sheet-mast .sv-glance button{font-size:11px;padding:5px}
+.sv-overview section,.sv-profile,.sv-rolls,.cs-core.cs-summary{padding:10px}
+.sv-resources .sv-inline>*{flex-basis:52px}
+}

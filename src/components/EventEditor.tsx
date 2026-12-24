@@ -1,3 +1,4 @@
+import {StatusSelect} from './StatusLibrary';
 import {traits,tagsOf} from '../lib/combatRules';
 import {Plus, Trash2} from 'lucide-react';
 import {STATS} from '../lib/battleEncounter';
@@ -38,20 +39,28 @@ export function EventEditor({action,groups,change,manual=false,expanded=false}:{
                     {Object.entries(kinds).map(([value,name])=><option key={value} value={value}>{name}</option>)}
                   </select>
                   {op.kind!=='status'&&op.kind!=='restoreArmor'&&<>
+                    {op.kind==='bleed'&&<span>Tur başına hasar</span>}
                     {!!rolls.length&&<select aria-label="Miktar kaynağı" value={op.amountRoll??''} onChange={e=>set({amountRoll:e.target.value===''?undefined:Number(e.target.value)})}>
                       <option value="">Sabit</option>{options}</select>}
                     {op.amountRoll===undefined&&<input aria-label="Miktar" type="number" value={op.amount??''} onChange={e=>set({amount:e.target.valueAsNumber})}/>}
                   </>}
+                  {op.kind==='bleed'&&<label>Kanama · Tur<input aria-label="Kanama süresi" type="number" min={1} placeholder="Sistem" value={op.rounds??''} onChange={e=>set({ruleId:'bleed',rounds:e.target.value?Number(e.target.value):undefined})}/></label>}
                   {op.kind==='damage'&&<input placeholder="Hasar türü" value={op.type||''} onChange={e=>set({type:e.target.value||undefined})}/>}
                   <button aria-label="Etkiyi kaldır" onClick={()=>patch(list.length===1&&key==='combo'?{combo:undefined,alternative:undefined,alternativeTargetTag:undefined}:{[key]:list.filter((_,k)=>k!==j)})}><Trash2 size={15}/></button>
                 </div>
                 {s&&<>
+                  {!op.mechanic&&<StatusSelect id={s.ruleId} choose={r=>{
+                    if(r.id==='bleed'){update({...op,status:undefined,kind:'bleed',ruleId:'bleed',amount:r.policy.damage??0});return}
+                    set({status:{name:r.name,tags:r.tags,ruleId:r.id,rounds:r.policy.rounds??r.defaults?.rounds,modifiers:r.policy.modifiers??r.defaults?.modifiers,rollModifier:r.policy.roll??r.defaults?.roll,turnDamage:r.policy.damage??r.defaults?.damage}})
+                  }}/>}
+                  <div className="studio-line"><label>Tur hasarı<input type="number" min={0} value={s.turnDamage??''} onChange={e=>set({status:{...s,turnDamage:e.target.value?Number(e.target.value):undefined}})}/></label>
+                    {s.turnDamage!==undefined&&<input aria-label="Tur hasarı türü" placeholder="Hasar türü" value={s.damageType??''} onChange={e=>set({status:{...s,damageType:e.target.value||undefined}})}/>}</div>
                   <details><summary>Statü etiketleri · {tagsOf(s).join(', ')||'Seç'}</summary>
                     {traits.map(tag=><button className="rule-tag m-1" type="button" key={tag} aria-pressed={tagsOf(s).includes(tag)} onClick={()=>{
                       const tags=tagsOf(s);set({status:{...s,tags:tags.includes(tag)?tags.filter(t=>t!==tag):[...tags,tag]}});
                     }}>{tag}</button>)}
                   </details>
-                  <div className="studio-line"><input aria-label="Statü adı" value={s.name} onChange={e=>set({status:{...s,name:e.target.value}})}/>
+                  <div className="studio-line"><input aria-label="Statü adı" readOnly={!!s.ruleId||!!op.mechanic} value={s.name} onChange={e=>set({status:{...s,name:e.target.value}})}/>
                     <input placeholder="Tur (boş = savaş)" type="number" min={1} value={s.rounds??''} onChange={e=>set({status:{...s,rounds:e.target.value?Number(e.target.value):undefined}})}/>
                     <input placeholder="Açıklama" value={s.description||''} onChange={e=>set({status:{...s,description:e.target.value}})}/></div>
                   <div className="studio-line">

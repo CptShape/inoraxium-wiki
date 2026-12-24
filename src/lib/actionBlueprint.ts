@@ -1,3 +1,6 @@
+import {instanceParams,withStatus} from './statusCatalog';
+import {systemFor} from './characterSystems';
+import {collapsed,thresholdsFor,bloodState} from './personalRules';
 import {isPotionFolder} from './inventoryFolders';
 import {hasCore} from './engineer';
 import {boundSword,makeBlightGear,spellTransitions,swordUpdate} from './gearActions';
@@ -24,6 +27,7 @@ export interface Rule {
   scale?:'upToPercentMax'|'percentMax'|'all'|'halfCombat';
 }
 export interface AppliedStatus {
+  ruleId?:string;turnDamage?:number;damageType?:string;
   tags?:string[];
   name: string;
   description: string;
@@ -49,6 +53,8 @@ export type Book = {
 export type Source = keyof Book;
 export type Entry = NonNullable<Book[Source]>[number];
 export interface Sheet extends Book {
+  core?:import('./characterSystems').CoreProfile;
+  systemId?:string;
   inventoryFolders?:import('../types/character').CharacterEntryFolder[];
   tags?:string[];
   curseImmune?:boolean;
@@ -60,6 +66,7 @@ export interface Sheet extends Book {
 import {lastHit,writeHit,type Hit} from './polymorph';
 import {scales,scaleSin,sinCleansing} from './sinomorph';
 export type Target = {
+  systemId?:string; riskThresholds?:[number,string][]; bloodDown?:boolean;
   shapeLocked?:boolean; conModifier?:number;
   collar?:boolean;breaths?:number;opportunity?:boolean; hungry?:boolean; insatiable?:boolean;phasing?:boolean;
   ageBonus?:number;hit?:Hit;ringLocked?:boolean;combat?:boolean; potion?:boolean; sprint?:boolean;guard?:boolean;hasCore?:boolean;silent?:boolean;curseImmune?:boolean;ray?:boolean;inside?:boolean;critical?:boolean;overlook?:boolean;
@@ -94,6 +101,7 @@ export function replenishNatural20<T extends CharacterStatus | CharacterInventor
 const numberValue = (v: string) => String(v ?? '').trim() ? Number(v) : NaN;
 
 export function targets(sheet: Sheet): Target[] {
+  const blood=bloodState(sheet.core,sheet.bars);
   const speech=sheet.statuses.some(s=>s.active!==false&&s.nextAttackSpeech);
   const storedBonus=sheet.statuses.reduce((n,s)=>n+(s.active!==false?s.storedDamage||0:0),0);
   return [
@@ -103,7 +111,9 @@ export function targets(sheet: Sheet): Target[] {
       ...((bar.id==='bar_hp'||bar.name.trim().toLowerCase()==='hp')?{conModifier:sheet.values.con_mod,shapeLocked:has(sheet.statuses,'Shape Lock'),guard:has(sheet.statuses,'Aerofall Guard'),sprint:has(sheet.statuses,'Sandevistan'),hasCore:!!hasCore(sheet),silent:has(sheet.statuses,'Silence'),ray:has(sheet.statuses,'Tempting Ray'),inside:has(sheet.statuses,'Corpse Vessel'),critical:has(sheet.statuses,'Corpse Critical'),overlook:has(sheet.statuses,'Overlook'),speech,storedBonus,decay:has(sheet.statuses,'Decay'),corrosion:has(sheet.statuses,'Armor Corrosion')&&!sheet.tags?.includes('Cüce metali'),disarmed:has(sheet.statuses,'Disarmed'),noAttack:sheet.tags?.includes('Kanıbozuk')&&has(sheet.statuses,'Restraint'),mist:has(sheet.statuses,"Mist"),recharge:has(sheet.statuses,"Wayfinder Recharge"),offline:has(sheet.statuses,'Coils Offline'),poxVision:has(sheet.statuses,'Pox-Seer'),sanctumBlock:!sheet.tags?.includes('İmparatorluk toprakları')?'Tags · İmparatorluk toprakları gerekli.':
         has(sheet.statuses,'Silence')||has(sheet.statuses,'Unconscious')||sheet.statuses.some(s=>s.active!==false&&s.spellLevel===4)?'Susturulma, baygınlık veya 4. seviye büyü ışınlanmayı engelliyor.':''}:{}),
       kind: 'bar' as const, id: bar.id, name: bar.name,
-      base: sheet.values.bar_exhaustion_current>0 && 'level_mod' in sheet.values &&
+      ...(bar.id==='bar_blood'&&sheet.core?.blood?{riskThresholds:thresholdsFor(sheet.core.blood),bloodDown:collapsed(sheet)}:{}),
+      ...(bar.id==='bar_hp'?{systemId:sheet.systemId}:{}),
+      base: (sheet.values.bar_exhaustion_current>0||blood?.ap||blood?.movement) && 'level_mod' in sheet.values &&
         (['bar_cap','bar_map'].includes(bar.id)||bar.id==='bar_rap'&&sheet.values.bar_exhaustion_current>1)
         ? Math.min(numberValue(bar.currentValue),sheet.values[bar.id+'_reset']??Infinity) : numberValue(bar.currentValue),
       value: sheet.values[bar.id + '_current'] ?? numberValue(bar.currentValue),
@@ -252,7 +262,7 @@ export function validatePlan(plan: Automation, choices: Target[], limited = fals
   }
   if ([...plan.costs, ...plan.gains].some(r => r.amount <= 0)) return 'Costs and gains must be positive.';
   if (plan.conditions.some(r => !r.operator || !operators.includes(r.operator))) return 'Choose a comparison.';
-  if (plan.statuses.some(s => !s.name.trim() || !durations.includes(s.unit) || !Number.isSafeInteger(s.duration) || s.duration < 1 || s.duration > 1000000 || s.modifiers.some(m => m.kind !== 'attribute')))
+  if (plan.statuses.some(s => !s.name.trim() || s.turnDamage!==undefined&&(!Number.isSafeInteger(s.turnDamage)||s.turnDamage<0||s.turnDamage>1000000) || !durations.includes(s.unit) || !Number.isSafeInteger(s.duration) || s.duration < 1 || s.duration > 1000000 || s.modifiers.some(m => m.kind !== 'attribute')))
     return 'Check status name, duration and attribute modifiers.';
   return '';
 }
@@ -521,6 +531,7 @@ export function resolvesAction(action: CharacterAction) {
 export function previewAction(entry: Entry, action: CharacterAction, choices: Target[], inCombat = true, count = 1):{reason:string;changes:Map<string,number>} {
   const changes = new Map<string, number>();
   const blocked = (reason: string) => ({ reason, changes: new Map<string, number>() });
+  if(choices.some(t=>t.bloodDown))return blocked('Blood · Baygınken eylem kullanılamaz.');
   if(inCombat&&choices.some(t=>t.kind==='bar'&&t.id==='bar_exhaustion'&&t.base>=3)&&choices.some(t=>t.id==='level_mod'))
     return blocked('Exhaustion • Baygınken eylem kullanılamaz.');
   if(isAutomation(action.automation)&&(action.mechanic==='reload'||action.options?.length||action.spend||action.automation?.costs?.some?.(r=>r?.scale)||action.automation?.gains?.some?.(r=>r?.scale))){
@@ -721,13 +732,15 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
   }
   const originLevel=source==='spells'&&action.isSpellCast!==false&&'level' in entry?spellLevel(entry.level):undefined;
   const statuses = action.automation.statuses;
-  const applied: CharacterStatus[] = (resonating ? statuses.concat(statuses) : statuses).map(status => ({
+  const policy=systemFor(sheet)?.statusRules;
+  const applied: CharacterStatus[] = (resonating ? statuses.concat(statuses) : statuses).map(status => instanceParams({
+    ...(status.ruleId?{ruleId:status.ruleId}:{}),...(status.turnDamage!==undefined?{turnDamage:status.turnDamage,damageType:status.damageType}:{}),
     id: freshId(), tags: status.tags??infer(status.name), name: status.name, description: status.description, active: true, folderId: null,
     durationType: status.unit, duration: String(status.duration), maxDuration: String(status.duration),
     durationEndBehavior: 'delete', effects: status.modifiers.map(r => ({
       id: freshId(), effectType: 'attribute', targetId: resolve(r, choices)!.id, value: String(r.amount), active: true,
     })),
-  }));
+  },policy));
   if(source==='statuses'&&action.mechanic==='situationalDie'){
     const disadvantage=has([entry as CharacterStatus],'Situational Disadvantage');
     applied.push({id:freshId(),name:'Sonraki zar · '+(disadvantage?'Dezavantaj':'Avantaj'),description:entry.name,armedMode:disadvantage?'disadv':'adv',active:true,effects:[],duration:'1',durationType:'short-rest',durationEndBehavior:'delete',tags:['Potion Roll']});
@@ -758,12 +771,17 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
     if(action.note&&a.id===actionId)turns.shift();
     return {...a,noteTurns:turns,usageRemaining:String(turns.length),maxUsage:String(Math.max(1,turns.length))};
   })});
-  if(changes.get('bar:bar_ferferi')===0&&Number(sheet.values.bar_ferferi_current)>0){
-    const amount=50*Math.max(0,sheet.values.level||0);
+  if(sheet.core?.ring?.enabled!==false&&changes.get('bar:bar_ferferi')===0&&Number(sheet.values.bar_ferferi_current)>0){
+    const amount=(sheet.core?.ring?.armor??50)*Math.max(0,sheet.values.level||0);
+    if(sheet.core?.ring?.legacy){
+      const current=Number(sheet.bars.find(b=>b.id==='bar_armor')?.currentValue||0);
+      changes.set('bar:bar_armor',Math.max(current,Math.min(current+amount,sheet.values.armor_max??current)));
+    }else{
     applied.push({id:freshId(),name:'Ferferi · Reaction tükendi',description:'Long Rest’e kadar Reaction kullanılamaz. Ek zırh +'+amount,
       tags:['Ring Exhausted'],duration:'1',durationType:'long-rest',durationEndBehavior:'delete',active:true,effects:[]});
     changes.set('bar:bar_armor',Number(sheet.bars.find(b=>b.id==='bar_armor')?.currentValue||0)+amount);
     changes.set('bar:bar_rap',0);
+    }
   }
   const bar=choices.find(t=>t.id==='bar_mutagen');
   const overflow=bar&&bar.max!==undefined&&bar.base+action.automation.gains.filter(g=>g.targetId===bar.id).reduce((n,g)=>n+g.amount,0)>bar.max;
@@ -803,7 +821,7 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
       return action.instrumentAction === 'bonus-damage' ? next : updateFollowUps(next, school);
     }),
     generalItems,spells,features:sheet.features?.map(f=>update(f,'features')),
-    statuses: [...previous.filter(s=>!(switchingOff&&has([s],'Sandevistan')||action.mechanic==='guard'&&has([s],'Aerofall Guard')||applied.some(a=>a.tags?.includes('Anti Projectile'))&&has([s],'Anti Projectile')||source==='statuses'&&s.id===entryId&&has([s],'Trapped Projectile'))).filter(s=>!(action.mechanic==='poxVision'&&(has([s],'Pox-Seer')||has([s],'Pox Renewal')))).filter(s=>!(source==='statuses'&&s.id===entryId&&action.mechanic==='infection'&&has([s],'Infection Preparation')&&Number(action.usageRemaining)===1)).filter(s=>s.active===false||!(action.speech&&s.nextAttackSpeech||action.storedBonus&&s.storedDamage)).map(s => action.mechanic==='poxExtend'&&has([s],'Pox-Seer')?{...s,duration:String(Number(s.duration)+1)}:update(s, 'statuses')), ...applied],
+    statuses: applied.reduce((list,s)=>withStatus(list,s,policy?.bleed),previous.filter(s=>!(switchingOff&&has([s],'Sandevistan')||action.mechanic==='guard'&&has([s],'Aerofall Guard')||applied.some(a=>a.tags?.includes('Anti Projectile'))&&has([s],'Anti Projectile')||source==='statuses'&&s.id===entryId&&has([s],'Trapped Projectile'))).filter(s=>!(action.mechanic==='poxVision'&&(has([s],'Pox-Seer')||has([s],'Pox Renewal')))).filter(s=>!(source==='statuses'&&s.id===entryId&&action.mechanic==='infection'&&has([s],'Infection Preparation')&&Number(action.usageRemaining)===1)).filter(s=>s.active===false||!(action.speech&&s.nextAttackSpeech||action.storedBonus&&s.storedDamage)).map(s => action.mechanic==='poxExtend'&&has([s],'Pox-Seer')?{...s,duration:String(Number(s.duration)+1)}:update(s, 'statuses'))),
   };
 }
 
@@ -835,6 +853,7 @@ export function weaponChoices(base:CharacterAction,choices:Target[]):CharacterAc
      (choices.some(t=>t.decay)?'Decay · Hasar ':'İyileşme ')+dose.amount+(dose.kind==='healPercent'?'%':' HP'):item.description||'Kullanıldı')};
  }
  if(base.mechanic!=='stab')return base;
+ const rounds=base.bleed?.rounds??systemFor({systemId:choices.find(t=>t.systemId)?.systemId})?.statusRules?.bleed?.rounds??2;
  const options=choices.flatMap(t=>!t.gear||t.disabled||t.gear.quantity<=0?[]:(t.gear.actions||[]).flatMap(a=>{
    if(a.category!=='Attack'&&a.name!=='Attack')return [];
    const m=a.macros?.find(x=>/damage|hasar/i.test(x.name));
@@ -843,8 +862,8 @@ export function weaponChoices(base:CharacterAction,choices:Target[]):CharacterAc
    return ['Slash','Piercing'].map((type,i)=>({
      label:t.name+' · '+a.name+' · '+(i?'Arkadan':'Önden'),
      macros:[{...m,formula,name:'Damage ('+type+')'},...(base.macros||[])],
-     resultText:(i?'Arkadan delme':'Önden kesme')+' · 2 tur kanama',
-     battleEvent:[{label:'Hedef',limit:1,effects:[{kind:'damage' as const,amountRoll:0,type},{kind:'bleed' as const,amountRoll:1}]}]
+     resultText:(i?'Arkadan delme':'Önden kesme')+' · '+rounds+' tur kanama',
+     battleEvent:[{label:'Hedef',limit:1,effects:[{kind:'damage' as const,amountRoll:0,type},{kind:'bleed' as const,ruleId:'bleed' as const,rounds,amountRoll:1}]}]
    }));
  }));
  return {...base,options};

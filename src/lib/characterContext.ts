@@ -1,3 +1,4 @@
+import {bloodState,collapsed} from './personalRules';
 import {withRules, type CharacterSystem} from './characterSystems';
 import {fatigue,fatigueLimits} from './exhaustion';
 import {ringValues} from './polymorph';
@@ -212,10 +213,12 @@ export const buildCharacterFormulaContext = (character: CharacterData | null | u
   if (!character) return {};
   character=withRules(character,system);
   const stage=fatigue(character);
+  const blood=bloodState(character.core,character.bars);
+  const unconscious=collapsed(character);
 
   const context: Record<string, number> = {};
   const mainAttrs = character.mainAttributes || [];
-  const secondaryAttrs = character.secondaryAttributes || [];
+  const secondaryAttrs = character.economy?[...character.secondaryAttributes||[],{id:'gold',name:'Gold',value:String(character.economy.gold)} as CustomAttribute]:character.secondaryAttributes||[];
   const skills = character.skills || [];
   const otherAttrs = character.otherAttributes || [];
   const resistances = character.resistances || [];
@@ -445,6 +448,7 @@ export const buildCharacterFormulaContext = (character: CharacterData | null | u
       { ...previousContext, ...withModStatuses },
     );
 
+    if(blood?.mod)for(const id of ['str','dex','con','int','wis','cha'])withModItemEffects[id+'_mod']-=blood.mod;
     skillAttrs.forEach((skill) => {
       if (!skill.id) return;
       const legacyBaseValue = evalCharacterFormula(skill.value || '0', {
@@ -485,7 +489,12 @@ export const buildCharacterFormulaContext = (character: CharacterData | null | u
 
     if(character.core){
       allValuesWithEffects.armor_max+=allValuesWithEffects.armor_base||0;
-      fatigueLimits(allValuesWithEffects,stage);
+      if(blood){
+        const v=allValuesWithEffects;
+        v.ap_combat=Math.max(0,v.ap_combat-blood.ap);
+        v.ap_movement=Math.max(0,v.ap_movement-Math.ceil(v.ap_movement*blood.movement/100));
+      }
+      fatigueLimits(allValuesWithEffects,unconscious?3:stage);
     }
     bars.forEach(bar => {
       if (bar.id) {
@@ -525,9 +534,9 @@ export const buildCharacterFormulaContext = (character: CharacterData | null | u
       ));
     }
 
-    if(stage){
+    if(stage||unconscious||blood?.ap||blood?.movement){
       for(const [bar,attr] of [['bar_cap','ap_combat'],['bar_map','ap_movement'],['bar_rap','ap_reaction']]){
-        if(stage===1&&bar==='bar_rap')continue;
+        if(!unconscious&&stage<=1&&bar==='bar_rap')continue;
         const current=bar+'_current';
         allValuesWithEffects[current]=Math.min(allValuesWithEffects[current]||0,allValuesWithEffects[attr]||0);
       }
@@ -562,7 +571,7 @@ export const buildCharacterSheetSyncValues = (
 
   const values: Record<string, string | number> = {};
   const mainAttrs = character.mainAttributes || [];
-  const secondaryAttrs = character.secondaryAttributes || [];
+  const secondaryAttrs = character.economy?[...character.secondaryAttributes||[],{id:'gold',name:'Gold',value:String(character.economy.gold)} as CustomAttribute]:character.secondaryAttributes||[];
   const skills = character.skills || [];
   const otherAttrs = character.otherAttributes || [];
   const resistances = character.resistances || [];

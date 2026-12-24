@@ -1,3 +1,4 @@
+import {StatusSelect} from './StatusLibrary';
 import { useRef, useState } from 'react';
 import { ArrowRight, Check, FileUp, Plus, Trash2, X, Download } from 'lucide-react';
 import {
@@ -91,8 +92,10 @@ export function PlanFields({ plan, choices, change, advanced }: { plan: Automati
         const tags = tagsOf({name:s.name, tags:s.tags});
         const update = (patch: Partial<typeof s>) => change({ ...plan, statuses: statuses.map((old,j) => j === i ? { ...old, ...patch } : old) });
         return <div className="studio-status" key={i}>
+          <StatusSelect id={s.ruleId} choose={r=>update({ruleId:r.id,name:r.name,tags:r.tags,duration:r.policy.rounds??r.defaults?.rounds??(r.id==='bleed'?2:1),unit:'round',turnDamage:r.policy.damage??r.defaults?.damage,modifiers:Object.entries(r.defaults?.modifiers||{}).map(([targetId,amount])=>({kind:'attribute' as const,targetId,name:targetId,amount}))})}/>
+          <label>Tur başı hasar<input type="number" min={0} value={s.turnDamage??''} onChange={e=>update({turnDamage:e.target.value?Number(e.target.value):undefined})}/></label>
           <div className="rule-row">
-            <input className="rule-target" aria-label="Status name" placeholder="Status name" value={s.name} onChange={e => update({ name: e.target.value })}/>
+            <input className="rule-target" aria-label="Status name" readOnly={!!s.ruleId} placeholder="Status name" value={s.name} onChange={e => update({ name: e.target.value })}/>
             <input type="number" aria-label="Duration" value={fieldValue(s.duration)} onChange={e => update({ duration: numeric(e.target) })}/>
             <select aria-label="Duration unit" value={s.unit} onChange={e => update({ unit: e.target.value as typeof s.unit })}>
               {durations.map(unit => <option key={unit}>{unit}</option>)}

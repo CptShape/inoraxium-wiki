@@ -1,3 +1,4 @@
+import {bloodCheck,collapsed} from './personalRules';
 import {fatigue} from './exhaustion';
 import {startRewards,hasCore,gainPressure,movementSpend,hookDamage,revealMist} from './engineer';
 import {whipTarget,interceptShot,hasPlague,mentalThreat,plagueMessage,sigilAdvantage} from './gearActions';
@@ -28,7 +29,7 @@ import { editVital, manualDivert, type VitalEdit } from './battleVitals';
 import { battlePrompts, startPlan } from './battleStart';
 import { expireFollowUps, replenishNatural20 } from './actionBlueprint';
 
-import {applyEffects,reverseEffects,validGroups,validSelection,type BattleMessage,type Proposal,type Receipt,type Selection,type EventGroup} from './battleEvents';
+import {applyEffects,periodicDamage,reverseEffects,validGroups,validSelection,type BattleMessage,type Proposal,type Receipt,type Selection,type EventGroup} from './battleEvents';
 import {deathBars,rollDeath,fullDeath,type DeathState} from './deathSave';
 
 export type ChatIntent={author:string;player:string;action:'apply'|'undo'|'reroll';choices:Selection[];source:string};
@@ -1211,6 +1212,9 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
         const finishTurn=(state:NonNullable<typeof outgoing>)=>{
           const extra=state.sheet.statuses?.find(s=>s.battleId===id&&s.extraReactionBase!==undefined);
           if(extra&&combatSnapshot(state.sheet).ap.reaction.current>extra.extraReactionBase!)state.sheet=setBattleAp(state.sheet,'reaction',extra.extraReactionBase!);
+          const check=bloodCheck(state.sheet.core,state.sheet.bars,state.sheet.statuses||[],die);
+          if(check)messages.push({row:state.row,message:{title:'Blood',text:check.message}});
+          if(check?.status)state.sheet={...state.sheet,statuses:[...state.sheet.statuses||[],check.status]};
           const progressed=progressSheet(state.sheet,'end-turn');
           const vision=expireVision(state.sheet,progressed,state.row.id,state.row.createdAt);
           if(vision)messages.push({row:state.row,message:vision.message});
@@ -1284,7 +1288,8 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
             if(amount)state.sheet=setBattleAp(state.sheet,'combat',ap-amount);
           }
           const exhaustion=fatigue(state.sheet);
-          let skip=exhaustion>=3;
+          let skip=exhaustion>=3||collapsed(state.sheet);
+          if(collapsed(state.sheet))announce('Blood','Baygın · Tur atlandı.');
           if(exhaustion===3)announce('Exhaustion III','Baygın • Tur atlandı.');
           for(const s of state.sheet.statuses||[]){
             if(tagged(s,'Intercept')){purge(state,s);announce('Marshall’s Overlook','Havada vurma süresi bitti.');continue;}
@@ -1352,7 +1357,7 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
             const check=roll('con');skip ||= check<=10;
             announce('Ağrı','CON '+check+(check<=10?' · Tur atlandı.':' · Kurtuldu.'));
           }
-          const periodic:Operation[]=(state.sheet.statuses||[]).flatMap(s=>s.active!==false&&Number.isSafeInteger(s.turnDamage)&&s.turnDamage!>0?[{kind:'damage' as const,type:s.damageType,amount:s.turnDamage,spell:s.spellLevel!==undefined,level:s.spellLevel}]:[]);
+          const periodic=periodicDamage(state.sheet.statuses);
           if(periodic.length){
             const guard=state.sheet.statuses?.find(s=>tagged(s,'Protection')&&s.battleId===id&&s.sourceRow);
             const provider=guard&&rows.find(r=>r.id===guard.sourceRow&&r.createdAt===guard.sourceStamp);

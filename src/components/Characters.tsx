@@ -1,3 +1,8 @@
+import {StatusAdd,StatusChoices,choicesFor} from './StatusLibrary';
+import {catalogOf} from '../lib/statusCatalog';
+import {instanceParams,withStatus} from '../lib/statusCatalog';
+import {Resources,Overview,CoreBarList,PersonalRules,StatDialog} from './SheetViews';
+import {bloodCheck,thresholdsFor} from '../lib/personalRules';
 import {CoreAttributes,Lineage,SystemPicker} from './CoreAttributes';
 import {SystemPanel} from './SystemPanel';
 import {bindCore,coreIds,coreBars,levelOf,mainIds,profileFor,withRules,type CoreProfile,type CharacterSystem} from '../lib/characterSystems';
@@ -22,12 +27,13 @@ import { BattleStartDialog, RollCounters } from './BattleStartDialog';
 import {sinSleep} from '../lib/sinomorph';
 import {focusExpires,potionRules} from '../lib/polymorph';
 import {hasCore,resetDay,equipmentFailure,rewardStock,endEngineerBattle,hookDamage,movementSpend} from '../lib/engineer';
-import {applyEffects} from '../lib/battleEvents';
+import {upgradeSheet} from '../lib/sheetUpgrade';
+import {applyEffects,periodicDamage} from '../lib/battleEvents';
 import {boundSword,checkCurse,equipUpdate} from '../lib/gearActions';
 import {rerollSources,spendUse} from '../lib/battleGear';
 import {castReplay,rememberRefresh} from '../lib/battleReplay';
 import {d20Check,consumeArmed} from '../lib/combatRules';
-import {gearDisabled} from '../lib/combatRules';
+import {gearDisabled,suppressed} from '../lib/combatRules';
 import { battlePrompts, endBattleBars, type BattleResources } from '../lib/battleStart';
 import {Talents} from './Talents';
 import { ActionStudio } from './ActionStudio';
@@ -45,7 +51,7 @@ import { remapBattleSettings } from '../lib/battleSettings';
 import CharacterSpritesEditor from './CharacterSpritesEditor';
 import CharacterModelEditor from './CharacterModelEditor';
 import { Plus, Star, Trash2, ArrowLeft, Shield, Search, X, Settings, Dices, Zap, Edit3, Check, AlertTriangle, ArrowUp, ArrowDown, Share2, Crown, Upload, Copy } from 'lucide-react';
-import { CharacterAction, CharacterAttributeSectionColumns, CharacterAttributeSectionModes, CharacterBar, CharacterData, CharacterDiceMacro, CharacterDisplayStat, CharacterEntryFolder, CharacterGalleryImage, CharacterGalleryImageTag, CharacterGalleryTagCategory, CharacterGeneralItem, CharacterInventoryItem, CharacterLocalVariable, CharacterOverviewSettings, CharacterReplenishTrigger, CharacterScript, CharacterScriptBarUpdateEntry, CharacterScriptCondition, CharacterScriptConditionOperator, CharacterScriptPlaceholder, CharacterScriptStatusEntry, CharacterScriptTrigger, CharacterSpell, CharacterStatusDurationEndBehavior, CharacterStatusDurationType, CustomAttribute, CharacterStatus, PartyData, SkillAttribute, StatusEffect } from '../types/character';
+import { CharacterAction, CharacterAttributeSectionColumns, CharacterAttributeSectionModes, CharacterBar, CharacterData, CharacterDiceMacro, CharacterDisplayStat, CharacterEntryFolder, CharacterGalleryImage, CharacterGalleryImageTag, CharacterGalleryTagCategory, CharacterGeneralItem, CharacterInventoryItem, CharacterLocalVariable, CharacterOverviewSettings, CharacterReplenishTrigger, CharacterScript, CharacterScriptBarUpdateEntry, CharacterScriptCondition, CharacterScriptPlaceholder, CharacterScriptStatusEntry, CharacterScriptTrigger, CharacterSpell, CharacterStatusDurationEndBehavior, CharacterStatusDurationType, CustomAttribute, CharacterStatus, PartyData, SkillAttribute, StatusEffect } from '../types/character';
 import { DEFAULT_CHARACTER_SYNC_SHEET_ID, DEFAULT_CHARACTER_SYNC_TAB_NAME, syncCharacterSheet } from '../lib/characterSheetSync';
 import { exportJsonWithChoice, importJsonTextWithChoice, showTwoOptionModal } from '../lib/jsonTransfer';
 import { buildCharacterSheetSyncValues, evalCharacterRollFormula } from '../lib/characterContext';
@@ -128,7 +134,7 @@ function transformIfFunctions(expr: string): string {
 
 function evalCharFormula(formula: string, context: Record<string, number>, localContext: Record<string, number> = {}): number {
   if (!formula) return 0;
-  
+
   let expr = formula.replace(/@@([a-zA-Z0-9_-]+)/g, (_match, refId) => {
     return (localContext[refId] ?? 0).toString();
   });
@@ -847,6 +853,10 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
   const [rulesPanel,setRulesPanel]=useState(false);
   const [picker,setPicker]=useState<'new'|'copy'|'import'>();
   const [importSystem,chooseImport]=useState<CharacterSystem>();
+  const [gold,setGold]=useState(0);
+  const [detail,inspect]=useState('');
+  const [advanced,setAdvanced]=useState(false);
+  const [settings,openSettings]=useState(false);
   const [core,setCore]=useState<CoreProfile>();
   const [characterImport, setCharacterImport] = useState(false);
   const roster = useCharacterRoster(embeddedMode ? null : userId);
@@ -855,8 +865,8 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
   const previousSelectedCharacterIdRef = useRef<string | null>(null);
   const [isViewingSheet, setIsViewingSheet] = useState(false);
   const [activeSheetTab, setActiveSheetTab] = useState<CharacterSheetTab>('bio');
-  const [activeBioSubTab, setActiveBioSubTab] = useState<BioSheetSubTab>('play');
-  const [activeAttributeSubTab, setActiveAttributeSubTab] = useState<AttributeSheetSubTab>('bars');
+  const [activeBioSubTab, setActiveBioSubTab] = useState<BioSheetSubTab>(embeddedMode?'play':'main');
+  const [activeAttributeSubTab, setActiveAttributeSubTab] = useState<AttributeSheetSubTab>('main');
 
   const [studio, setStudio] = useState<(ActionRef & { option?:number }) | 'import' | null>(null);
   const [actionNotice, setActionNotice] = useState('');
@@ -899,6 +909,11 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
   const [galleryCharacterTags, setGalleryCharacterTags] = useState<string[]>([]);
   const [characterSprites, setCharacterSprites] = useState<CharacterData['sprites']>();
   const [model3dPath, setModel3dPath] = useState('');
+  const [galleryFilter,filterGallery]=useState('');
+  const [selectedImages,pickImages]=useState<string[]>([]);
+  const [onlyFavorites,filterFavorites]=useState(false);
+  const [bulkTag,tagText]=useState('');
+  const [skillGroup,groupSkills]=useState('');
   const [galleryUploading, setGalleryUploading] = useState(false);
   const [fullscreenGalleryImage, setFullscreenGalleryImage] = useState<CharacterGalleryImage | null>(null);
   const [galleryTagEditor, setGalleryTagEditor] = useState<CharacterGalleryImage | null>(null);
@@ -919,10 +934,10 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
   const [attributeSectionModes, setAttributeSectionModes] = useState<Required<CharacterAttributeSectionModes>>(DEFAULT_ATTRIBUTE_SECTION_MODES);
   const [attributeSectionColumns, setAttributeSectionColumns] = useState<Required<CharacterAttributeSectionColumns>>(DEFAULT_ATTRIBUTE_SECTION_COLUMNS);
   const [openAttributeHistoryId, setOpenAttributeHistoryId] = useState<string | null>(null);
-  const [openDisplayColorStatId, setOpenDisplayColorStatId] = useState<string | null>(null);
+
   const [openAttributeOptionsId, setOpenAttributeOptionsId] = useState<string | null>(null);
-  const [displayLayoutMode, setDisplayLayoutMode] = useState(false);
-  const [draggingDisplayStatId, setDraggingDisplayStatId] = useState<string | null>(null);
+
+
   const [attributeSearches, setAttributeSearches] = useState<Record<AttributeSheetSubTab, string>>({
     bars: '',
     main: '',
@@ -938,7 +953,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
   const [sheetSyncStatus, setSheetSyncStatus] = useState<{ tone: 'idle' | 'success' | 'error'; message: string } | null>(null);
   const [charTags, setCharTags] = useState<string[]>([]);
   const [charTagInput, setCharTagInput] = useState('');
-  
+
   const [mainAttrs, setMainAttrs] = useState<CustomAttribute[]>([]);
   const [storedSecondary, setSecondaryAttrs] = useState<CustomAttribute[]>([]);
   const [skills, setSkills] = useState<SkillAttribute[]>([]);
@@ -1012,6 +1027,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
   const [activeMacroCategoryId, setActiveMacroCategoryId] = useState<MacroSheetSubTab>('main');
   const [collapsedDiceMacroFolders, setCollapsedDiceMacroFolders] = useState<string[]>([]);
   const system=systems.find(s=>s.id===selectedCharacter?.systemId);
+  const statusChoices=React.useMemo(()=>choicesFor(catalogOf(selectedCharacter?[selectedCharacter]:[],false,true),system),[selectedCharacter,system]);
   const bound=React.useMemo(()=>selectedCharacter&&core&&system?bindCore({...selectedCharacter,
     mainAttributes:mainAttrs,secondaryAttributes:storedSecondary,otherAttributes:storedOther},system,core):undefined,
     [selectedCharacter,core,system,mainAttrs,storedSecondary,storedOther]);
@@ -1235,6 +1251,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     if (!fields || fields.has('attributeSectionColumns')) setAttributeSectionColumns({ ...DEFAULT_ATTRIBUTE_SECTION_COLUMNS, ...(selectedCharacter.attributeSectionColumns || {}) });
     if (!fields || fields.has('tags')) setCharTags(selectedCharacter.tags || []);
     if (!fields || fields.has('mainAttributes')) setMainAttrs(selectedCharacter.mainAttributes || []);
+    if(!fields||fields.has('economy'))setGold(selectedCharacter.economy?.gold??0);
     if (!fields || fields.has('secondaryAttributes')) setSecondaryAttrs(selectedCharacter.secondaryAttributes || []);
     if (!fields || fields.has('skills')) setSkills(selectedCharacter.skills || []);
     if (!fields || fields.has('otherAttributes')) setOtherAttrs(selectedCharacter.otherAttributes || []);
@@ -1284,7 +1301,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
   }, [selectedCharacter]);
 
   useEffect(() => {
-    if (activeInventoryCategoryId && !inventoryFolders.some(folder => folder.id === activeInventoryCategoryId)) {
+    if (activeInventoryCategoryId && activeInventoryCategoryId!=='__economy' && !inventoryFolders.some(folder => folder.id === activeInventoryCategoryId)) {
       setActiveInventoryCategoryId(null);
     }
   }, [activeInventoryCategoryId, inventoryFolders]);
@@ -1319,7 +1336,9 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     previousSelectedCharacterIdRef.current = currentCharacterId;
 
     if (!selectedCharacter || previousCharacterId === currentCharacterId) return;
-    setActiveBioSubTab('play');
+    setActiveBioSubTab(embeddedMode?'play':'main');
+    setActiveAttributeSubTab('main');inspect('');openSettings(false);
+    pickImages([]);filterGallery('');filterFavorites(false);tagText('');groupSkills('');setFullscreenGalleryImage(null);
     setStudio(null);
     setActionNotice('');
     setCastReport(null);
@@ -1592,7 +1611,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
   };
 
   const getCharacterContext = (immunities = new Set<string>()) =>
-    buildCharacterFormulaContext({...selectedCharacter,core,mainAttributes:mainAttrs,secondaryAttributes:secondaryAttrs,
+    buildCharacterFormulaContext({...selectedCharacter,core,...(core?{economy:{gold}}:{}),mainAttributes:mainAttrs,secondaryAttributes:secondaryAttrs,
       otherAttributes:otherAttrs,skills,resistances,bars,features,tags:charTags,statuses:charStatuses,
       inventory:charInventory,generalItems:charGeneralItems,spells:charSpells,modifierFormula:modFormula} as CharacterData,immunities);
 
@@ -1649,6 +1668,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
 
   const getCharacterReferenceIds = () => {
     const ids = new Set<string>();
+    if(core)ids.add('gold');
     [...mainAttrs, ...secondaryAttrs, ...skills, ...otherAttrs, ...resistances].forEach((attr) => {
       if (attr.id) ids.add(attr.id);
     });
@@ -1918,65 +1938,13 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     setDiceMacroFolders(prev => [...prev, createFolder('New Macro Folder', parentId)]);
   };
 
-  const updateScriptFolder = (folderId: string, updater: (folder: CharacterEntryFolder) => CharacterEntryFolder) => {
-    setScriptFolders(prev => prev.map(folder => folder.id === folderId ? updater(folder) : folder));
-  };
 
-  const moveScriptFolder = (folderId: string, direction: 'up' | 'down') => {
-    setScriptFolders(prev => {
-      const index = prev.findIndex(folder => folder.id === folderId);
-      if (index < 0) return prev;
-      const parentId = prev[index].parentId ?? null;
-      const siblingIndexes = prev
-        .map((folder, idx) => ({ folder, idx }))
-        .filter(entry => (entry.folder.parentId ?? null) === parentId)
-        .map(entry => entry.idx);
-      const siblingPosition = siblingIndexes.indexOf(index);
-      const targetSiblingPosition = direction === 'up' ? siblingPosition - 1 : siblingPosition + 1;
-      if (siblingPosition < 0 || targetSiblingPosition < 0 || targetSiblingPosition >= siblingIndexes.length) return prev;
 
-      const targetIndex = siblingIndexes[targetSiblingPosition];
-      const next = [...prev];
-      const [moved] = next.splice(index, 1);
-      next.splice(index < targetIndex ? targetIndex : targetIndex, 0, moved);
-      return next;
-    });
-  };
 
-  const addScriptFolder = (parentId: string | null = null) => {
-    setScriptFolders(prev => [...prev, createFolder('New Script Folder', parentId)]);
-  };
 
-  const removeScriptFolder = (folderId: string) => {
-    setScriptFolders(prev => {
-      const folder = prev.find(entry => entry.id === folderId);
-      const nextParentId = folder?.parentId ?? null;
-      const descendants = new Set<string>();
-      const collectDescendants = (parent: string) => {
-        prev.forEach(entry => {
-          if ((entry.parentId ?? null) === parent) {
-            descendants.add(entry.id);
-            collectDescendants(entry.id);
-          }
-        });
-      };
-      collectDescendants(folderId);
 
-      if (activeScriptCategoryId === folderId || descendants.has(activeScriptCategoryId)) {
-        setActiveScriptCategoryId('main');
-      }
 
-      setCharScripts(scripts => scripts.map(script => {
-        if (script.folderId === folderId) return { ...script, folderId: nextParentId };
-        if (script.folderId && descendants.has(script.folderId)) return { ...script, folderId: nextParentId };
-        return script;
-      }));
 
-      return prev
-        .filter(entry => entry.id !== folderId)
-        .map(entry => descendants.has(entry.id) ? { ...entry, parentId: nextParentId } : entry);
-    });
-  };
 
   const removeDiceMacroFolder = (folderId: string) => {
     setDiceMacroFolders(prev => {
@@ -2391,6 +2359,21 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
   };
 
   const handleEndTurn = () => {
+    if(!embeddedMode){
+      // The tracker owns its own turn clock. A standalone sheet advances one turn here.
+      const periodic=periodicDamage(charStatuses);
+      const tick=selectedCharacter&&periodic.length?applyEffects({...selectedCharacter,core,bars,statuses:charStatuses,inventory:charInventory,
+        spells:charSpells,mainAttributes:mainAttrs,secondaryAttributes:secondaryAttrs,otherAttributes:otherAttrs,skills,resistances,
+        tags:charTags,features,generalItems:charGeneralItems,battleResources:battle},periodic,undefined,{periodic:true}):undefined;
+      if(tick){
+        setBars(tick.sheet.bars||bars);
+        setCharStatuses(tick.sheet.statuses||[]);
+        if(tick.sheet.inventory)setCharInventory(tick.sheet.inventory);
+      }
+      const check=bloodCheck(core,tick?.sheet.bars||bars,tick?.sheet.statuses||charStatuses,()=>1+Math.floor(Math.random()*20));
+      if(check||tick)setActionNotice([tick?.summary,check?.message].filter(Boolean).join(' · '));
+      if(check?.status)setCharStatuses(prev=>[...prev,check.status!]);
+    }
     applyStatusTimePassage({
       round: 1,
       minute: 0.2,
@@ -2451,134 +2434,27 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     });
   };
 
-  const addScript = (folderId: string | null = activeScriptCategoryId === 'main' ? null : activeScriptCategoryId) => {
-    setCharScripts(prev => [
-      ...prev,
-      {
-        id: `script_${uid()}`,
-        name: 'New Script',
-        watchIds: [],
-        triggerIds: [],
-        conditions: [],
-        active: true,
-        color: folderId ? scriptFolders.find(folder => folder.id === getRootFolderId(scriptFolders, folderId))?.color || '#06b6d4' : '#06b6d4',
-        hidden: false,
-        folderId,
-      },
-    ]);
-  };
 
-  const updateScript = (scriptId: string, updater: (script: CharacterScript) => CharacterScript) => {
-    setCharScripts(prev => prev.map(script => script.id === scriptId ? updater(script) : script));
-  };
 
-  const removeScript = (scriptId: string) => {
-    const conditionIds = new Set(
-      charScripts
-        .find(script => script.id === scriptId)
-        ?.conditions.map(condition => condition.id) || []
-    );
-    setCharStatuses(prev => prev.filter(status => !status.scriptSourceConditionId || !conditionIds.has(status.scriptSourceConditionId)));
-    setCharScripts(prev => prev.filter(script => script.id !== scriptId));
-  };
 
-  const moveScript = (scriptId: string, direction: 'up' | 'down') => {
-    setCharScripts(prev => {
-      const index = prev.findIndex(script => script.id === scriptId);
-      if (index < 0) return prev;
-      const targetIndex = direction === 'up' ? index - 1 : index + 1;
-      if (targetIndex < 0 || targetIndex >= prev.length) return prev;
-      const next = [...prev];
-      const [moved] = next.splice(index, 1);
-      next.splice(targetIndex, 0, moved);
-      return next;
-    });
-  };
 
-  const addScriptCondition = (scriptId: string) => {
-    updateScript(scriptId, script => ({
-      ...script,
-      conditions: [
-        ...(script.conditions || []),
-        {
-          id: `cond_${uid()}`,
-          leftId: script.watchIds[0] || '',
-          operator: 'lte',
-          compareValue: '0',
-          minValue: '0',
-          maxValue: '0',
-          statusEntries: [],
-          barUpdates: [],
-          statusIds: [],
-          onFalse: 'remove',
-          appliedStatusInstanceIds: [],
-        },
-      ],
-    }));
-  };
 
-  const updateScriptCondition = (
-    scriptId: string,
-    conditionId: string,
-    updater: (condition: CharacterScriptCondition) => CharacterScriptCondition
-  ) => {
-    updateScript(scriptId, script => ({
-      ...script,
-      conditions: (script.conditions || []).map(condition => condition.id === conditionId ? updater(condition) : condition),
-    }));
-  };
 
-  const removeScriptCondition = (scriptId: string, conditionId: string) => {
-    setCharStatuses(prev => prev.filter(status => status.scriptSourceConditionId !== conditionId));
-    updateScript(scriptId, script => ({
-      ...script,
-      conditions: (script.conditions || []).filter(condition => condition.id !== conditionId),
-    }));
-  };
 
-  const removeScriptConditionStatusEntry = (scriptId: string, conditionId: string, entryId: string) => {
-    setCharStatuses(prev => prev.filter(status => !(
-      status.scriptSourceConditionId === conditionId && status.scriptSourceTemplateStatusId === entryId
-    )));
-    updateScriptCondition(scriptId, conditionId, current => ({
-      ...current,
-      statusEntries: (current.statusEntries || []).filter(entry => entry.id !== entryId),
-    }));
-  };
 
-  const addScriptConditionBarUpdate = (scriptId: string, conditionId: string) => {
-    updateScriptCondition(scriptId, conditionId, current => ({
-      ...current,
-      barUpdates: [
-        ...(current.barUpdates || []),
-        {
-          id: `script_bar_${uid()}`,
-          targetId: bars[0]?.id || '',
-          value: '0',
-          lastMatched: false,
-        },
-      ],
-    }));
-  };
 
-  const updateScriptConditionBarUpdate = (
-    scriptId: string,
-    conditionId: string,
-    entryId: string,
-    updater: (entry: CharacterScriptBarUpdateEntry) => CharacterScriptBarUpdateEntry,
-  ) => {
-    updateScriptCondition(scriptId, conditionId, current => ({
-      ...current,
-      barUpdates: (current.barUpdates || []).map(entry => entry.id === entryId ? updater(entry) : entry),
-    }));
-  };
 
-  const removeScriptConditionBarUpdate = (scriptId: string, conditionId: string, entryId: string) => {
-    updateScriptCondition(scriptId, conditionId, current => ({
-      ...current,
-      barUpdates: (current.barUpdates || []).filter(entry => entry.id !== entryId),
-    }));
-  };
+
+
+
+
+
+
+
+
+
+
+
 
   const protectedFromCurse=()=>{
     const active=new Set<string>();
@@ -3281,115 +3157,12 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     });
   };
 
-  useEffect(() => {
-    const favoriteReferenceIds = [
-      ...mainAttrs.filter(attr => attr.favorite).map(attr => attr.id).filter(Boolean),
-      ...secondaryAttrs.filter(attr => attr.favorite).map(attr => attr.id).filter(Boolean),
-      ...skills.filter(attr => attr.favorite).map(attr => attr.id).filter(Boolean),
-      ...otherAttrs.filter(attr => attr.favorite).map(attr => attr.id).filter(Boolean),
-      ...bars.filter(bar => bar.favorite).map(bar => bar.id).filter(Boolean),
-    ];
-
-    setDisplayStats((prev) => {
-      const normalizedPrev = normalizeDisplayStatsLayout(prev, attributeSectionColumns.display);
-      const favoriteSet = new Set(favoriteReferenceIds);
-      const preserved = normalizedPrev
-        .filter((stat) => favoriteSet.has(stat.referenceId))
-        .map((stat) => ({
-          ...stat,
-          row: stat.row ?? 0,
-          column: stat.column ?? 0,
-        }));
-
-      const usedReferenceIds = new Set(preserved.map((stat) => stat.referenceId));
-      const next = [...preserved];
-
-      favoriteReferenceIds.forEach((referenceId) => {
-        if (usedReferenceIds.has(referenceId)) return;
-        const slot = getNextAvailableDisplaySlot(next, displaySlotStates, attributeSectionColumns.display);
-        next.push({
-          id: `display_${uid()}`,
-          referenceId,
-          row: slot.row,
-          column: slot.column,
-        });
-      });
-
-      const same =
-        normalizedPrev.length === next.length &&
-        normalizedPrev.every((stat, index) => {
-          const candidate = next[index];
-          return candidate
-            && stat.id === candidate.id
-            && stat.referenceId === candidate.referenceId
-            && (stat.row ?? 0) === (candidate.row ?? 0)
-            && (stat.column ?? 0) === (candidate.column ?? 0)
-            && JSON.stringify(stat.colors || {}) === JSON.stringify(candidate.colors || {});
-        });
-
-      return same ? normalizedPrev : next;
-    });
-  }, [mainAttrs, secondaryAttrs, skills, otherAttrs, bars, displaySlotStates, attributeSectionColumns.display]);
 
   const updateAttributeSectionColumns = (section: keyof CharacterAttributeSectionColumns, value: number) => {
     const clamped = Math.min(6, Math.max(1, value || 1));
     setAttributeSectionColumns(prev => ({ ...prev, [section]: clamped }));
   };
 
-  const cycleDisplaySlotState = (row: number, column: number) => {
-    const slotKey = getDisplaySlotKey(row, column);
-    setDisplaySlotStates(prev => {
-      const currentState = prev[slotKey] || 'unlocked';
-      const nextState = currentState === 'unlocked' ? 'locked' : currentState === 'locked' ? 'blocked' : 'unlocked';
-      return { ...prev, [slotKey]: nextState };
-    });
-
-    setDisplayStats(prev => {
-      const occupant = prev.find(stat => (stat.row ?? 0) === row && (stat.column ?? 0) === column);
-      const currentState = displaySlotStates[slotKey] || 'unlocked';
-      const nextState = currentState === 'unlocked' ? 'locked' : currentState === 'locked' ? 'blocked' : 'unlocked';
-      if (!occupant || nextState !== 'blocked') return prev;
-      const fallbackSlot = getNextAvailableDisplaySlot(
-        prev.filter(stat => stat.id !== occupant.id),
-        { ...displaySlotStates, [slotKey]: nextState },
-        attributeSectionColumns.display,
-      );
-      return prev.map(stat => stat.id === occupant.id ? { ...stat, row: fallbackSlot.row, column: fallbackSlot.column } : stat);
-    });
-  };
-
-  const moveDisplayStatToSlot = (statId: string, targetRow: number, targetColumn: number) => {
-    const slotKey = getDisplaySlotKey(targetRow, targetColumn);
-    const slotState = displaySlotStates[slotKey] || 'unlocked';
-    if (slotState !== 'unlocked') return;
-
-    setDisplayStats(prev => {
-      const current = prev.find(stat => stat.id === statId);
-      if (!current) return prev;
-      const currentRow = current.row ?? 0;
-      const currentColumn = current.column ?? 0;
-      const targetOccupant = prev.find(stat => stat.id !== statId && (stat.row ?? 0) === targetRow && (stat.column ?? 0) === targetColumn);
-      const targetOccupantState = targetOccupant ? (displaySlotStates[getDisplaySlotKey(targetRow, targetColumn)] || 'unlocked') : 'unlocked';
-      if (targetOccupant && targetOccupantState !== 'unlocked') return prev;
-      return prev.map(stat => {
-        if (stat.id === statId) return { ...stat, row: targetRow, column: targetColumn };
-        if (targetOccupant && stat.id === targetOccupant.id) return { ...stat, row: currentRow, column: currentColumn };
-        return stat;
-      });
-    });
-  };
-
-  const updateDisplayStatColors = (
-    statId: string,
-    key: keyof NonNullable<CharacterDisplayStat['colors']>,
-    value: string,
-  ) => {
-    setDisplayStats(prev => prev.map(stat => (
-      stat.id === statId
-        ? { ...stat, colors: { ...(stat.colors || {}), [key]: value } }
-        : stat
-    )));
-  };
 
   const getAllSheetAttributes = () => [...mainAttrs, ...secondaryAttrs, ...skills, ...otherAttrs, ...resistances];
 
@@ -3406,17 +3179,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
 
   const formatAttributeOutput = (attributeId: string, rawValue: number) => resolveAttributeValueLabel(attributeId, rawValue);
 
-  const getSheetReferenceAnchorId = (referenceId: string) => {
-    if (!referenceId) return '';
-    const normalizedId = referenceId.replace(/_mod$/, '');
-    if (mainAttrs.some((attr) => attr.id === normalizedId)) return `sheet-attr-main-${normalizedId}`;
-    if (secondaryAttrs.some((attr) => attr.id === normalizedId)) return `sheet-attr-secondary-${normalizedId}`;
-    if (skills.some((attr) => attr.id === normalizedId)) return `sheet-attr-skill-${normalizedId}`;
-    if (otherAttrs.some((attr) => attr.id === normalizedId)) return `sheet-attr-other-${normalizedId}`;
-    if (resistances.some((attr) => attr.id === normalizedId)) return `sheet-attr-resistance-${normalizedId}`;
-    if (bars.some((bar) => bar.id === normalizedId)) return `sheet-bar-${normalizedId}`;
-    return '';
-  };
+
 
   const exportAttributePreset = () => {
     const payload: CharacterAttributePreset = {
@@ -3780,7 +3543,8 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     entry: Partial<CharacterStatus>,
     folderId: string | null,
     source?: Pick<CharacterStatus, 'linkedStatusSourceType' | 'linkedStatusSourceId' | 'linkedStatusSourceEffectId'>,
-  ): CharacterStatus => ({
+  ): CharacterStatus => instanceParams({
+    ...(entry.ruleId?{ruleId:entry.ruleId}:{}),...(entry.turnDamage!==undefined?{turnDamage:entry.turnDamage,damageType:entry.damageType}:{}),
     id: `st_${crypto.randomUUID()}`,
     ...(entry.deathSave ? {deathSave:structuredClone(entry.deathSave)} : {}),
     tags:entry.tags,spellLevel:entry.spellLevel,targetRolls:entry.targetRolls,disabledBy:entry.disabledBy,pending:entry.pending,chargeBonus:entry.chargeBonus,
@@ -3803,7 +3567,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     hidden: entry.hidden ?? false,
     folderId,
     ...source,
-  });
+  },system?.statusRules);
 
   const buildScriptAppliedStatus = (
     template: Partial<CharacterStatus>,
@@ -4077,7 +3841,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
         return;
       }
     }
-    setCharStatuses(prev => [...prev,status]);
+    setCharStatuses(prev => withStatus(prev,status,system?.statusRules?.bleed));
     setActiveSheetTab('statuses');
     if (folderId) {
       setActiveStatusCategoryId(getRootFolderId(statusFolders, folderId) || folderId);
@@ -4389,39 +4153,9 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     folderId,
   });
 
-  const getScriptValueLabelById = (valueId: string): string => {
-    if (valueId.startsWith('@@')) return `Local Value (${valueId})`;
-    if (isScriptPlaceholderValue(valueId)) return `Placeholder (${valueId.slice(SCRIPT_PLACEHOLDER_PREFIX.length)})`;
-    const mainAttr = mainAttrs.find(attr => attr.id === valueId || `${attr.id}_mod` === valueId);
-    if (mainAttr) return valueId.endsWith('_mod') ? `${mainAttr.name || mainAttr.id} Modifier (${valueId})` : `${mainAttr.name || mainAttr.id} (${valueId})`;
-    const attribute = [...secondaryAttrs, ...skills, ...otherAttrs, ...resistances].find(attr => attr.id === valueId);
-    if (attribute) return `${attribute.name || attribute.id} (${valueId})`;
-    const currentBar = bars.find(bar => `${bar.id}_current` === valueId);
-    if (currentBar) return `${currentBar.name || currentBar.id} Current (${valueId})`;
-    const resetBar = bars.find(bar => `${bar.id}_reset` === valueId);
-    if (resetBar) return `${resetBar.name || resetBar.id} Reset (${valueId})`;
-    const maxBar = bars.find(bar => `${bar.id}_max` === valueId);
-    if (maxBar) return `${maxBar.name || maxBar.id} Max (${valueId})`;
-    return valueId;
-  };
 
-  const buildScriptExportPayload = (script: CharacterScript): CharacterEntryExportPayload => {
-    const valueIds = new Set<string>([
-      ...(script.watchIds || []),
-      ...(script.conditions || []).map(condition => condition.leftId).filter(Boolean),
-    ]);
-    const importedValueLabels = Object.fromEntries(
-      [...valueIds].map(valueId => [valueId, getScriptValueLabelById(valueId)])
-    );
 
-    return buildEntryExportPayload('script', {
-      ...script,
-      importedValueLabels: {
-        ...(script.importedValueLabels || {}),
-        ...importedValueLabels,
-      },
-    }, scriptFolders.find(folder => folder.id === script.folderId)?.name || null);
-  };
+
 
   const buildImportedScriptStatusEntry = (entry: Partial<CharacterScriptStatusEntry> = {}): CharacterScriptStatusEntry => ({
     id: `script_status_${uid()}`,
@@ -4859,6 +4593,19 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     setGalleryImages(current => assignCharacterGalleryRole(current, image, role));
   };
 
+  const visibleGallery=React.useMemo(()=>galleryImages.filter(image=>
+    (!image.globalGalleryImageId||!linkedGalleryImageUrls.includes(galleryImageUrl(image)))&&(!onlyFavorites||image.favorite)&&
+    [image.label,...image.tags||[],...image.characterSpecificTags||[]].join(' ').toLocaleLowerCase('tr').includes(galleryFilter.trim().toLocaleLowerCase('tr'))),[galleryImages,linkedGalleryImageUrls,galleryFilter,onlyFavorites]);
+  useEffect(()=>{
+    if(!fullscreenGalleryImage)return;
+    const key=(e:KeyboardEvent)=>{
+      if(e.key==='Escape')setFullscreenGalleryImage(null);
+      if(!['ArrowLeft','ArrowRight'].includes(e.key))return;
+      const i=visibleGallery.findIndex(image=>image.id===fullscreenGalleryImage.id);
+      if(i>=0)setFullscreenGalleryImage(visibleGallery[(i+(e.key==='ArrowLeft'?-1:1)+visibleGallery.length)%visibleGallery.length]);
+    };
+    window.addEventListener('keydown',key);return ()=>window.removeEventListener('keydown',key);
+  },[fullscreenGalleryImage,visibleGallery]);
   const renderHomebrewImageControls = (
     type: 'general-item' | 'inventory-item' | 'spell',
     id: string,
@@ -4917,38 +4664,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     );
   };
 
-  const importScriptConditionStatus = async (scriptId: string, conditionId: string) => {
-    if (!isCharacterOwner) return;
 
-    try {
-      const raw = await importJsonTextWithChoice();
-      if (!raw) return;
-      const parsed = JSON.parse(raw) as CharacterEntryExportPayload;
-      if (parsed.schema !== 'inoraxium-character-entry' || parsed.version !== 1 || parsed.kind !== 'status' || !parsed.entry) {
-        throw new Error('Please import a status export JSON file.');
-      }
-
-      const resolvedEntry = await resolveImportTargets(parsed.entry as Partial<CharacterStatus>);
-      const scriptStatusEntry: CharacterScriptStatusEntry = {
-        id: `script_status_${uid()}`,
-        name: typeof resolvedEntry.name === 'string' && resolvedEntry.name.trim() ? resolvedEntry.name : 'Imported Status',
-        entry: resolvedEntry,
-        statusFolderId: null,
-        onFalse: 'remove',
-        appliedStatusInstanceIds: [],
-      };
-
-      updateScriptCondition(scriptId, conditionId, current => ({
-        ...current,
-        statusEntries: [...(current.statusEntries || []), scriptStatusEntry],
-      }));
-      setDiceError(null);
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Status import failed.';
-      setDiceError(message);
-      window.alert(message);
-    }
-  };
 
   useEffect(() => {
     if (!selectedCharacter || charScripts.length === 0) {
@@ -5154,38 +4870,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     }
   };
 
-  const getReferenceDisplayName = (referenceId: string) => {
-    if (!referenceId) return 'Attribute';
 
-    const mainAttr = mainAttrs.find(attr => attr.id === referenceId);
-    if (mainAttr) return mainAttr.name || referenceId;
-
-    const modMatch = referenceId.match(/^(.*)_mod$/);
-    if (modMatch) {
-      const baseAttr = mainAttrs.find(attr => attr.id === modMatch[1]);
-      if (baseAttr) return `${baseAttr.name || modMatch[1]} Mod`;
-    }
-
-    const secondaryAttr = secondaryAttrs.find(attr => attr.id === referenceId);
-    if (secondaryAttr) return secondaryAttr.name || referenceId;
-
-    const skillAttr = skills.find(attr => attr.id === referenceId);
-    if (skillAttr) return skillAttr.name || referenceId;
-
-    const otherAttr = otherAttrs.find(attr => attr.id === referenceId);
-    if (otherAttr) return otherAttr.name || referenceId;
-
-    const currentBar = bars.find(bar => `${bar.id}_current` === referenceId);
-    if (currentBar) return `${currentBar.name || currentBar.id} Current`;
-
-    const resetBar = bars.find(bar => `${bar.id}_reset` === referenceId);
-    if (resetBar) return `${resetBar.name || resetBar.id} Reset`;
-
-    const maxBar = bars.find(bar => `${bar.id}_max` === referenceId);
-    if (maxBar) return `${maxBar.name || maxBar.id} Max`;
-
-    return referenceId.replace(/_/g, ' ').replace(/\b\w/g, (char) => char.toUpperCase());
-  };
 
   const shareInventoryItem = async (item: CharacterInventoryItem) => {
     const webhookUrl = mainDiceState.webhookUrl || '';
@@ -5803,7 +5488,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     const showResults = options.showResults ?? true;
     const visibleMacros = activeDiceState.macros.filter(macro => {
       if (mode !== 'sheet') return true;
-      if (options.macroFolderId === undefined) return true;
+      if (options.macroFolderId === undefined) return isFolderVisible(diceMacroFolders,macro.folderId);
       if (options.macroFolderId === null) return (macro.folderId ?? null) === null;
       return isFolderInTree(diceMacroFolders, options.macroFolderId, macro.folderId) && isFolderVisible(diceMacroFolders, macro.folderId);
     });
@@ -5823,7 +5508,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
 
           {showDiscordQuick && (
           <>
-          <div className="mb-6 p-4 bg-indigo-900/20 border border-indigo-700/30 rounded-lg">
+          {mode!=='sheet'&&<div className="mb-6 p-4 bg-indigo-900/20 border border-indigo-700/30 rounded-lg">
             <h3 className="text-lg text-indigo-300 mb-3 flex items-center gap-2" style={{ fontFamily: "'Cinzel', serif" }}>
               🔗 Discord Integration
             </h3>
@@ -5848,7 +5533,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                 <span className="text-sm text-indigo-200 whitespace-nowrap">Send as {selectedCharacter.name}</span>
               </label>
             </div>
-          </div>
+          </div>}
 
           <div className="mb-6 p-4 bg-amber-900/10 border border-amber-700/20 rounded-lg">
             <h3 className="text-lg text-amber-300 mb-3 flex items-center gap-2" style={{ fontFamily: "'Cinzel', serif" }}>
@@ -6448,6 +6133,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     const id = `char-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
     const newChar: CharacterData = {
+      ...(template.economy?{economy:{...template.economy}}:{}),
       id,
       name: blueprint?.name ?? `${template.name || 'Character'} Copy`,
       race: blueprint?.race ?? template.race,
@@ -6629,7 +6315,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     embedded:embeddedSheet, temporary:saveEmbeddedTemporary ?? saveBattleEdit,
     draft:selectedCharacter ? {
       name: editName.trim() || selectedCharacter.name,
-      ...(core?{core,level:bound?.level??selectedCharacter.level}:{}),
+      ...(core?{core,economy:{gold},level:bound?.level??selectedCharacter.level}:{}),
       race: bound?.race??(editRace.trim() || selectedCharacter.race),
       className: bound?.className??(editClass.trim() || selectedCharacter.className),
       category: editCategory || undefined,
@@ -7356,9 +7042,11 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
       const immunities = new Set<string>();
       const finalContext = getCharacterContext(immunities);
       const curseImmune=!!matchingImmunities({resistances,statuses:charStatuses,inventory:charInventory,tags:charTags},immunities,['Curse']).length;
+      const attrs=[...mainAttrs,...secondaryAttrs,...skills,...otherAttrs,...resistances.map(r=>({...r,favorite:false}))];
+      const view=core?{bars,v:finalContext,attrs,detail:inspect,core}:null;
       const sheet: Sheet = {
-        tags:charTags,curseImmune,
-        inCombat, bars, values: finalContext, attributes: [...mainAttrs,...secondaryAttrs,...skills,...otherAttrs,...resistances.map(r=>({...r,favorite:false}))],
+        tags:charTags,curseImmune,core,systemId:selectedCharacter.systemId,
+        inCombat,bars,values:finalContext,attributes:core?[...attrs,{id:'gold',name:'Gold',value:String(gold)}]:attrs,
         features, inventoryFolders, spells: charSpells, inventory: charInventory, generalItems: charGeneralItems, statuses: charStatuses,
       };
       const choices = targets(sheet);
@@ -7408,7 +7096,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
         setCastBusy(true);
         try {
           const paid = executeAction(testing ? structuredClone(sheet) : sheet, source, entryId, actionId, count,option,units,ingredients,customText);
-          const warnings=warning(sheet.bars,paid.bars);
+          const warnings=warning(sheet.bars,paid.bars,core?.blood?thresholdsFor(core.blood):undefined);
           if(!testing&&warnings.length&&!window.confirm(warnings.join('\n')+'\nDevam edilsin mi?'))return;
           const entry = sheet[source]!.find(e => e.id === entryId)!;
           const used = paid.resolvedAction;
@@ -7589,6 +7277,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
             if (!again && !testing) {
               setBars(next.bars);
               setMainAttrs(mainAttrs.map(apply));
+              if(core&&next.attributeChanges.has('attribute:gold'))setGold(next.attributeChanges.get('attribute:gold')!);
               setSecondaryAttrs(secondaryAttrs.map(apply));
               setSkills(skills.map(apply));
               setOtherAttrs(otherAttrs.map(apply));
@@ -7703,15 +7392,8 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
           ? isFolderInTree(statusFolders, activeStatusCategoryId, status.folderId)
           : status.folderId == null
         );
-      const diceMacroRootCategories = diceMacroFolders.filter(folder => (folder.parentId ?? null) === null);
-      const activeMacroCategory = activeMacroCategoryId !== 'main' && activeMacroCategoryId !== 'rolls'
-        ? diceMacroFolders.find(folder => folder.id === activeMacroCategoryId) || null
-        : null;
-      const scriptRootCategories = scriptFolders.filter(folder => (folder.parentId ?? null) === null);
-      const activeScriptCategory = activeScriptCategoryId !== 'main'
-        ? scriptFolders.find(folder => folder.id === activeScriptCategoryId) || null
-        : null;
-      const scriptValueOptions = getScriptValueOptions();
+
+
       const attributeEffectHistory: Record<string, Array<{ label: string; value: number; sourceAnchorId?: string }>> = {};
       const pushAttributeHistory = (targetId: string, label: string, value: number, sourceAnchorId?: string) => {
         if (!targetId || !Number.isFinite(value) || Math.abs(value) < 0.0001) return;
@@ -7761,7 +7443,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
       });
 
       [...charStatuses,...features].forEach((status) => {
-        if ((status.active ?? true) === false) return;
+        if ('group' in status?status.active===false:suppressed(status,charStatuses,charTags,charInventory)) return;
         const statusLocalContext = getLocalVariableContext(status.localVariables, finalContext);
         (status.effects || []).forEach((effect) => {
           if (effect.effectType && effect.effectType !== 'attribute') return;
@@ -7780,9 +7462,10 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
       });
 
       (charInventory || []).forEach((item) => {
-        if (!item.equipped) return;
+        if (!item.equipped||gearDisabled(item,charStatuses)) return;
         const itemLocalContext = getLocalVariableContext(item.localVariables, finalContext);
         (item.effects || []).forEach((effect) => {
+          if(effect.requiredTag&&!charTags.includes(effect.requiredTag))return;
           if (effect.effectType && effect.effectType !== 'attribute') return;
           if (!(effect.active ?? true) || !effect.targetId) return;
           const effectValue = evalCharFormula(effect.value || '0', finalContext, itemLocalContext);
@@ -7845,104 +7528,6 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
         })
         .sort((left, right) => left.referenceId.localeCompare(right.referenceId));
 
-      const favoriteDisplayMap = new Map<string, { id: string; name: string; value: string }>();
-      mainAttrs.filter(attr => attr.favorite).forEach((attr) => {
-        const baseValue = finalContext[attr.id] ?? 0;
-        const modValue = finalContext[`${attr.id}_mod`] ?? 0;
-        favoriteDisplayMap.set(attr.id, {
-        id: attr.id,
-        name: attr.name || getReferenceDisplayName(attr.id),
-        value: `${formatAttributeOutput(attr.id, baseValue)} (${modValue >= 0 ? `+${modValue}` : modValue})`,
-      });
-    });
-    secondaryAttrs.filter(attr => attr.favorite).forEach((attr) => {
-      favoriteDisplayMap.set(attr.id, {
-        id: attr.id,
-        name: attr.name || getReferenceDisplayName(attr.id),
-        value: formatAttributeOutput(attr.id, finalContext[attr.id] ?? 0),
-      });
-    });
-    skills.filter(attr => attr.favorite).forEach((attr) => {
-      favoriteDisplayMap.set(attr.id, {
-        id: attr.id,
-        name: attr.name || getReferenceDisplayName(attr.id),
-        value: formatAttributeOutput(attr.id, finalContext[attr.id] ?? 0),
-      });
-    });
-    otherAttrs.filter(attr => attr.favorite).forEach((attr) => {
-      favoriteDisplayMap.set(attr.id, {
-        id: attr.id,
-        name: attr.name || getReferenceDisplayName(attr.id),
-        value: formatAttributeOutput(attr.id, finalContext[attr.id] ?? 0),
-      });
-    });
-    resistances.filter(attr => attr.favorite).forEach((attr) => {
-      const value = finalContext[attr.id] ?? 0;
-      favoriteDisplayMap.set(attr.id, {
-        id: attr.id,
-        name: attr.name || getReferenceDisplayName(attr.id),
-        value: resistanceLabel(value, immunities.has(attr.id)),
-      });
-    });
-      bars.filter(bar => bar.favorite).forEach((bar) => {
-        const barMode = getBarMode(bar);
-        favoriteDisplayMap.set(bar.id, {
-          id: bar.id,
-          name: bar.name || getReferenceDisplayName(bar.id),
-          value: barMode === 'resource'
-            ? `${finalContext[`${bar.id}_current`] ?? 0}/${finalContext[`${bar.id}_reset`] ?? 0}`
-            : `${finalContext[`${bar.id}_current`] ?? 0}/${finalContext[`${bar.id}_max`] ?? 0}`,
-        });
-      });
-      const favoriteDisplayEntries = (() => {
-        const cols = Math.max(1, attributeSectionColumns.display);
-        const persistedStats = displayStats.filter(stat => favoriteDisplayMap.has(stat.referenceId));
-        const usedReferenceIds = new Set(persistedStats.map(stat => stat.referenceId).filter(Boolean));
-        const entries = displayStats
-          .map((stat, index) => {
-            const favorite = favoriteDisplayMap.get(stat.referenceId);
-            if (!favorite) return null;
-            return {
-              slotId: stat.id,
-              referenceId: stat.referenceId,
-              colors: stat.colors,
-              row: stat.row ?? Math.floor(index / cols),
-              column: stat.column ?? (index % cols),
-              ...favorite,
-            };
-          })
-          .filter(Boolean) as Array<{ slotId: string; referenceId: string; colors?: CharacterDisplayStat['colors']; row: number; column: number; id: string; name: string; value: string }>;
-
-        const virtualStats = persistedStats.map(stat => ({
-          ...stat,
-          row: stat.row ?? 0,
-          column: stat.column ?? 0,
-        }));
-        Array.from(favoriteDisplayMap.values()).forEach((favorite) => {
-          if (usedReferenceIds.has(favorite.id)) return;
-          const slot = getNextAvailableDisplaySlot(virtualStats, displaySlotStates, cols);
-          entries.push({
-            slotId: `display_auto_${favorite.id}`,
-            referenceId: favorite.id,
-            colors: undefined,
-            row: slot.row,
-            column: slot.column,
-            ...favorite,
-          });
-          virtualStats.push({
-            id: `virtual_${favorite.id}`,
-            referenceId: favorite.id,
-            row: slot.row,
-            column: slot.column,
-          });
-        });
-
-        return entries.sort((left, right) => {
-          if (left.row !== right.row) return left.row - right.row;
-          if (left.column !== right.column) return left.column - right.column;
-          return left.name.localeCompare(right.name);
-        });
-      })();
 
       const PROFICIENCY_STYLES: Record<NonNullable<SkillAttribute['proficiencyMode']>, { label: string; icon: React.ReactNode; className: string }> = {
         none: { label: 'No Proficiency', icon: <X size={14} />, className: 'bg-stone-900/60 border-stone-700 text-stone-400' },
@@ -7958,11 +7543,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
         }
       };
 
-      const jumpToSheetReference = (referenceId: string) => {
-        const anchorId = getSheetReferenceAnchorId(referenceId);
-        if (!anchorId) return;
-        jumpToHistorySource(anchorId);
-      };
+
 
       const openHistoryPopover = (referenceId: string) => {
         if (historyCloseTimeoutRef.current) {
@@ -8450,21 +8031,16 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
 
       const renderEmbeddedScriptsEditor = (
         scripts: CharacterScript[] | undefined,
-        onImport: () => void,
+        _onImport: () => void,
         onRemove: (scriptIndex: number) => void,
         canEdit: boolean,
-      ) => (
+      ) => !scripts?.length?null:(
         <div className="bg-black/20 p-3 rounded-lg border border-cyan-800/10">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
             <div>
               <label className="text-sm font-bold text-stone-300">Scripts</label>
               <p className="text-[11px] text-stone-500">Equipped items and active statuses create linked scripts in the Scripts page.</p>
             </div>
-            {canEdit && (
-              <button onClick={onImport} className="text-xs bg-cyan-900/20 hover:bg-cyan-900/40 px-2 py-1 rounded text-cyan-300 cursor-pointer">
-                + Import Script
-              </button>
-            )}
           </div>
           {(scripts || []).length === 0 ? (
             <span className="text-[10px] text-stone-600 italic">No scripts imported.</span>
@@ -8952,6 +8528,8 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
           style={{ gridTemplateColumns: `repeat(${attributeSectionColumns[options?.sectionKey || 'main']}, minmax(0, 1fr))` }}
         >
           {items
+            .filter(attr=>!core||options?.subTab!=='other'||!protectedId(attr.id))
+            .filter(attr=>!options?.skillMode||!skillGroup||((attr as SkillAttribute).linkedMainAttributeId||'none')===skillGroup)
             .filter(attr => attributeSectionModes[options?.sectionKey || 'main'] === 'all' || attr.favorite)
             .filter(attr => matchesAttributeSearch(attr, options?.subTab || 'main'))
             .map((attr, idx, filteredItems) => {
@@ -8985,7 +8563,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                   />
                   <input
                     type="text"
-                    value={attr.id} readOnly={protectedId(attr.id)}
+                    hidden={!advanced&&!!core} value={attr.id} readOnly={protectedId(attr.id)}
                     onChange={(e) => {
                       const next = [...items];
                       const id=e.target.value.replace(/[^a-zA-Z0-9_-]/g, '');
@@ -9040,9 +8618,9 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                     <Trash2 size={14} />
                   </button>
                   </div>
-                  {!protectedId(attr.id)&&renderAttributeOptionsEditor(attr, items, setItems, actualIndex)}
+                  {(advanced||!core)&&!protectedId(attr.id)&&renderAttributeOptionsEditor(attr, items, setItems, actualIndex)}
                   <div className="flex items-center justify-end">
-                    {attr.id && renderAttributeHistory(attr.id)}
+                    {attr.id && (core?<button className="text-amber-300 text-xs" onClick={()=>inspect(attr.id)}>Bonus dökümü</button>:renderAttributeHistory(attr.id))}
                   </div>
                   <div className="flex items-center justify-end">
                   {skillMode ? (
@@ -9124,7 +8702,22 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     );
 
     return (
+      <StatusChoices.Provider value={statusChoices}>
       <div ref={sheetRoot} className={`sheet-workspace w-full text-[15px] ${activeSheetTab === 'bio' && activeBioSubTab === 'sprites' ? 'character-sheet--sprites' : ''}`}>
+        {view&&detail&&<StatDialog {...view} id={detail} close={()=>inspect('')} formula={modFormula} history={attributeEffectHistory}/>}
+        {settings&&<div className="cs-overlay" onKeyDown={e=>{if(e.key==='Escape')openSettings(false)}} onMouseDown={e=>{if(e.currentTarget===e.target)openSettings(false)}}>
+          <section className="cs-core cs-picker" role="dialog" aria-label="Sheet Settings">
+            <div className="cs-between"><h2>Sheet Settings</h2><button autoFocus onClick={()=>openSettings(false)}>Kapat</button></div>
+            <label><span><input type="checkbox" checked={advanced} onChange={e=>setAdvanced(e.target.checked)}/> Advanced Mode</span></label>
+            {isCharacterOwner&&!temporary&&selectedAccessRole!=='Battle DM'&&<>
+              <label>Visibility<select value={editVisibility} onChange={e=>setEditVisibility(e.target.value as 'private'|'public')}><option value="private">Private</option><option value="public">Public</option></select></label>
+              <label><span><input type="checkbox" checked={sendToSpreadsheet} onChange={e=>setSendToSpreadsheet(e.target.checked)}/> Google Sheets Sync</span></label>
+              {!embeddedMode&&<button onClick={()=>{openSettings(false);setIsViewingSheet(false);requestAnimationFrame(()=>{const d=document.querySelector<HTMLDetailsElement>('.character-desk details');if(d){d.open=true;d.scrollIntoView()}})}}>Quick editor &amp; access</button>}
+              <div className="cs-between"><button onClick={importAttributePreset}>Import attributes</button><button onClick={exportAttributePreset}>Export attributes</button></div>
+            </>}
+            <label>Discord Webhook<input type="password" autoComplete="off" value={mainDiceState.webhookUrl||''} onChange={e=>setMainDiceState(s=>({...s,webhookUrl:e.target.value}))}/></label>
+            <label><span><input type="checkbox" checked={!!mainDiceState.autoSend} onChange={e=>setMainDiceState(s=>({...s,autoSend:e.target.checked}))}/> Discord Auto Send</span></label>
+          </section></div>}
         {startingBattle && isCharacterOwner && <BattleStartDialog prompts={prompts} bars={bars} wis={finalContext.initiative_base??finalContext.wis_mod} modifier={rollModifier}
           cancel={()=>setStartingBattle(false)} begin={plan=>{
             if (inCombat || plan.error) return;
@@ -9469,32 +9062,8 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                 {sheetSyncStatus.message}
               </div>
             )}
-            {/* Visibility dropdown — only owner can change */}
-            {temporary || selectedAccessRole === "Battle DM" ? null : isCharacterOwner ? (
-              <>
-                <select
-                  value={editVisibility}
-                  onChange={(e) => setEditVisibility(e.target.value as 'private' | 'public')}
-                  className="bg-stone-900 border border-stone-700 rounded px-3 py-2 text-sm text-amber-200 focus:outline-none focus:border-amber-500/50 cursor-pointer"
-                >
-                  <option value="private">🔒 Private</option>
-                  <option value="public">🌐 Public</option>
-                </select>
-                <select
-                  aria-label="Sync character to spreadsheet"
-                  value={sendToSpreadsheet ? 'send' : 'skip'}
-                  onChange={(e) => setSendToSpreadsheet(e.target.value === 'send')}
-                  className="bg-stone-900 border border-stone-700 rounded px-3 py-2 text-sm text-amber-200 focus:outline-none focus:border-amber-500/50 cursor-pointer"
-                >
-                  <option value="send">Sheets export on</option>
-                  <option value="skip">Sheets export off</option>
-                </select>
-              </>
-            ) : (
-              <span className="flex items-center gap-1 px-3 py-2 text-sm text-stone-400 border border-stone-700/30 rounded">
-                {selectedCharacter.visibility === 'public' ? '🌐 Public' : '🔒 Private'}
-              </span>
-            )}
+                {core&&<div className="sv-glance"><button onClick={()=>inspect('bar_hp')}>HP {finalContext.bar_hp_current}/{finalContext.hp_max}</button><button onClick={()=>inspect('ac')}>AC {finalContext.ac}</button><button onClick={()=>inspect('bar_cap')}>CAP {finalContext.bar_cap_current}</button></div>}
+                <button title="Sheet Settings" aria-label="Sheet Settings" onClick={()=>openSettings(true)}><Settings size={16}/> Settings</button>
             {syncIndicator}
           </div>
         </div>
@@ -9509,13 +9078,12 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                 if (['play','tags','main','overview','gallery','model3d','sprites'].includes(value)) {
                   setActiveSheetTab('bio');
                   setActiveBioSubTab(value as BioSheetSubTab);
-                } else setActiveSheetTab(value as CharacterSheetTab);
+                } else {setActiveSheetTab(value as CharacterSheetTab);if(value==='attributes')setActiveAttributeSubTab('main')}
               }}>
-              <option value="play">Play</option><option value="tags">Tags</option><option value="attributes">Attributes</option>
-              <option value="spells">Spells</option><option value="inventory">Inventory</option>
-              <option value="features">Talent</option><option value="statuses">Statuses</option><option value="macros">Macros</option><option value="scripts">Scripts</option>
-              <option value="main">Main</option><option value="overview">Character Overview</option>
-              {!temporary && <option value="gallery">Gallery</option>}<option value="model3d">3D Model</option><option value="sprites">Sprites</option>
+              <optgroup label="Character"><option value="main">Main</option><option value="play">Play</option><option value="overview">Character Overview</option>
+              {!temporary&&<option value="gallery">Gallery</option>}<option value="tags">Tags</option><option value="model3d">3D Model</option><option value="sprites">Sprites</option></optgroup>
+              <option value="attributes">Attributes</option><option value="inventory">Inventory</option><option value="spells">Spells</option>
+              <option value="features">Talent</option><option value="statuses">Statuses</option><option value="scripts">Scripts</option>
             </select>
             {!temporary && <button className="mobile-gallery-link" onClick={() => { setActiveSheetTab('bio'); setActiveBioSubTab('gallery'); }}
               aria-pressed={activeSheetTab === 'bio' && activeBioSubTab === 'gallery'}>Gallery</button>}
@@ -9523,19 +9091,18 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
               {[
                 { key: 'bio', label: 'Character', hint: 'Play, profile and gallery' },
                 { key: 'attributes', label: 'Attributes', hint: 'Stats and bars' },
-                { key: 'macros', label: 'Macros', hint: 'Quick rolls and dice macros' },
-                { key: 'scripts', label: 'Scripts', hint: 'Automatic status logic' },
                 { key: 'inventory', label: 'Inventory', hint: 'Gear and general items' },
                 { key: 'spells', label: 'Spells', hint: 'Magic and abilities' },
                 { key: 'features', label: 'Talent', hint: 'Permanent abilities and bonuses' },
                 { key: 'statuses', label: 'Statuses', hint: 'Effects and conditions' },
+                {key:'scripts',label:'Scripts',hint:'Karakter otomasyonları'},
               ].map((tab) => {
                 const isActive = activeSheetTab === tab.key;
                 return (
                   <button
                     key={tab.key}
                     aria-pressed={isActive}
-                    onClick={() => { setActiveSheetTab(tab.key as CharacterSheetTab); if (tab.key === 'bio') setActiveBioSubTab('play'); }}
+                    onClick={()=>{setActiveSheetTab(tab.key as CharacterSheetTab);if(tab.key==='bio')setActiveBioSubTab(embeddedMode?'play':'main');if(tab.key==='attributes')setActiveAttributeSubTab('main')}}
                     title={tab.hint}
                     className={`shrink-0 rounded-xl border px-4 py-2 text-sm font-bold leading-none tracking-wide transition-all cursor-pointer ${
                       isActive
@@ -9613,11 +9180,8 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
           <div className="sticky bio-navigation top-[9.6rem] z-20 mb-4 rounded-2xl border border-amber-800/30 bg-stone-950/86 px-3 py-3 shadow-[0_12px_28px_rgba(0,0,0,0.24)] backdrop-blur-md overflow-visible">
             <div className="flex gap-2 overflow-x-auto overflow-y-visible py-0.5">
               {[
-                { key: 'play', label: 'Play' },
-                { key: 'tags', label: 'Tags' },
-                { key: 'main', label: 'Main' },
-                { key: 'overview', label: 'Character Overview' },
-                { key: 'gallery', label: 'Gallery' },
+                {key:'main',label:'Main'},{key:'play',label:'Play'},{key:'overview',label:'Character Overview'},
+                {key:'gallery',label:'Gallery'},{key:'tags',label:'Tags'},
                 { key: 'model3d', label: '3D Model' },
                 { key: 'sprites', label: 'Sprites' },
               ].filter(tab => !temporary || tab.key !== 'gallery').map((tab) => {
@@ -9645,9 +9209,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
           <div className="sticky top-[9.6rem] z-20 mb-4 rounded-2xl border border-amber-800/30 bg-stone-950/86 px-3 py-3 shadow-[0_12px_28px_rgba(0,0,0,0.24)] backdrop-blur-md overflow-visible">
             <div className="flex gap-2 overflow-x-auto overflow-y-visible py-0.5">
               {[
-                { key: 'bars', label: 'Bars' },
-                { key: 'main', label: 'Main' },
-                { key: 'secondary', label: 'Secondary' },
+                {key:'main',label:'Main'},{key:'secondary',label:'Secondary'},{key:'bars',label:'Bars'},
                 { key: 'skills', label: 'Skills' },
                 { key: 'other', label: 'Other' },
                 { key: 'resistances', label: 'Resistances' },
@@ -9688,6 +9250,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
             >
               Main
             </button>
+            {core&&<button className="sv-economy" aria-pressed={activeInventoryCategoryId==='__economy'} onClick={()=>setActiveInventoryCategoryId('__economy')}>Economy</button>}
             {inventoryRootCategories.map((folder) => (
               <button
                 key={folder.id}
@@ -9820,138 +9383,27 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
         </div>
         )}
 
-        {activeSheetTab === 'macros' && (
-        <div className="sticky top-[9.35rem] z-20 mb-6 rounded-2xl border border-amber-800/30 bg-stone-950/88 px-3 py-3 shadow-[0_10px_24px_rgba(0,0,0,0.22)] backdrop-blur-md overflow-visible">
-          <div className="flex items-center justify-between gap-3 overflow-visible">
-          <div className="flex gap-2 overflow-x-auto overflow-y-visible py-0.5">
-            <button
-              onClick={() => setActiveMacroCategoryId('main')}
-              className={`shrink-0 rounded-xl border px-4 py-2 text-sm font-bold leading-none transition-all cursor-pointer ${
-                activeMacroCategoryId === 'main'
-                  ? 'border-amber-300/60 bg-amber-900/45 text-amber-100 shadow-[0_0_16px_rgba(251,191,36,0.16)]'
-                  : 'border-stone-700/60 bg-stone-900/55 text-stone-400 hover:border-amber-700/45 hover:text-amber-200'
-              }`}
-              style={{ fontFamily: "'Cinzel', serif" }}
-            >
-              Main
-            </button>
-            <button
-              onClick={() => setActiveMacroCategoryId('rolls')}
-              className={`shrink-0 rounded-xl border px-4 py-2 text-sm font-bold leading-none transition-all cursor-pointer ${
-                activeMacroCategoryId === 'rolls'
-                  ? 'border-purple-300/60 bg-purple-900/45 text-purple-100 shadow-[0_0_16px_rgba(168,85,247,0.16)]'
-                  : 'border-stone-700/60 bg-stone-900/55 text-stone-400 hover:border-purple-700/45 hover:text-purple-200'
-              }`}
-              style={{ fontFamily: "'Cinzel', serif" }}
-            >
-              Rolls
-            </button>
-            {diceMacroRootCategories.map((folder) => (
-              <button
-                key={folder.id}
-                onClick={() => setActiveMacroCategoryId(folder.id)}
-                className={`shrink-0 rounded-xl border px-4 py-2 text-sm font-bold leading-none transition-all cursor-pointer ${
-                  activeMacroCategoryId === folder.id
-                    ? 'text-amber-50 shadow-[0_0_16px_rgba(251,191,36,0.16)]'
-                    : 'bg-stone-900/55 text-stone-300 hover:text-amber-100'
-                }`}
-                style={{
-                  fontFamily: "'Cinzel', serif",
-                  borderColor: activeMacroCategoryId === folder.id ? `${folder.color || '#b45309'}cc` : `${folder.color || '#334155'}66`,
-                  background: activeMacroCategoryId === folder.id
-                    ? `linear-gradient(135deg, ${folder.color || '#b45309'}66, rgba(12, 10, 9, 0.72))`
-                    : `linear-gradient(135deg, ${folder.color || '#334155'}22, rgba(12, 10, 9, 0.52))`,
-                }}
-              >
-                {folder.name || 'Untitled Folder'}
-              </button>
-            ))}
-          </div>
-          {isCharacterOwner && (
-            <button
-              onClick={() => importSharedEntry('macro')}
-              className="shrink-0 rounded-xl border border-amber-700/50 bg-amber-900/35 px-4 py-2 text-sm font-bold leading-none text-amber-100 hover:bg-amber-900/55 cursor-pointer"
-              style={{ fontFamily: "'Cinzel', serif" }}
-            >
-              Import
-            </button>
-          )}
-          </div>
-        </div>
-        )}
-
-        {activeSheetTab === 'scripts' && (
-        <div className="sticky top-[9.35rem] z-20 mb-6 rounded-2xl border border-cyan-800/30 bg-stone-950/88 px-3 py-3 shadow-[0_10px_24px_rgba(0,0,0,0.22)] backdrop-blur-md overflow-visible">
-          <div className="flex items-center justify-between gap-3 overflow-visible">
-          <div className="flex gap-2 overflow-x-auto overflow-y-visible py-0.5">
-            <button
-              onClick={() => setActiveScriptCategoryId('main')}
-              className={`shrink-0 rounded-xl border px-4 py-2 text-sm font-bold leading-none transition-all cursor-pointer ${
-                activeScriptCategoryId === 'main'
-                  ? 'border-cyan-300/60 bg-cyan-900/45 text-cyan-100 shadow-[0_0_16px_rgba(34,211,238,0.16)]'
-                  : 'border-stone-700/60 bg-stone-900/55 text-stone-400 hover:border-cyan-700/45 hover:text-cyan-200'
-              }`}
-              style={{ fontFamily: "'Cinzel', serif" }}
-            >
-              Main
-            </button>
-            {scriptRootCategories.map((folder) => (
-              <button
-                key={folder.id}
-                onClick={() => setActiveScriptCategoryId(folder.id)}
-                className={`shrink-0 rounded-xl border px-4 py-2 text-sm font-bold leading-none transition-all cursor-pointer ${
-                  activeScriptCategoryId === folder.id
-                    ? 'text-cyan-50 shadow-[0_0_16px_rgba(34,211,238,0.16)]'
-                    : 'bg-stone-900/55 text-stone-300 hover:text-cyan-100'
-                }`}
-                style={{
-                  fontFamily: "'Cinzel', serif",
-                  borderColor: activeScriptCategoryId === folder.id ? `${folder.color || '#0891b2'}cc` : `${folder.color || '#334155'}66`,
-                  background: activeScriptCategoryId === folder.id
-                    ? `linear-gradient(135deg, ${folder.color || '#0891b2'}66, rgba(12, 10, 9, 0.72))`
-                    : `linear-gradient(135deg, ${folder.color || '#334155'}22, rgba(12, 10, 9, 0.52))`,
-                }}
-              >
-                {folder.name || 'Untitled Folder'}
-              </button>
-            ))}
-          </div>
-          {isCharacterOwner && (
-            <div className="flex shrink-0 items-center gap-2">
-              <button
-                onClick={() => importSharedEntry('script')}
-                className="rounded-xl border border-cyan-700/50 bg-cyan-900/35 px-4 py-2 text-sm font-bold leading-none text-cyan-100 hover:bg-cyan-900/55 cursor-pointer"
-                style={{ fontFamily: "'Cinzel', serif" }}
-              >
-                Import
-              </button>
-              <button
-                onClick={() => addScript(activeScriptCategoryId === 'main' ? null : activeScriptCategoryId)}
-                className="rounded-xl border border-cyan-700/50 bg-cyan-900/35 px-4 py-2 text-sm font-bold leading-none text-cyan-100 hover:bg-cyan-900/55 cursor-pointer"
-                style={{ fontFamily: "'Cinzel', serif" }}
-              >
-                + Add Script
-              </button>
-            </div>
-          )}
-          </div>
-        </div>
-        )}
 
         <div className="space-y-8">
-          {activeSheetTab==='bio'&&activeBioSubTab==='tags'&&<CombatTags features={features} folders={inventoryFolders} tags={charTags} change={setCharTags} inventory={charInventory} gear={setCharInventory} statuses={charStatuses} update={setCharStatuses} editable={isCharacterOwner}/>}
+          {activeSheetTab==='bio'&&activeBioSubTab==='tags'&&<CombatTags identity={[bound?.race??editRace,...core&&system?core.classes.map(c=>system.classes.find(v=>v.id===c.id)?.name||''):[editClass]].filter(Boolean)} features={features} folders={inventoryFolders} tags={charTags} change={setCharTags} inventory={charInventory} gear={setCharInventory} statuses={charStatuses} update={setCharStatuses} editable={isCharacterOwner}/>}
           {activeSheetTab === 'bio' && activeBioSubTab === 'play' && (
             <>
-            <PlayUtilities key={selectedCharacter.id} character={selectedCharacter} sheet={sheet} choices={choices}
+            <PlayUtilities quick={()=>renderDicePanel('sheet',{showDiscordQuick:true,showMacros:true,showResults:true,showMacroFolders:false})} key={selectedCharacter.id} character={selectedCharacter} sheet={sheet} choices={choices}
               testing={testing} toggle={()=>{setTesting(!testing);setCastReport(null);setActionNotice('');}}
-              editable={isCharacterOwner} temporary={temporary||selectedAccessRole==='Battle DM'} sync={live.status} restore={(data,keys)=>hydrate({...data,systemId:selectedCharacter.systemId,core:data.core??core},keys)}
+              editable={isCharacterOwner} temporary={temporary||selectedAccessRole==='Battle DM'} sync={live.status} restore={(data,keys)=>{
+                const snapshot={...data,systemId:selectedCharacter.systemId,core:data.core??core};
+                try{
+                  hydrate(system&&snapshot.core&&!snapshot.economy?upgradeSheet(snapshot,system):snapshot,keys);
+                }catch(e){window.alert('Kayıt yüklenemedi. '+(e as Error).message)}
+              }}
               combos={combos} values={finalContext} history={attributeEffectHistory} immune={immunities}
               attributes={[...mainAttrs,...mainAttrs.map(a=>({...a,id:a.id+'_mod',name:a.name+' MOD'})),...secondaryAttrs,...skills,...otherAttrs,...resistances]}/>
             <PlayDesk inventoryFolders={inventoryFolders} testing={testing} pins={pins} pin={isCharacterOwner ? setPins : undefined} combos={combos} changeCombos={isCharacterOwner ? setCombos : undefined} resistanceList={<ResistanceList rows={resistances.map(({id,name})=>({
               id,name,value:finalContext[id] ?? 0,immunity:immunities.has(id)
             }))}/>} reportKey={castReport?.key} key={selectedCharacter.id + lastImport} latest={lastImport} sheet={sheet} choices={choices} renderAction={actionButtons}
               openImport={isCharacterOwner ? () => setStudio('import') : undefined}
-              openTab={source => {if(source==='statuses')setActiveStatusCategoryId(null);setActiveSheetTab(source === 'generalItems' ? 'inventory' : source)}}
+              resources={view?<Resources {...view}/>:undefined}
+              openTab={source=>{if(source==='statuses')setActiveStatusCategoryId(null);if(source==='attributes')setActiveAttributeSubTab('bars');setActiveSheetTab(source==='generalItems'?'inventory':source)}}
               // Editors can collapse an entry in its tab without losing its Play actions.
               visible={(entry,source) => (!entry.hidden || (isCharacterOwner && !!entry.actions?.length)) && isFolderVisible(
                 source === 'spells' ? spellFolders : source === 'statuses' ? statusFolders : inventoryFolders,
@@ -10078,207 +9530,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                 </div>
               )}
 
-              <div className="bg-amber-950/30 border border-amber-800/20 p-4 rounded-xl mb-6">
-                <div className="flex items-center justify-between gap-3 mb-3">
-                  <p className="text-xs font-bold uppercase tracking-[0.2em] text-amber-500">Display Attributes</p>
-                  <div className="flex items-center gap-2 flex-wrap justify-end">
-                    <label className="text-[11px] text-stone-400 uppercase tracking-[0.18em]">Cols</label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={6}
-                      value={attributeSectionColumns.display}
-                      onChange={(e) => updateAttributeSectionColumns('display', parseInt(e.target.value, 10) || 1)}
-                      className="w-14 bg-stone-900/60 border border-stone-800 rounded px-2 py-1 text-xs text-amber-100 focus:outline-none"
-                    />
-                    <button
-                      onClick={() => setDisplayLayoutMode(prev => !prev)}
-                      className={`p-1.5 rounded border cursor-pointer ${displayLayoutMode ? 'bg-amber-900/40 border-amber-600/50 text-amber-200' : 'bg-stone-900/50 border-stone-700/40 text-stone-300 hover:text-amber-200'}`}
-                      title="Display layout settings"
-                    >
-                      <Settings size={14} />
-                    </button>
-                  </div>
-                </div>
-                {favoriteDisplayEntries.length === 0 ? (
-                  <div className="text-xs text-stone-500 italic">No favorite attributes or bars yet.</div>
-                ) : (
-                  (() => {
-                    const cols = Math.max(1, attributeSectionColumns.display);
-                    const slotMap = new Map(
-                      favoriteDisplayEntries.map(entry => [getDisplaySlotKey(entry.row, entry.column), entry])
-                    );
-                    const stateIndexes = Object.keys(displaySlotStates).map((key) => {
-                      const [row, column] = key.split(':').map(Number);
-                      return row * cols + column;
-                    });
-                    const maxEntryIndex = favoriteDisplayEntries.reduce((highest, entry) => Math.max(highest, entry.row * cols + entry.column), -1);
-                    const maxStateIndex = stateIndexes.length > 0 ? Math.max(...stateIndexes) : -1;
-                    const baseRows = Math.max(
-                      1,
-                      Math.floor(Math.max(maxEntryIndex, maxStateIndex, cols - 1) / cols) + 1,
-                    );
-                    const totalRows = displayLayoutMode ? baseRows + 1 : baseRows;
-                    const slots = Array.from({ length: totalRows * cols });
-
-                    const getSlotStateClasses = (slotState: 'unlocked' | 'locked' | 'blocked') => {
-                      if (slotState === 'blocked') return 'border-red-800/50 bg-red-950/10';
-                      if (slotState === 'locked') return 'border-sky-800/50 bg-sky-950/10';
-                      return 'border-stone-700/40 bg-black/10';
-                    };
-
-                    const getSlotStateLabel = (slotState: 'unlocked' | 'locked' | 'blocked') => {
-                      if (slotState === 'blocked') return 'Blocked';
-                      if (slotState === 'locked') return 'Locked';
-                      return 'Unlocked';
-                    };
-
-                    return (
-                      <div
-                        className="grid gap-3"
-                        style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
-                      >
-                        {slots.map((_, gridIndex) => {
-                          const row = Math.floor(gridIndex / cols);
-                          const column = gridIndex % cols;
-                          const slotKey = getDisplaySlotKey(row, column);
-                          const slotState = displaySlotStates[slotKey] || 'unlocked';
-                          const stat = slotMap.get(slotKey) || null;
-                          const canDrop = displayLayoutMode && slotState === 'unlocked';
-                          const canDrag = Boolean(stat && displayLayoutMode && slotState === 'unlocked' && !String(stat?.slotId).startsWith('display_auto_'));
-
-                          const slotControls = displayLayoutMode ? (
-                            <div className="mb-2 flex items-center justify-between gap-2">
-                              <span className="text-[10px] text-stone-500">R{row + 1} C{column + 1}</span>
-                              <button
-                                onClick={() => cycleDisplaySlotState(row, column)}
-                                className={`px-1.5 py-0.5 rounded text-[10px] border cursor-pointer ${
-                                  slotState === 'blocked'
-                                    ? 'bg-red-950/30 border-red-700/40 text-red-200'
-                                    : slotState === 'locked'
-                                      ? 'bg-sky-950/30 border-sky-700/40 text-sky-200'
-                                      : 'bg-stone-900/40 border-stone-700/40 text-stone-300'
-                                }`}
-                                title={`Slot state: ${getSlotStateLabel(slotState)}`}
-                              >
-                                {slotState === 'unlocked' ? 'U' : slotState === 'locked' ? 'L' : 'X'}
-                              </button>
-                            </div>
-                          ) : null;
-
-                          if (!stat) {
-                            if (!displayLayoutMode) {
-                              return <div key={`display-empty-${gridIndex}`} aria-hidden="true" />;
-                            }
-
-                            return (
-                              <div
-                                key={`display-empty-${gridIndex}`}
-                                onDragOver={(event) => {
-                                  if (!canDrop) return;
-                                  event.preventDefault();
-                                }}
-                                onDrop={(event) => {
-                                  event.preventDefault();
-                                  if (!canDrop || !draggingDisplayStatId) return;
-                                  moveDisplayStatToSlot(draggingDisplayStatId, row, column);
-                                  setDraggingDisplayStatId(null);
-                                }}
-                                className={`min-h-[10rem] rounded-xl border border-dashed p-2 ${getSlotStateClasses(slotState)}`}
-                              >
-                                {slotControls}
-                                <div className="flex h-[calc(100%-1.5rem)] items-center justify-center rounded-lg border border-dashed border-stone-800/40 text-[11px] uppercase tracking-[0.18em] text-stone-600">
-                                  {slotState === 'blocked' ? 'Blocked Slot' : slotState === 'locked' ? 'Locked Empty Slot' : 'Drop Attribute Here'}
-                                </div>
-                              </div>
-                            );
-                          }
-
-                          const backgroundColor = stat.colors?.background;
-                          const labelColor = stat.colors?.label;
-                          const valueColor = stat.colors?.value;
-
-                          return (
-                            <div
-                              key={stat.slotId}
-                              onDragOver={(event) => {
-                                if (!canDrop) return;
-                                event.preventDefault();
-                              }}
-                              onDrop={(event) => {
-                                event.preventDefault();
-                                if (!canDrop || !draggingDisplayStatId) return;
-                                moveDisplayStatToSlot(draggingDisplayStatId, row, column);
-                                setDraggingDisplayStatId(null);
-                              }}
-                              className={displayLayoutMode ? `min-h-[10rem] rounded-xl border border-dashed p-2 ${getSlotStateClasses(slotState)}` : ''}
-                            >
-                              {slotControls}
-                              <div
-                                draggable={canDrag}
-                                onDragStart={() => canDrag && setDraggingDisplayStatId(stat.slotId)}
-                                onDragEnd={() => setDraggingDisplayStatId(null)}
-                                className={`rounded-xl border border-amber-700/20 bg-gradient-to-br from-amber-950/30 to-black/20 p-3 shadow-lg ${canDrag ? 'cursor-move' : ''} ${displayLayoutMode && slotState === 'locked' ? 'opacity-80' : ''}`}
-                                style={backgroundColor ? { background: backgroundColor, borderColor: backgroundColor } : undefined}
-                              >
-                                <div className="flex items-start justify-between gap-2 mb-2">
-                                  <button
-                                    onClick={() => jumpToSheetReference(stat.referenceId)}
-                                    className="text-[11px] uppercase tracking-[0.2em] truncate text-left hover:underline cursor-pointer"
-                                    style={{ color: labelColor || undefined }}
-                                    title="Jump to attribute"
-                                  >
-                                    {stat.name}
-                                  </button>
-                                  <div className="relative">
-                                    <button
-                                      onClick={() => setOpenDisplayColorStatId(current => current === stat.slotId ? null : stat.slotId)}
-                                      className="p-1 text-stone-500 hover:text-amber-300 cursor-pointer"
-                                      title="Colors"
-                                    >
-                                      <Settings size={13} />
-                                    </button>
-                                    {openDisplayColorStatId === stat.slotId && (
-                                      <div className="absolute right-0 top-full z-20 mt-2 w-48 rounded-lg border border-amber-800/20 bg-stone-950/95 p-2 shadow-xl">
-                                        <div className="grid grid-cols-3 gap-2 mb-2">
-                                          <label className="text-[10px] text-stone-400">
-                                            Bg
-                                            <input type="color" value={stat.colors?.background || '#1c1917'} onChange={(e) => updateDisplayStatColors(stat.slotId, 'background', e.target.value)} className="block w-full h-8 mt-1 bg-transparent cursor-pointer" />
-                                          </label>
-                                          <label className="text-[10px] text-stone-400">
-                                            Label
-                                            <input type="color" value={stat.colors?.label || '#f59e0b'} onChange={(e) => updateDisplayStatColors(stat.slotId, 'label', e.target.value)} className="block w-full h-8 mt-1 bg-transparent cursor-pointer" />
-                                          </label>
-                                          <label className="text-[10px] text-stone-400">
-                                            Value
-                                            <input type="color" value={stat.colors?.value || '#fde68a'} onChange={(e) => updateDisplayStatColors(stat.slotId, 'value', e.target.value)} className="block w-full h-8 mt-1 bg-transparent cursor-pointer" />
-                                          </label>
-                                        </div>
-                                        <button
-                                          onClick={() => {
-                                            setDisplayStats(prev => prev.map(entry => entry.id === stat.slotId ? { ...entry, colors: {} } : entry));
-                                            setOpenDisplayColorStatId(null);
-                                          }}
-                                          className="w-full px-2 py-1 bg-stone-900/50 border border-stone-700/40 rounded text-[10px] text-stone-200 hover:bg-stone-900/70 cursor-pointer"
-                                        >
-                                          Reset Colors
-                                        </button>
-                                      </div>
-                                    )}
-                                  </div>
-                                </div>
-                                <p className="text-3xl font-bold font-mono break-all leading-none" style={{ color: valueColor || undefined }}>
-                                  {stat.value}
-                                </p>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    );
-                  })()
-                )}
-              </div>
+              {system&&core&&<div className="sv-profile cs-core"><h3>{system.name} · Level {bound?.level}</h3><Lineage part="race" profile={core} system={system} disabled={!isCharacterOwner} change={setCore}/></div>}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-amber-500 mb-2">Ages</label>
@@ -10474,13 +9726,24 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
 
               <GalleryCharacterBinding values={galleryCharacterTags} onChange={setGalleryCharacterTags} disabled={!isCharacterOwner} onOpenImage={image => isCharacterOwner ? setGalleryTagEditor(image) : setFullscreenGalleryImage(image)} roleImages={galleryImages} onSelectRole={selectLinkedGalleryRole} onLinkedUrlsChange={setLinkedGalleryImageUrls} />
 
-              {galleryImages.filter(image => !image.globalGalleryImageId || !linkedGalleryImageUrls.includes(galleryImageUrl(image))).length === 0 ? (
+              <div className="cs-core cs-fields">
+                <label>Görsel veya etiket ara<input type="search" value={galleryFilter} onChange={e=>filterGallery(e.target.value)}/></label>
+                <button aria-pressed={onlyFavorites} onClick={()=>filterFavorites(!onlyFavorites)}>★ Favoriler</button>
+                {isCharacterOwner&&!!selectedImages.length&&<>
+                  <label>Karaktere özel etiket<input value={bulkTag} maxLength={70} onChange={e=>tagText(e.target.value)}/></label>
+                  <button disabled={!bulkTag.trim()} onClick={()=>{
+                    setGalleryImages(old=>old.map(img=>selectedImages.includes(img.id)?{...img,characterSpecificTags:Array.from(new Set([...img.characterSpecificTags||[],bulkTag.trim()]))}:img));
+                    pickImages([]);tagText('')
+                  }}>Etiketle ({selectedImages.length})</button><button onClick={()=>pickImages([])}>Seçimi kaldır</button>
+                </>}
+              </div>
+              {visibleGallery.length===0 ? (
                 <div className="rounded-2xl border border-dashed border-cyan-800/35 bg-stone-950/35 p-8 text-center text-sm italic text-stone-500">
                   No images uploaded directly to this character.
                 </div>
               ) : (
                 <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                  {galleryImages.filter(image => !image.globalGalleryImageId || !linkedGalleryImageUrls.includes(galleryImageUrl(image))).map((image) => {
+                  {visibleGallery.map((image) => {
                     const tags = image.tags || [];
                     const isMain = tags.includes('main');
                     const isSplashArt = tags.includes('splash-art');
@@ -10497,6 +9760,14 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                           isMain ? 'border-amber-400/55 ring-1 ring-amber-300/35' : 'border-cyan-900/35'
                         }`}
                       >
+                        <div className="cs-core cs-between p-2">
+                          <button onClick={()=>setFullscreenGalleryImage(image)}>Tam ekran</button>
+                          {isCharacterOwner&&<>
+                            <button aria-pressed={!!image.favorite} title="Favori" onClick={()=>updateGalleryImage(image.id,x=>({...x,favorite:!x.favorite}))}>★</button>
+                            <button onClick={()=>{setPortraitUrl(getGalleryImageUrl(image));setPortraitLoadError(false)}}>Portre</button>
+                            <label><span><input type="checkbox" checked={selectedImages.includes(image.id)} onChange={()=>pickImages(old=>old.includes(image.id)?old.filter(i=>i!==image.id):[...old,image.id])}/> Seç</span></label>
+                          </>}
+                        </div>
                         <button
                           type="button"
                           onClick={() => isCharacterOwner ? setGalleryTagEditor(image) : setFullscreenGalleryImage(image)}
@@ -10592,6 +9863,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
           )}
 
           {activeSheetTab === 'bio' && activeBioSubTab === 'overview' && (
+          <>{view&&<Overview {...view} skills={skills} resistances={resistances}/>}<details className="sv-rolls" open={!view||undefined}><summary>Customize · Homebrew Overview</summary>
           <div className="border border-cyan-800/30 bg-black/20 p-6 rounded-xl relative overflow-hidden">
             <div className="absolute inset-0 opacity-10 bg-[url('https://www.transparenttextures.com/patterns/dark-leather.png')] pointer-events-none"></div>
             <div className="relative z-10 space-y-6">
@@ -10973,614 +10245,15 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
               </div>
             </div>
           </div>
-          )}
+          </details></>)}
 
-          {activeSheetTab === 'macros' && (
-          <div className="rounded-2xl border border-emerald-800/30 bg-gradient-to-br from-emerald-950/26 via-black/20 to-teal-950/16 p-6 relative overflow-hidden shadow-[0_18px_50px_rgba(6,78,59,0.16)]">
-            <div className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-emerald-400/80 via-teal-400/45 to-transparent"></div>
-            <div className="relative z-10">
-              <div className="flex items-center justify-between border-b border-emerald-800/30 pb-3 mb-4">
-                <div>
-                  <div className="inline-flex items-center rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.24em] text-emerald-200 mb-2">
-                    Tactics
-                  </div>
-                  <h3 className="text-xl font-bold text-emerald-100" style={{ fontFamily: "'Cinzel', serif" }}>
-                    ✦ Quick Roll & Dice
-                  </h3>
-                  <p className="text-xs text-emerald-100/55 mt-1">Fast rolls, macros, and Discord sending for this character sheet.</p>
-                </div>
-              </div>
-              {activeMacroCategoryId === 'main' && renderDicePanel('sheet', {
-                showDiscordQuick: true,
-                showMacros: true,
-                showResults: false,
-                macroFolderId: null,
-                macroFolderTitle: 'General Macros',
-                showMacroFolders: true,
-              })}
-              {activeMacroCategoryId === 'rolls' && renderDicePanel('sheet', {
-                showDiscordQuick: false,
-                showMacros: false,
-                showResults: true,
-              })}
-              {activeMacroCategoryId !== 'main' && activeMacroCategoryId !== 'rolls' && (
-                <>
-                  <div className="mb-6">
-                    {renderFolderTree(diceMacroFolders, {
-                      editable: isCharacterOwner,
-                      emptyLabel: `No subfolders in ${activeMacroCategory?.name || 'this folder'} yet.`,
-                      title: `${activeMacroCategory?.name || 'Macro Folder'} Subfolders`,
-                      description: 'Subfolders organize this macro category only and do not appear in the macro tab bar.',
-                      addLabel: '+ Add Subfolder',
-                      rootParentId: activeMacroCategoryId,
-                      onAddRoot: () => addDiceMacroFolder(activeMacroCategoryId),
-                      onAddChild: (parentId) => addDiceMacroFolder(parentId),
-                      onMove: moveDiceMacroFolder,
-                      onUpdate: updateDiceMacroFolder,
-                      onRemove: removeDiceMacroFolder,
-                    })}
-                  </div>
-                  {renderDicePanel('sheet', {
-                    showDiscordQuick: false,
-                    showMacros: true,
-                    showResults: false,
-                    macroFolderId: activeMacroCategoryId,
-                    macroFolderTitle: `${activeMacroCategory?.name || 'Folder'} Macros`,
-                  })}
-                </>
-              )}
-            </div>
-          </div>
-          )}
-
-          {activeSheetTab === 'scripts' && (
-          <div className="rounded-2xl border border-cyan-800/30 bg-gradient-to-br from-cyan-950/26 via-black/20 to-slate-950/16 p-6 relative overflow-hidden shadow-[0_18px_50px_rgba(8,145,178,0.16)]">
-            <div className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-cyan-400/80 via-sky-400/45 to-transparent"></div>
-            <div className="relative z-10 space-y-6">
-              <div className="flex items-center justify-between border-b border-cyan-800/30 pb-3">
-                <div>
-                  <div className="inline-flex items-center rounded-full border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.24em] text-cyan-200 mb-2">
-                    Automation
-                  </div>
-                  <h3 className="text-xl font-bold text-cyan-100" style={{ fontFamily: "'Cinzel', serif" }}>
-                    ✦ Scripts
-                  </h3>
-                  <p className="text-xs text-cyan-100/55 mt-1">
-                    Watch attributes or bars, then automatically apply or remove statuses when conditions match.
-                  </p>
-                </div>
-              </div>
-
-              {activeScriptCategoryId === 'main' ? (
-                <div>
-                  {renderFolderTree(scriptFolders, {
-                    editable: isCharacterOwner,
-                    emptyLabel: 'No script folders yet. Add a folder here and it will become a script tab.',
-                    title: 'Script Folders',
-                    description: 'Root folders appear as script tabs. Subfolders stay inside their category.',
-                    addLabel: '+ Add Folder',
-                    rootParentId: null,
-                    onAddRoot: () => addScriptFolder(),
-                    onAddChild: (parentId) => addScriptFolder(parentId),
-                    onMove: moveScriptFolder,
-                    onUpdate: updateScriptFolder,
-                    onRemove: removeScriptFolder,
-                  })}
-                </div>
-              ) : (
-                <div>
-                  {renderFolderTree(scriptFolders, {
-                    editable: isCharacterOwner,
-                    emptyLabel: `No subfolders in ${activeScriptCategory?.name || 'this folder'} yet.`,
-                    title: `${activeScriptCategory?.name || 'Script Folder'} Subfolders`,
-                    description: 'Subfolders organize this script category only and do not appear in the script tab bar.',
-                    addLabel: '+ Add Subfolder',
-                    rootParentId: activeScriptCategoryId,
-                    onAddRoot: () => addScriptFolder(activeScriptCategoryId),
-                    onAddChild: (parentId) => addScriptFolder(parentId),
-                    onMove: moveScriptFolder,
-                    onUpdate: updateScriptFolder,
-                    onRemove: removeScriptFolder,
-                  })}
-                </div>
-              )}
-
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-lg font-bold text-cyan-100" style={{ fontFamily: "'Cinzel', serif" }}>
-                    {activeScriptCategoryId === 'main' ? 'General Scripts' : `${activeScriptCategory?.name || 'Category'} Scripts`}
-                  </h4>
-                  {isCharacterOwner && (
-                    <button
-                      onClick={() => addScript(activeScriptCategoryId === 'main' ? null : activeScriptCategoryId)}
-                      className="rounded-lg border border-cyan-700/50 bg-cyan-900/35 px-3 py-1.5 text-sm text-cyan-100 hover:bg-cyan-900/55 cursor-pointer"
-                    >
-                      + Add Script
-                    </button>
-                  )}
-                </div>
-
-                {charScripts
-                  .filter(script => activeScriptCategoryId === 'main'
-                    ? (script.folderId ?? null) === null
-                    : isFolderInTree(scriptFolders, activeScriptCategoryId, script.folderId) && isFolderVisible(scriptFolders, script.folderId))
-                  .length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-cyan-900/40 bg-black/20 px-4 py-8 text-center text-sm italic text-stone-500">
-                      No scripts here yet.
-                    </div>
-                  ) : (
-                    <div className="space-y-4">
-                      {charScripts
-                        .filter(script => activeScriptCategoryId === 'main'
-                          ? (script.folderId ?? null) === null
-                          : isFolderInTree(scriptFolders, activeScriptCategoryId, script.folderId) && isFolderVisible(scriptFolders, script.folderId))
-                        .map((script, idx, visibleScripts) => {
-                          const isScriptActive = script.active ?? true;
-                          const isScriptCollapsed = script.hidden ?? false;
-                          return (
-                            <div key={script.id} className={`rounded-xl border p-4 shadow-lg transition-opacity ${isScriptActive ? '' : 'opacity-60'}`} style={{ borderColor: `${script.color || '#06b6d4'}55`, background: `linear-gradient(135deg, ${script.color || '#06b6d4'}1f, rgba(8, 47, 73, 0.16))` }}>
-                              <div className="flex flex-wrap items-end gap-3">
-                                {renderActionField('Active', (
-                                  <button
-                                    onClick={() => updateScript(script.id, current => ({ ...current, active: !(current.active ?? true) }))}
-                                    disabled={!isCharacterOwner}
-                                    className={`h-10 w-10 shrink-0 rounded-lg border grid place-items-center transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 ${
-                                      isScriptActive
-                                        ? 'border-cyan-400/70 bg-cyan-500/20 text-cyan-200 shadow-[0_0_16px_rgba(34,211,238,0.24)]'
-                                        : 'border-stone-700 bg-stone-950/70 text-stone-600 hover:text-stone-400'
-                                    }`}
-                                    title={isScriptActive ? 'Script active' : 'Script inactive'}
-                                  >
-                                    <Zap size={17} fill={isScriptActive ? 'currentColor' : 'none'} />
-                                  </button>
-                                ), 'min-w-[48px]')}
-                                {renderActionField('Script Name', (
-                                  <input
-                                    value={script.name}
-                                    onChange={(e) => updateScript(script.id, current => ({ ...current, name: e.target.value }))}
-                                    disabled={!isCharacterOwner}
-                                    className="bg-stone-900/60 border border-stone-800 rounded px-3 py-2 text-base text-cyan-100 focus:outline-none focus:border-cyan-500/40 disabled:opacity-60"
-                                    placeholder="Script name"
-                                  />
-                                ), 'min-w-[220px] flex-1')}
-                                {renderActionField('Color', (
-                                  <input
-                                    type="color"
-                                    value={script.color || '#06b6d4'}
-                                    onChange={(e) => updateScript(script.id, current => ({ ...current, color: e.target.value }))}
-                                    disabled={!isCharacterOwner}
-                                    className="h-10 w-14 bg-stone-900/60 border border-stone-800 rounded px-1 py-1 cursor-pointer disabled:opacity-60"
-                                  />
-                                ), 'min-w-[64px]')}
-                                {renderActionField('Category', (
-                                  <select
-                                    value={script.folderId ?? ''}
-                                    onChange={(e) => updateScript(script.id, current => ({ ...current, folderId: e.target.value || null }))}
-                                    disabled={!isCharacterOwner}
-                                    className="bg-stone-900/60 border border-stone-800 rounded px-3 py-2 text-sm text-cyan-100 focus:outline-none focus:border-cyan-500/40 disabled:opacity-60"
-                                  >
-                                    <option value="">General Scripts</option>
-                                    {getFolderOptions(scriptFolders).map(option => (
-                                      <option key={option.id} value={option.id}>{option.label}</option>
-                                    ))}
-                                  </select>
-                                ), 'min-w-[200px]')}
-                                {isCharacterOwner && (
-                                  <div className="ml-auto flex items-center gap-1">
-                                    <button
-                                      onClick={() => updateScript(script.id, current => ({ ...current, hidden: !current.hidden }))}
-                                      className="px-2 py-1 text-xs text-cyan-200 border border-cyan-800/40 rounded hover:bg-cyan-900/20 cursor-pointer"
-                                    >
-                                      {isScriptCollapsed ? 'Show' : 'Collapse'}
-                                    </button>
-                                    <button
-                                      onClick={() => downloadJsonFile(buildScriptExportPayload(script), safeExportFileName(script.name, 'script'))}
-                                      className="px-2 py-1 text-xs text-emerald-300 border border-emerald-800/30 rounded hover:bg-emerald-900/20 cursor-pointer"
-                                    >
-                                      Export
-                                    </button>
-                                    <button onClick={() => moveScript(script.id, 'up')} disabled={idx === 0} className="p-1 text-stone-500 hover:text-cyan-300 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"><ArrowUp size={15} /></button>
-                                    <button onClick={() => moveScript(script.id, 'down')} disabled={idx === visibleScripts.length - 1} className="p-1 text-stone-500 hover:text-cyan-300 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"><ArrowDown size={15} /></button>
-                                    <button onClick={() => removeScript(script.id)} className="p-1 text-stone-500 hover:text-red-400 cursor-pointer"><Trash2 size={16} /></button>
-                                  </div>
-                                )}
-                              </div>
-
-                              {!isScriptCollapsed && (
-                              <>
-                              <div className="mt-4 rounded-lg border border-cyan-900/30 bg-black/20 p-3">
-                                <div className="mb-2 flex items-center justify-between gap-3">
-                                  <div>
-                                    <label className="text-sm font-bold text-stone-300">Control Values</label>
-                                    <p className="text-xs text-stone-500">The script checks its conditions whenever these values change.</p>
-                                  </div>
-                                  {isCharacterOwner && (
-                                    <div className="flex flex-wrap gap-2">
-                                      <button
-                                        onClick={() => updateScript(script.id, current => ({ ...current, watchIds: [...(current.watchIds || []), scriptValueOptions[0]?.id || ''] }))}
-                                        className="text-xs bg-cyan-900/20 hover:bg-cyan-900/40 px-2 py-1 rounded text-cyan-300 cursor-pointer"
-                                      >
-                                        + Add Control
-                                      </button>
-                                      <button
-                                        onClick={() => updateScript(script.id, current => ({ ...current, triggerIds: [...(current.triggerIds || []), 'short-rest'] }))}
-                                        className="text-xs bg-amber-900/20 hover:bg-amber-900/40 px-2 py-1 rounded text-amber-300 cursor-pointer"
-                                      >
-                                        + Add Trigger
-                                      </button>
-                                    </div>
-                                  )}
-                                </div>
-                                <div className="space-y-2">
-                                  {(script.watchIds || []).length === 0 ? (
-                                    <span className="text-xs text-stone-600 italic">No control values selected.</span>
-                                  ) : script.watchIds.map((watchId, watchIndex) => {
-                                    const importedLabel = script.importedValueLabels?.[watchId];
-                                    const hasCurrentOption = scriptValueOptions.some(option => option.id === watchId);
-                                    return (
-                                    <div key={`${script.id}-watch-${watchIndex}`} className="grid grid-cols-[1fr_auto] gap-2">
-                                      {renderActionField('Control Value', (
-                                        <>
-                                          <select
-                                            value={watchId}
-                                            onChange={(e) => updateScript(script.id, current => ({ ...current, watchIds: (current.watchIds || []).map((id, index) => index === watchIndex ? e.target.value : id) }))}
-                                            disabled={!isCharacterOwner}
-                                            className="bg-stone-900 border border-stone-800 rounded px-3 py-2 text-sm text-cyan-100 focus:outline-none disabled:opacity-60"
-                                          >
-                                            <option value="">Choose value...</option>
-                                            {!hasCurrentOption && watchId && (
-                                              <option value={watchId}>{importedLabel || `Imported value (${watchId})`}</option>
-                                            )}
-                                            {scriptValueOptions.map(option => (
-                                              <option key={option.id} value={option.id}>{option.label}</option>
-                                            ))}
-                                          </select>
-                                          {importedLabel && (
-                                            <span className="text-[10px] text-cyan-300/70">Imported as: {importedLabel}</span>
-                                          )}
-                                        </>
-                                      ), 'min-w-0')}
-                                      {isCharacterOwner && (
-                                        <button onClick={() => updateScript(script.id, current => ({ ...current, watchIds: (current.watchIds || []).filter((_, index) => index !== watchIndex) }))} className="text-stone-600 hover:text-red-400 cursor-pointer">
-                                          <Trash2 size={14} />
-                                        </button>
-                                      )}
-                                    </div>
-                                    );
-                                  })}
-                                  {(script.triggerIds || []).length > 0 && (
-                                    <div className="pt-2">
-                                      <div className="mb-1 text-[10px] font-bold uppercase tracking-[0.16em] text-amber-300/70">Event Triggers</div>
-                                      <div className="space-y-2">
-                                        {(script.triggerIds || []).map((triggerId, triggerIndex) => (
-                                          <div key={`${script.id}-trigger-${triggerIndex}`} className="grid grid-cols-[1fr_auto] gap-2">
-                                            {renderActionField('Trigger', (
-                                              <select
-                                                value={triggerId}
-                                                onChange={(e) => updateScript(script.id, current => ({ ...current, triggerIds: (current.triggerIds || []).map((id, index) => index === triggerIndex ? e.target.value as CharacterScriptTrigger : id) }))}
-                                                disabled={!isCharacterOwner}
-                                                className="bg-stone-900 border border-stone-800 rounded px-3 py-2 text-sm text-amber-100 focus:outline-none disabled:opacity-60"
-                                              >
-                                                {SCRIPT_TRIGGER_OPTIONS.map(option => (
-                                                  <option key={option.value} value={option.value}>{option.label}</option>
-                                                ))}
-                                              </select>
-                                            ), 'min-w-0')}
-                                            {isCharacterOwner && (
-                                              <button onClick={() => updateScript(script.id, current => ({ ...current, triggerIds: (current.triggerIds || []).filter((_, index) => index !== triggerIndex) }))} className="text-stone-600 hover:text-red-400 cursor-pointer">
-                                                <Trash2 size={14} />
-                                              </button>
-                                            )}
-                                          </div>
-                                        ))}
-                                      </div>
-                                    </div>
-                                  )}
-                                </div>
-                              </div>
-
-                              <div className="mt-4 rounded-lg border border-cyan-900/30 bg-black/20 p-3">
-                                <div className="mb-2 flex items-center justify-between gap-3">
-                                  <label className="text-sm font-bold text-stone-300">If Conditions</label>
-                                  {isCharacterOwner && (
-                                    <button onClick={() => addScriptCondition(script.id)} className="text-xs bg-cyan-900/20 hover:bg-cyan-900/40 px-2 py-1 rounded text-cyan-300 cursor-pointer">
-                                      + Add If
-                                    </button>
-                                  )}
-                                </div>
-                                <div className="space-y-3">
-                                  {(script.conditions || []).length === 0 ? (
-                                    <span className="text-xs text-stone-600 italic">No conditions yet.</span>
-                                  ) : script.conditions.map((condition) => {
-                                    const importedLeftLabel = script.importedValueLabels?.[condition.leftId];
-                                    const hasCurrentLeftOption = scriptValueOptions.some(option => option.id === condition.leftId);
-                                    return (
-                                    <div key={condition.id} className="rounded-lg border border-cyan-900/25 bg-stone-950/45 p-3 space-y-3">
-                                      <div className="grid grid-cols-1 gap-2 lg:grid-cols-[1.2fr_160px_1fr_1fr_auto]">
-                                        {renderActionField('If Value', (
-                                          <>
-                                            <select
-                                              value={condition.leftId}
-                                              onChange={(e) => updateScriptCondition(script.id, condition.id, current => ({ ...current, leftId: e.target.value }))}
-                                              disabled={!isCharacterOwner}
-                                              className="bg-stone-900 border border-stone-800 rounded px-3 py-2 text-sm text-cyan-100 focus:outline-none disabled:opacity-60"
-                                            >
-                                              <option value="">Choose value...</option>
-                                              {!hasCurrentLeftOption && condition.leftId && (
-                                                <option value={condition.leftId}>{importedLeftLabel || `Imported value (${condition.leftId})`}</option>
-                                              )}
-                                              {scriptValueOptions.map(option => (
-                                                <option key={option.id} value={option.id}>{option.label}</option>
-                                              ))}
-                                            </select>
-                                            {importedLeftLabel && (
-                                              <span className="text-[10px] text-cyan-300/70">Imported as: {importedLeftLabel}</span>
-                                            )}
-                                          </>
-                                        ), 'min-w-0')}
-                                        {renderActionField('Operator', (
-                                          <select
-                                            value={condition.operator}
-                                            onChange={(e) => updateScriptCondition(script.id, condition.id, current => ({ ...current, operator: e.target.value as CharacterScriptConditionOperator }))}
-                                            disabled={!isCharacterOwner}
-                                            className="bg-stone-900 border border-stone-800 rounded px-3 py-2 text-sm text-cyan-100 focus:outline-none disabled:opacity-60"
-                                          >
-                                            <option value="lte">is ≤</option>
-                                            <option value="lt">is &lt;</option>
-                                            <option value="gte">is ≥</option>
-                                            <option value="gt">is &gt;</option>
-                                            <option value="eq">is equal to</option>
-                                            <option value="neq">is not equal to</option>
-                                            <option value="between">is between</option>
-                                            <option value="outside">is outside</option>
-                                          </select>
-                                        ), 'min-w-[160px]')}
-                                        {condition.operator === 'between' || condition.operator === 'outside' ? (
-                                          <>
-                                            {renderActionField('Min', (
-                                              <input
-                                                value={condition.minValue || ''}
-                                                onChange={(e) => updateScriptCondition(script.id, condition.id, current => ({ ...current, minValue: e.target.value }))}
-                                                disabled={!isCharacterOwner}
-                                                placeholder="Min"
-                                                className="bg-stone-900 border border-stone-800 rounded px-3 py-2 text-sm text-amber-100 font-mono focus:outline-none disabled:opacity-60"
-                                              />
-                                            ), 'min-w-0')}
-                                            {renderActionField('Max', (
-                                              <input
-                                                value={condition.maxValue || ''}
-                                                onChange={(e) => updateScriptCondition(script.id, condition.id, current => ({ ...current, maxValue: e.target.value }))}
-                                                disabled={!isCharacterOwner}
-                                                placeholder="Max"
-                                                className="bg-stone-900 border border-stone-800 rounded px-3 py-2 text-sm text-amber-100 font-mono focus:outline-none disabled:opacity-60"
-                                              />
-                                            ), 'min-w-0')}
-                                          </>
-                                        ) : (
-                                          <>
-                                            {renderActionField('Compare Value', (
-                                              <input
-                                                value={condition.compareValue || ''}
-                                                onChange={(e) => updateScriptCondition(script.id, condition.id, current => ({ ...current, compareValue: e.target.value }))}
-                                                disabled={!isCharacterOwner}
-                                                placeholder="Value or formula"
-                                                className="bg-stone-900 border border-stone-800 rounded px-3 py-2 text-sm text-amber-100 font-mono focus:outline-none disabled:opacity-60"
-                                              />
-                                            ), 'min-w-0 lg:col-span-2')}
-                                          </>
-                                        )}
-                                        {isCharacterOwner && (
-                                          <button onClick={() => removeScriptCondition(script.id, condition.id)} className="text-stone-600 hover:text-red-400 cursor-pointer justify-self-end">
-                                            <Trash2 size={14} />
-                                          </button>
-                                        )}
-                                      </div>
-
-                                      <div className="rounded-lg border border-cyan-900/20 bg-black/20 p-3">
-                                        <div>
-                                          <div className="mb-2 flex items-center justify-between gap-3">
-                                            <div>
-                                              <label className="block text-xs font-bold uppercase tracking-[0.16em] text-cyan-200">Apply Status JSON</label>
-                                              <p className="text-xs text-stone-500">Import one or more status JSON files. Each one can remove itself or stay when the condition becomes false.</p>
-                                            </div>
-                                            {isCharacterOwner && (
-                                              <button
-                                                onClick={() => importScriptConditionStatus(script.id, condition.id)}
-                                                className="shrink-0 rounded border border-cyan-700/50 bg-cyan-900/30 px-3 py-1.5 text-xs text-cyan-100 hover:bg-cyan-900/50 cursor-pointer"
-                                              >
-                                                + Import Status JSON
-                                              </button>
-                                            )}
-                                          </div>
-                                          {(condition.statusEntries || []).length === 0 ? (
-                                            <div className="rounded border border-dashed border-stone-700/60 px-3 py-3 text-center text-xs italic text-stone-600">
-                                              No status JSON imported for this condition.
-                                            </div>
-                                          ) : (
-                                            <div className="space-y-2">
-                                              {(condition.statusEntries || []).map((statusEntry) => (
-                                                <div key={statusEntry.id} className="grid grid-cols-1 gap-2 rounded-lg border border-cyan-900/25 bg-stone-950/45 p-2 lg:grid-cols-[1fr_220px_190px_auto]">
-                                                  <div className="min-w-0">
-                                                    <div className="mb-1 text-[10px] font-bold uppercase tracking-[0.16em] text-stone-500">Status JSON</div>
-                                                    <div className="truncate text-sm font-bold text-cyan-100">{statusEntry.name || statusEntry.entry?.name || 'Imported Status'}</div>
-                                                    <div className="text-[10px] text-stone-500">
-                                                      Applied now: {(statusEntry.appliedStatusInstanceIds || []).length}
-                                                    </div>
-                                                  </div>
-                                                  {renderActionField('Target Category', (
-                                                    <select
-                                                      value={statusEntry.statusFolderId ?? ''}
-                                                      onChange={(e) => {
-                                                        const nextFolderId = e.target.value || null;
-                                                        updateScriptCondition(script.id, condition.id, current => ({
-                                                          ...current,
-                                                          statusEntries: (current.statusEntries || []).map(entry => entry.id === statusEntry.id ? { ...entry, statusFolderId: nextFolderId } : entry),
-                                                        }));
-                                                        setCharStatuses(prev => prev.map(status => (
-                                                          status.scriptSourceConditionId === condition.id && status.scriptSourceTemplateStatusId === statusEntry.id
-                                                            ? { ...status, folderId: nextFolderId }
-                                                            : status
-                                                        )));
-                                                      }}
-                                                      disabled={!isCharacterOwner}
-                                                      className="bg-stone-900 border border-stone-800 rounded px-3 py-2 text-sm text-cyan-100 focus:outline-none disabled:opacity-60"
-                                                    >
-                                                      <option value="">General Statuses</option>
-                                                      {getFolderOptions(statusFolders).map(option => (
-                                                        <option key={option.id} value={option.id}>{option.label}</option>
-                                                      ))}
-                                                    </select>
-                                                  ), 'min-w-0')}
-                                                  {renderActionField('When False', (
-                                                    <select
-                                                      value={statusEntry.onFalse}
-                                                      onChange={(e) => updateScriptCondition(script.id, condition.id, current => ({
-                                                        ...current,
-                                                        statusEntries: (current.statusEntries || []).map(entry => entry.id === statusEntry.id ? { ...entry, onFalse: e.target.value as 'remove' | 'keep' } : entry),
-                                                      }))}
-                                                      disabled={!isCharacterOwner}
-                                                      className="bg-stone-900 border border-stone-800 rounded px-3 py-2 text-sm text-cyan-100 focus:outline-none disabled:opacity-60"
-                                                    >
-                                                      <option value="remove">Remove when false</option>
-                                                      <option value="keep">Keep when false</option>
-                                                    </select>
-                                                  ), 'min-w-0')}
-                                                  {isCharacterOwner && (
-                                                    <button
-                                                      onClick={() => removeScriptConditionStatusEntry(script.id, condition.id, statusEntry.id)}
-                                                      className="text-stone-600 hover:text-red-400 cursor-pointer justify-self-end"
-                                                    >
-                                                      <Trash2 size={14} />
-                                                    </button>
-                                                  )}
-                                                </div>
-                                              ))}
-                                            </div>
-                                          )}
-                                          {(condition.statusIds || []).length > 0 && (
-                                            <div className="mt-2 rounded border border-amber-800/30 bg-amber-950/20 px-3 py-2 text-xs text-amber-200">
-                                              This condition has legacy status links. They will be migrated the next time the script evaluates.
-                                            </div>
-                                          )}
-                                        </div>
-                                      </div>
-
-                                      <div className="rounded-lg border border-sky-900/25 bg-black/20 p-3">
-                                        <div className="mb-2 flex items-center justify-between gap-3">
-                                          <div>
-                                            <label className="block text-xs font-bold uppercase tracking-[0.16em] text-sky-200">Bar Updates</label>
-                                            <p className="text-xs text-stone-500">When this IF becomes true, or when a selected trigger fires while it is true, update the chosen bar.</p>
-                                          </div>
-                                          {isCharacterOwner && (
-                                            <button
-                                              onClick={() => addScriptConditionBarUpdate(script.id, condition.id)}
-                                              className="shrink-0 rounded border border-sky-700/50 bg-sky-900/30 px-3 py-1.5 text-xs text-sky-100 hover:bg-sky-900/50 cursor-pointer"
-                                            >
-                                              + Bar Update
-                                            </button>
-                                          )}
-                                        </div>
-                                        {(condition.barUpdates || []).length === 0 ? (
-                                          <div className="rounded border border-dashed border-stone-700/60 px-3 py-3 text-center text-xs italic text-stone-600">
-                                            No bar updates for this condition.
-                                          </div>
-                                        ) : (
-                                          <div className="space-y-2">
-                                            {(condition.barUpdates || []).map((barUpdate) => (
-                                              <div key={barUpdate.id} className="grid grid-cols-1 gap-2 rounded-lg border border-sky-900/25 bg-stone-950/45 p-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.8fr)_auto]">
-                                                {renderActionField('Bar', (
-                                                  <select
-                                                    value={barUpdate.targetId}
-                                                    onChange={(e) => updateScriptConditionBarUpdate(script.id, condition.id, barUpdate.id, current => ({ ...current, targetId: e.target.value }))}
-                                                    disabled={!isCharacterOwner}
-                                                    className="bg-stone-900 border border-stone-800 rounded px-3 py-2 text-sm text-sky-100 focus:outline-none disabled:opacity-60"
-                                                  >
-                                                    <option value="">Choose bar</option>
-                                                    {bars.map((bar) => (
-                                                      <option key={bar.id} value={bar.id}>{bar.name || bar.id}</option>
-                                                    ))}
-                                                  </select>
-                                                ), 'min-w-0')}
-                                                {renderActionField('Value', (
-                                                  <input
-                                                    value={barUpdate.value}
-                                                    onChange={(e) => updateScriptConditionBarUpdate(script.id, condition.id, barUpdate.id, current => ({ ...current, value: e.target.value }))}
-                                                    disabled={!isCharacterOwner}
-                                                    placeholder="Amount or formula"
-                                                    className="bg-stone-900 border border-stone-800 rounded px-3 py-2 text-sm text-sky-200 font-mono focus:outline-none disabled:opacity-60"
-                                                  />
-                                                ), 'min-w-0')}
-                                                {renderActionField('Overflow', (
-                                                  <select
-                                                    value={(barUpdate.canOverflow ?? false) ? 'can' : 'cant'}
-                                                    onChange={(e) => updateScriptConditionBarUpdate(script.id, condition.id, barUpdate.id, current => ({ ...current, canOverflow: e.target.value === 'can' }))}
-                                                    disabled={!isCharacterOwner}
-                                                    className="bg-stone-900 border border-stone-800 rounded px-3 py-2 text-sm text-sky-100 focus:outline-none disabled:opacity-60"
-                                                  >
-                                                    <option value="cant">Can't Overflow</option>
-                                                    <option value="can">Can Overflow</option>
-                                                  </select>
-                                                ), 'min-w-0')}
-                                                {isCharacterOwner && (
-                                                  <button
-                                                    onClick={() => removeScriptConditionBarUpdate(script.id, condition.id, barUpdate.id)}
-                                                    className="text-stone-600 hover:text-red-400 cursor-pointer justify-self-end"
-                                                  >
-                                                    <Trash2 size={14} />
-                                                  </button>
-                                                )}
-                                              </div>
-                                            ))}
-                                          </div>
-                                        )}
-                                      </div>
-                                    </div>
-                                    );
-                                  })}
-                                </div>
-                              </div>
-                              </>
-                              )}
-                            </div>
-                          );
-                        })}
-                    </div>
-                  )}
-              </div>
-            </div>
-          </div>
-          )}
-
+          {activeSheetTab==='scripts'&&(core?<PersonalRules key={selectedCharacter.id} core={core} change={setCore} bars={bars} setBars={setBars} level={bound?.level??1} disabled={!isCharacterOwner}/>:<p>Bu karakter için özel otomasyon yok.</p>)}
           {activeSheetTab === 'attributes' && (
           <>
           <div className="flex flex-col gap-6">
             <div className="border border-amber-800/30 bg-black/20 p-6 rounded-xl relative overflow-hidden">
               <div className="absolute inset-0 opacity-10 bg-[url('https://www.transparenttextures.com/patterns/parchment.png')] pointer-events-none"></div>
               <div className="relative z-10">
-              <div className="flex items-center justify-between border-b border-amber-800/30 pb-2 mb-6">
-                <div>
-                  <h3 className="text-xl font-bold text-amber-300" style={{ fontFamily: "'Cinzel', serif" }}>
-                    ✦ Attributes & Bars
-                  </h3>
-                  <p className="text-xs text-stone-500 mt-1">
-                    Import and export only main, secondary, other attributes, bars, and the main-attribute modifier formula.
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={importAttributePreset}
-                    className="px-2 py-1 bg-sky-900/40 border border-sky-800/40 rounded text-xs text-sky-200 hover:bg-sky-900/60 cursor-pointer"
-                  >
-                    Import
-                  </button>
-                  <button
-                    onClick={exportAttributePreset}
-                    className="px-2 py-1 bg-emerald-900/40 border border-emerald-800/40 rounded text-xs text-emerald-200 hover:bg-emerald-900/60 cursor-pointer"
-                  >
-                    Export
-                  </button>
-                </div>
-              </div>
               {activeAttributeSubTab === 'main' && (
               <>
               {/* 1. Main Attributes */}
@@ -11589,7 +10262,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                   <h3 className="text-xl font-bold text-amber-300" style={{ fontFamily: "'Cinzel', serif" }}>
                     ✦ Main Attributes
                   </h3>
-                  <div className="flex items-center gap-2">
+                  {!core&&<div className="flex items-center gap-2">
                     {renderAttributeSearch('main')}
                     <div className="flex items-center gap-2">
                       <label className="text-[11px] text-stone-400 uppercase tracking-[0.18em]">Cols</label>
@@ -11630,12 +10303,14 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                     >
                       + Add
                     </button>
-                  </div>
+                  </div>}
                 </div>
 
                 {core&&system&&<CoreAttributes system={system} profile={core} change={setCore} disabled={!isCharacterOwner}
                   level={bound?.level??1} levelChange={n=>setSecondaryAttrs(rows=>rows.map(a=>a.id==='level'?{...a,value:String(n)}:a))}
-                  stats={mainAttrs} bars={bars} setBar={changeBar} values={finalContext}/>}
+                  stats={mainAttrs} bars={bars} setBar={changeBar} values={finalContext} detail={inspect}
+                  assign={(id,value)=>setMainAttrs(prev=>prev.map(a=>a.id===id?{...a,value}:a))}
+                  roll={id=>void rollAttributeCheck(id.toUpperCase()+' Check','1d20 + @'+id+'_mod')}/>}
                 {!core&&showModOptions && (
                   <div className="mb-4 p-3 bg-stone-900/80 border border-amber-800/30 rounded-lg">
                     <label className="block text-xs font-bold text-amber-500 mb-1">Modifier Formula (use @value for own value)</label>
@@ -11648,7 +10323,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                   </div>
                 )}
 
-                {attributeSectionModes.main !== 'hidden' && (
+                {!core&&attributeSectionModes.main!=='hidden'&&(
                 <div
                   className="grid gap-3 mb-4"
                   style={{ gridTemplateColumns: `repeat(${attributeSectionColumns.main}, minmax(0, 1fr))` }}
@@ -11677,7 +10352,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                           />
                           <input
                             type="text"
-                            value={attr.id} readOnly={protectedId(attr.id)}
+                            hidden={!advanced&&!!core} value={attr.id} readOnly={protectedId(attr.id)}
                             onChange={(e) => {
                               const next = [...mainAttrs];
                               const id=e.target.value.replace(/[^a-zA-Z0-9_-]/g, '');
@@ -11770,16 +10445,28 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
               </>
               )}
 
-                {activeAttributeSubTab === 'secondary' && renderAttributeSection('✦ Secondary Attributes', secondaryAttrs, setSecondaryAttrs, 'sec', { sectionKey: 'secondary', subTab: 'secondary' })}
+                {activeAttributeSubTab==='secondary'&&(core?<div className="cs-core sv-profile">
+                  <h3>Base Values</h3><p>Karakterin doğal zırhı. Ekipman ve bonuslar ayrıca hesaplanır.</p>
+                  <fieldset className="cs-fields" disabled={!isCharacterOwner}>
+                  {['armor_max','armor_type'].map(id=>{
+                    const row=attrs.find(a=>a.id===id);
+                    const assign=(value:string)=>(secondaryAttrs.some(a=>a.id===id)?setSecondaryAttrs:setOtherAttrs)(prev=>prev.map(a=>a.id===id?{...a,value}:a));
+                    return id==='armor_type'?<label key={id}>Natural Armor Type<select value={row?.value} onChange={e=>assign(e.target.value)}>{['No Armor','Light','Medium','Heavy','Encumbered'].map((t,i)=><option key={i} value={i}>{t}</option>)}</select></label>:
+                    <label key={id}>Natural Armor<input type="number" min="0" value={row?.value} onChange={e=>assign(String(Math.max(0,Number(e.target.value))))}/></label>
+                  })}</fieldset><button onClick={()=>{setActiveSheetTab('bio');setActiveBioSubTab('overview')}}>Character Overview →</button>
+                </div>:renderAttributeSection('✦ Secondary Attributes', secondaryAttrs, setSecondaryAttrs, 'sec', { sectionKey:'secondary',subTab:'secondary'}))}
+                {activeAttributeSubTab==='skills'&&core&&<div className="cs-core"><button onClick={()=>inspect('proficiency')}>Proficiency · {finalContext.proficiency}</button>
+                <select aria-label="Skill grubu" value={skillGroup} onChange={e=>groupSkills(e.target.value)}><option value="">Tüm yetenekler</option>{mainAttrs.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}<option value="none">Bağımsız</option></select></div>}
                 {activeAttributeSubTab === 'skills' && renderAttributeSection('✦ Skills', skills, setSkills, 'skill', { skillMode: true, sectionKey: 'skills', subTab: 'skills' })}
                 {activeAttributeSubTab === 'other' && renderAttributeSection('✦ Other Attributes', otherAttrs, setOtherAttrs, 'other', { sectionKey: 'other', subTab: 'other' })}
                 {activeAttributeSubTab === 'resistances' && renderAttributeSection('✦ Resistances', resistances, setResistances, 'resistance', { sectionKey: 'resistances', subTab: 'resistances', resistanceMode: true })}
 
                 {activeAttributeSubTab === 'bars' && (
                 <div className="mb-4">
+                  {core&&<CoreBarList bars={bars} v={finalContext} detail={inspect} change={changeBar} disabled={!isCharacterOwner}/>}
                   <div className="flex items-center justify-between border-b border-amber-800/30 pb-2 mb-4">
                     <h3 className="text-xl font-bold text-amber-300" style={{ fontFamily: "'Cinzel', serif" }}>
-                      ✦ Bars
+                      {core?'Special Resources':'Bars'}
                     </h3>
                     <div className="flex items-center gap-2">
                       {renderAttributeSearch('bars', 'Search bars...')}
@@ -11824,6 +10511,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                     style={{ gridTemplateColumns: `repeat(${attributeSectionColumns.bars}, minmax(0, 1fr))` }}
                   >
                     {bars
+                      .filter(bar=>!protectedBar(bar.id))
                       .filter(bar => attributeSectionModes.bars === 'all' || bar.favorite)
                       .filter(bar => matchesAttributeSearch(bar, 'bars'))
                       .map((bar, idx, filteredBars) => {
@@ -11857,7 +10545,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                             />
                             <input
                               type="text"
-                              value={bar.id} readOnly={protectedBar(bar.id)}
+                              hidden={!advanced&&!!core} value={bar.id} readOnly={protectedBar(bar.id)}
                               onChange={(e) => {
                                 const next = [...bars];
                                 const id=e.target.value.replace(/[^a-zA-Z0-9_-]/g, '');
@@ -12213,6 +10901,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                     </h3>
                     <p className="text-xs text-orange-100/55 mt-1">Temporary conditions, active modifiers, and encounter-state effects.</p>
                   </div>
+                    {isCharacterOwner&&system&&<StatusAdd add={s=>setCharStatuses(prev=>withStatus(prev,{...s,folderId:activeStatusCategoryId},system.statusRules?.bleed))}/>}
                   <div className="flex items-center gap-2">
                     <button
                       onClick={() => openHomebrewLibrary('statuses')}
@@ -12442,6 +11131,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                             placeholder="Status name"
                           />
                         ), 'min-w-[220px] flex-1')}
+                        {status.ruleId&&renderActionField('Tur başına hasar',<input disabled={!isCharacterOwner} type="number" min={0} className="bg-stone-900 rounded p-2" value={status.turnDamage??''} onChange={e=>{const n=Number(e.target.value);if(Number.isSafeInteger(n)&&n>=0&&n<=1000000)updateStatus(status.id,current=>({...current,turnDamage:n}))}}/> )}
                         {renderActionField('Duration Type', (
                           <select
                             value={getStatusDurationType(status)}
@@ -12675,7 +11365,10 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
             </div>
             )}
 
-                {activeSheetTab === 'inventory' && (
+                {activeSheetTab==='inventory'&&activeInventoryCategoryId==='__economy'&&<div className="cs-core sv-profile"><h3>Economy</h3>
+                  <label>Gold<input type="number" disabled={!isCharacterOwner} value={gold} onFocus={e=>e.target.select()} onChange={e=>{const n=Number(e.target.value);if(Number.isFinite(n))setGold(n)}}/></label>
+                  <small>Bonuslarla birlikte {finalContext.gold??gold} Gold</small></div>}
+                {activeSheetTab==='inventory'&&activeInventoryCategoryId!=='__economy'&&(
                 <div className="rounded-2xl border border-sky-800/30 bg-gradient-to-br from-sky-950/28 via-black/20 to-cyan-950/18 p-6 relative overflow-hidden shadow-[0_18px_50px_rgba(8,47,73,0.16)]">
                   <div className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-sky-400/80 via-cyan-500/45 to-transparent"></div>
                   <div className="flex items-center justify-between border-b border-sky-800/30 pb-3 mb-4 relative z-10">
@@ -14376,6 +13069,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                 )}
           </div>
         </div>
+      </StatusChoices.Provider>
     );
   }
 
@@ -14450,7 +13144,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
       {characterImport && userId && userId !== 'guest' &&
         <CharacterImport characters={characters} close={() => setCharacterImport(false)} system={importSystem} create={(c,b,a)=>createFromTemplate(c,b,a,importSystem)}/>}
       <Roster key={userId || 'guest'} characters={characters.map(c=>withRules(c))} favorites={favoriteIds} selected={selectedCharacter} choose={setSelectedCharacter}
-        open={character => { setSelectedCharacter(character); setIsViewingSheet(true); }}
+        open={character => {setActiveSheetTab('bio');setActiveBioSubTab('main');setActiveAttributeSubTab('main'); setSelectedCharacter(character); setIsViewingSheet(true); }}
         portrait={getCharacterPortraitDisplayUrl} canDelete={c => manageAll || canOwnCharacter(c) || canControlCharacter(c)}
         owned={canOwnCharacter} isAdmin={manageAll} favorite={handleToggleFav} remove={handleDelete} battle={handleAddToBattleTracker}
         create={userId && userId !== 'guest' ? ()=>setPicker('new') : undefined}
@@ -14627,7 +13321,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
               </div>
             )}
       </Roster>
-      <details className="desk-dice"><summary>Dice & macros · {selectedCharacter?.name}</summary>{renderDicePanel('main')}</details>
+      <details className="desk-dice"><summary>Quick Roll · {selectedCharacter?.name}</summary>{renderDicePanel('main')}</details>
     </div>
   );
 };

@@ -1,7 +1,7 @@
 import {useState} from 'react';
-import {Plus, Minus, X, Shield, Sparkles} from 'lucide-react';
+import {Plus, Minus, X, Sparkles} from 'lucide-react';
 import {allocated,budget,classMultiplier,raceOf,type CharacterSystem,type CoreProfile} from '../lib/characterSystems';
-import {fatigueText} from '../lib/exhaustion';
+
 import type {CustomAttribute,CharacterBar} from '../types/character';
 import './characterSystems.css';
 
@@ -16,10 +16,10 @@ function NumberBox({label,value,min=0,set}:{label:string;value:number;min?:numbe
     <button type="button" aria-label={label+' artır'} onClick={()=>set(value+1)}><Plus size={14}/></button>
   </div>;
 }
-export function Lineage({system:s,profile:p,change,disabled}:Props){
+export function Lineage({system:s,profile:p,change,disabled,part}:Props&{part?:'race'|'classes'}){
   const race=raceOf(s,p);
   return <fieldset className="cs-core cs-lineage" disabled={disabled}>
-    <div className="cs-fields">
+    {part!=='classes'&&<div className="cs-fields">
       <label>Irk<select aria-label="Irk" value={p.raceId} onChange={e=>change({...p,raceId:e.target.value})}>
         {s.races.filter(r=>!r.archived||r.id===p.raceId).map(r=><option key={r.id} value={r.id}>{r.name}</option>)}
       </select></label>
@@ -27,8 +27,8 @@ export function Lineage({system:s,profile:p,change,disabled}:Props){
       {race?.hp==='custom'?<label>Base HP<input type="number" min={1} value={p.customHP} onFocus={e=>e.target.select()}
         onChange={e=>change({...p,customHP:Math.max(1,Math.trunc(Number(e.target.value)))})}/></label>:
         <label>Base HP<output>{race?.hp}</output></label>}
-    </div>
-    <div className="cs-between"><strong>Sınıflar</strong><span title="En yüksek seviyeli sınıfların ortalaması">HP ×{+classMultiplier(s,p).toFixed(4)}</span></div>
+    </div>}
+    {part!=='race'&&<><div className="cs-between"><strong>Sınıflar</strong><span title="En yüksek seviyeli sınıfların ortalaması">HP ×{+classMultiplier(s,p).toFixed(4)}</span></div>
     {p.legacyClasses?.map((name,i)=><div className="cs-between" key={i}>
       <small>{name} • Sistemde eşleşme yok</small>
       <button onClick={()=>change({...p,legacyClasses:p.legacyClasses?.filter((_,j)=>j!==i)})}>Kaldır</button>
@@ -43,11 +43,12 @@ export function Lineage({system:s,profile:p,change,disabled}:Props){
       {s.classes.filter(c=>!p.classes.some(x=>x.id===c.id)).map(c=><option key={c.id} value={c.id}>{c.name} • ×{c.multiplier}</option>)}
     </select>
     {p.classes.some(c=>!c.level)&&<small>0 seviyeli sınıflar HP çarpanına katılmaz. Sınıf seviyelerini buradan belirle.</small>}
+    </>}
   </fieldset>;
 }
 export function CoreAttributes(props:Props&{
   level:number;levelChange:(n:number)=>void;stats:CustomAttribute[];bars:CharacterBar[];setBar:(id:string,value:string)=>void;
-  values:Record<string,number>;
+  values:Record<string,number>;assign:(id:string,v:string)=>void;detail:(id:string)=>void;roll:(id:string)=>void;
 }){
   const {system:s,profile:p,change,level,levelChange,stats,bars,setBar,values:v}=props;
   const used=allocated(stats),total=budget(s,level,p.bonusPoints);
@@ -67,13 +68,17 @@ export function CoreAttributes(props:Props&{
         <div className="cs-between"><span>Dağıtılan / toplam puan</span><b>{used} / {total}</b></div>
         {used>total?'Fazla puan dağıttın • '+(used-total)+' puan fazla':(total-used)+' puan dağıtılabilir'}
       </div>
-      <div className="cs-between"><strong><Shield size={15}/> HP {v.bar_hp_current} / {v.hp_max}</strong><span>Proficiency {v.proficiency}</span></div>
-      <label>Exhaustion<select value={raw('bar_exhaustion')} onChange={e=>setBar('bar_exhaustion',e.target.value)}>
-        {fatigueText.map((_,i)=><option key={i} value={i}>{i} / 4</option>)}
-      </select></label>
-      <small>{fatigueText[Number(raw('bar_exhaustion'))]}</small>
     </fieldset>
-    <Lineage {...props}/>
+    <div className="hero-stats">{stats.map(a=>{
+      const base=Number(a.value)||0,bonus=(v[a.id]||0)-base,mod=v[a.id+'_mod']||0;
+      return <section key={a.id} id={'sheet-attr-main-'+a.id}>
+        <div className="cs-between"><strong>{a.name}</strong><button title="Bonus dökümü" onClick={()=>props.detail(a.id)}>{v[a.id]} {bonus!==0&&<small>({bonus>0?'+':''}{bonus})</small>}</button></div>
+        <fieldset disabled={props.disabled}><NumberBox label={a.id.toUpperCase()+' puan'} value={base} set={n=>{if(Number.isSafeInteger(n))props.assign(a.id,String(n))}}/></fieldset>
+        <div className="cs-between"><button title="MOD dökümü" onClick={()=>props.detail(a.id+'_mod')}>MOD {mod>=0?'+':''}{mod}</button>
+        <button disabled={props.disabled} title="1d20 + MOD" onClick={()=>props.roll(a.id)}>⚄ Zar</button></div>
+      </section>
+    })}</div>
+    <Lineage {...props} part="classes"/>
   </div>
 }
 export function SystemPicker({systems,close,select,title}:{systems:CharacterSystem[];close:()=>void;select:(s:CharacterSystem)=>void;title:string}){

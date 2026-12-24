@@ -187,6 +187,7 @@ export function ActionEditor({ entry, target, choices, bars, values, modifier, b
         </>}
         {panel === 'targets' && <>
           <strong>Hedefler ve savaş</strong>
+          {action.mechanic==='stab'&&<label>Kanama süresi (tur)<input type="number" min={1} max={1000000} placeholder="Sistem" value={action.bleed?.rounds??''} onChange={e=>{const n=Number(e.target.value);if(!e.target.value||Number.isSafeInteger(n)&&n>=1&&n<=1000000)patch({bleed:e.target.value?{ruleId:'bleed',rounds:n}:{ruleId:'bleed'}})}}/>Tur hasarı Formüller sekmesindeki zardan alınır.</label>}
           <EventEditor action={action} groups={action.battleEvent ?? []} change={groups => patch({battleEvent:groups.length ? groups : undefined})} expanded/>
           <BattleSettingsEditor action={action} bars={bars} onChange={(battleSettings,effects) => patch({battleSettings,...(effects ? {effects} : {})})}/>
         </>}

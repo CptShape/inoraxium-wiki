@@ -1,3 +1,4 @@
+import {LibraryPanel} from './StatusLibrary';
 import {useEffect,useState} from 'react';
 import {Settings2, X, Plus, RotateCcw} from 'lucide-react';
 import {newSystem,ruleNames,ruleRefs,validateSystem,defaults,bindCore,type CharacterSystem,type RuleKey} from '../lib/characterSystems';
@@ -5,7 +6,7 @@ import {dmChoices,publishSystem,versionList} from '../lib/characterSystemStore';
 import {buildCharacterFormulaContext} from '../lib/characterContext';
 import type {CharacterData} from '../types/character';
 
-const tabs=['Genel','Formüller','Irklar','Sınıflar','Geçiş ve önizleme','Geçmiş'];
+const tabs=['Genel','Formüller','Irklar','Sınıflar','Geçiş ve önizleme','Geçmiş','Statüler'];
 const settings={startLevel:'Başlangıç seviyesi',startPoints:'İlk seviye puanı',pointsPerLevel:'Seviye başına puan'};
 const stats=['level','level_mod','hp_base','hp_max','ac','armor_max','ap_combat','ap_movement','ap_reaction','proficiency','initiative_base'];
 const title:Record<string,string>={...ruleNames,level:'Seviye',hp_base:'Base HP',armor_max:'Zırh'};
@@ -142,6 +143,7 @@ export function SystemPanel({admin,systems,characters,close}:Props){
               return <tr key={c.id}><td>{c.name}</td><td>{old[preview]??0}</td><td>{next[preview]}</td><td>{diff>0?'+':''}{diff}</td></tr>
             })}</tbody></table>}
         </>}
+        {tab===6&&<LibraryPanel key={draft.id} system={draft} characters={assigned} change={statusRules=>update({statusRules})}/>}
         {tab===5&&<>
           <h3>Yayımlanan kurallar</h3>
           <p>Önceki sürüm taslak olarak açılır. Mevcut DM atamaları ve sonradan eklenen kayıtlar korunur.</p>

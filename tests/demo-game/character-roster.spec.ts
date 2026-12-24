@@ -22,6 +22,7 @@ test.beforeEach(async ({ page }) => {
   `}));
   await page.route('**/src/lib/firestore.ts', route => route.fulfill({ contentType:'application/javascript', body:`
     export * from './firestore.ts?actualRoster';
+    export const getFirestore = async()=>({db:{},doc:()=>({}),getDoc:async()=>({data:()=>({entries:{}})})});
     export const loadCharacters = async () => JSON.parse(localStorage.getItem('roster-test-characters'));
     export const subscribeCharacterById=()=>()=>{};
     export const commitSheetEdit=async(c,uid,edit)=>{
@@ -116,7 +117,7 @@ test('Codex character importer validates template IDs, uses the level budget, an
   await expect(create).toBeDisabled();
   await dialog.getByRole('checkbox',{name:'Import with 1 extra points'}).check();
   await create.click();
-  await expect(page.getByRole('heading',{name:blueprint.name})).toBeVisible();
+  await expect(page.getByRole('heading',{name:blueprint.name}).first()).toBeVisible();
   const saved = await page.evaluate(name => JSON.parse(localStorage.getItem('roster-test-characters')!).find((c:{name:string}) => c.name === name),blueprint.name);
   expect(saved).toMatchObject({ level:10, category:'player', age:'27', visibility:'private', userId:'player-test' });
   expect(saved.mainAttributes[0].value).toBe('39');
@@ -138,6 +139,10 @@ test('system DM preview, creation, attribute overspend, progression, multiclass 
   const button=(name:string)=>page.getByRole('button',{name,exact:true});
   await button('Character Rules').click();
   await expect(page.getByLabel('Kural sistemi')).not.toContainText('Other realm');
+  await button('Statüler').click();
+  await page.getByLabel('Varsayılan tur').fill('3');
+  await page.getByLabel('Tekrar uygulama').selectOption('refresh');
+  await expect(button('Önizle')).toBeEnabled();
   await button('Formüller').click();
   await page.getByLabel('Max HP',{exact:true}).fill('@hp_max + 1');
   await expect(button('Önizle')).toBeDisabled();
@@ -145,25 +150,80 @@ test('system DM preview, creation, attribute overspend, progression, multiclass 
   await button('Create Character').click();
   await page.getByRole('button',{name:/Test Realm/}).click();
   await button('Open New Hero').click();
+  await page.getByLabel('Irk',{exact:true}).selectOption('custom');
+  await page.getByLabel('Irk adı').fill('Test race');
+  await page.getByLabel('Base HP').fill('150');
   await button('Attributes').click();
-  await page.getByRole('button',{name:/^main$/i}).click();
   const section=page.locator('.cs-summary');
   await expect(section).toContainText('0 / 9');
-  await page.locator('#sheet-attr-main-dex input').nth(2).fill('11');
+  await expect(section.getByLabel('Irk',{exact:true})).toHaveCount(0);
+  await section.getByLabel('DEX puan',{exact:true}).fill('11');
   await expect(section).toContainText('Fazla puan dağıttın');
   await section.getByLabel('XP (%)').fill('120');
   await section.getByText('Seviye atla',{exact:false}).click();
   await expect(section.getByLabel('XP (%)')).toHaveValue('20');
   await expect(section).toContainText('11 / 12');
-  await section.getByLabel('Irk',{exact:true}).selectOption('custom');
-  await section.getByLabel('Irk adı').fill('Test race');
-  await section.getByLabel('Base HP').fill('150');
+
   await section.getByLabel('Sınıf ekle').selectOption('wizard');
   await section.getByLabel('Sınıf ekle').selectOption('fighter');
   await button('wizard seviye artır').click();
-  await expect(section).toContainText('HP 100 / 300');
+  await expect(page.locator('.sv-glance')).toContainText('HP 100/300');
   const saved=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('roster-test-characters')!).find((c:{name:string})=>c.name==='New Hero'));
   await expect.poll(saved).toMatchObject({systemId:'test',level:2,race:'Test race',core:{classes:[{id:'wizard',level:2},{id:'fighter',level:1}]}});
+  await button('Secondary').click();
+  await expect(page.getByLabel('Natural Armor',{exact:true})).toBeVisible();
+  await button('Bars').click();
+  await expect(page.locator('.sv-bar')).toHaveCount(9);
+  await button('Inventory').click();
+  await button('Economy').click();
+  await page.getByLabel('Gold',{exact:true}).fill('456');
+  await expect.poll(saved).toMatchObject({economy:{gold:456}});
+  await button('Character').click();
+  await button('Play').click();
+  await page.locator('.sv-resources').getByRole('button',{name:/^AC /}).click();
+  await expect(page.getByRole('dialog',{name:'Bonus dökümü'})).toContainText('dex_mod');
+  await button('Kapat').click();
+  await button('Character Overview').click();
+  await expect(page.locator('.sv-overview')).toContainText('Defence');
+  await button('Scripts').click();
+  await expect(page.getByText(/özel otomasyon yok/)).toBeVisible();
+  await button('Attributes').click();
   await page.setViewportSize({width:390,height:844});
   expect(await section.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThan(3);
+});
+test('system sheet shows compact resources, personal rules, status inputs and no script creation',async({page})=>{
+ await page.evaluate(()=>{
+   localStorage.setItem('roster-test-uid','player-test');
+   const cs=JSON.parse(localStorage.getItem('roster-test-characters')!);
+   Object.assign(cs[0],{systemId:'test',core:{raceId:'human',classes:[],customName:'',customHP:100,bonusPoints:0,
+     blood:{enabled:true,weak:31,dizzy:22,extreme:15,critical:8,weakMod:1,strongMod:2,firstAP:1,secondAP:2,firstMove:25,secondMove:50,dc:11,carry:false}},
+     sendToSpreadsheet:false,bars:[{id:'bar_blood',name:'Blood',currentValue:'18',maxValue:'40'}]});
+   localStorage.setItem('roster-test-characters',JSON.stringify(cs));
+ });
+ await page.reload();
+ const button=(name:string)=>page.getByRole('button',{name,exact:true});
+ await button('Load Character Sheet').click();
+ await expect(page.getByText('Display Attributes')).toHaveCount(0);
+ await expect(button('Macros')).toHaveCount(0);
+ await button('Scripts').click();
+ await expect(page.getByText(/Dizzy · C.AP/)).toBeVisible();
+ await expect(page.getByText('Add Script')).toHaveCount(0);
+ await page.getByText('Etki önizlemesi ve parametreler').click();
+ await page.getByLabel('Dizzy aşamasında',{exact:false}).check();
+ await page.getByLabel('Hafif MOD kaybı',{exact:true}).fill('2');
+ await button('Kaydet').click();
+ await button('Character').click();await button('Play').click();
+ const resources=page.locator('.sv-resources');
+ await expect(resources).toContainText('MOD −2');
+ await expect(resources.locator('button').first()).toContainText('HP');
+ await button('Edit resources').click();
+ await expect(page.locator('.sv-bar')).toHaveCount(9);
+ await button('Statuses').click();
+ await page.getByLabel('Statü kütüphanesi',{exact:true}).first().selectOption('bleed');
+ await page.getByLabel('Tur başına hasar',{exact:true}).first().fill('17');
+ await button('Uygula').click();
+ await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('roster-test-characters')!).find((s:{id:string})=>s.id==='base').statuses)).toMatchObject([{name:'Kanama',ruleId:'bleed',turnDamage:17,duration:'2'}]);
+ await button('Scripts').click();
+ await button('Açık').click();
+ await expect(button('Kapalı')).toBeVisible();
 });

@@ -113,10 +113,10 @@ export const thresholds:Record<string,[number,string][]>={
  bar_oxygen:[[400,'Tüm MOD değerleri −1'],[300,'Tüm zarlarda dezavantaj'],[200,'Yalnızca nefes alabilirsin'],[100,'Baygınlık ve beyin hasarı riski']],
  bar_blood:[[31,'Tüm MOD değerleri −1'],[22,'MAP −¼, AP −1'],[15,'MAP −½, AP −2 ve MOD −2'],[8,'Aşırı zayıflık'],[0,'Baygınlık']]
 };
-export function warning(before:CharacterBar[],after:CharacterBar[]){
+export function warning(before:CharacterBar[],after:CharacterBar[],blood?:[number,string][]){
  return before.flatMap(b=>{
    const next=Number(after.find(x=>x.id===b.id)?.currentValue);
-   return (thresholds[b.id]||[]).filter(([n])=>Number(b.currentValue)>n&&next<=n).map(([n,title])=>b.name+' '+b.currentValue+' → '+next+' · '+n+' · '+title);
+   return ((b.id==='bar_blood'?blood:undefined)??thresholds[b.id]??[]).filter(([n])=>Number(b.currentValue)>n&&next<=n).map(([n,title])=>b.name+' '+b.currentValue+' → '+next+' · '+n+' · '+title);
  });
 }
 

@@ -3,6 +3,12 @@ import { readFileSync } from 'node:fs';
 
 const example = JSON.parse(readFileSync('docs/blueprints/action-blueprints.md', 'utf8').split('```json')[1].split('```')[0]);
 
+async function goPlay(page:import('@playwright/test').Page){
+  const picker=page.getByLabel('Sheet section',{exact:true});
+  if(await picker.isVisible())await picker.selectOption('play');
+  else await page.getByRole('button',{name:'Play',exact:true}).click();
+}
+
 test.beforeEach(async ({page}) => {
   await page.route('**/src/lib/auth.ts', route => route.fulfill({ contentType: 'application/javascript',
     body: "export const authProvider = { getUid: () => 'guest', getDisplayName: () => 'QA', onAuthChange: cb => { cb({uid:'guest',displayName:'QA',email:null}); return () => {}; } };" }));
@@ -54,6 +60,7 @@ test('live roster, binding, atomic cast, persistence and status expiry', async (
   await expect(page.locator('.roster-select')).toHaveCount(1);
   await page.getByLabel('Filter by Tag').press('Enter');
   await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  await goPlay(page);
   await capture('mobile-play');
   const back = page.getByRole('button',{name:'Back to List'});
   await expect(back).toBeInViewport();
@@ -89,6 +96,7 @@ test('live roster, binding, atomic cast, persistence and status expiry', async (
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('battleTrackerLocalCharacters')!)[0].generalItems[0].quantity)).toBe(1);
   await page.reload();
   await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  await goPlay(page);
   await expect(use.getByText('Cast')).toBeDisabled();
   await page.getByLabel('Edit action Metabolize').click();
   await page.getByRole('button',{name:'Otomasyon',exact:true}).click();
@@ -103,6 +111,7 @@ test('live roster, binding, atomic cast, persistence and status expiry', async (
 
 test('self-consuming item survives reload, combined costs and bad input never partially apply', async ({ page }) => {
   await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  await goPlay(page);
   const item = JSON.parse(readFileSync('docs/blueprints/action-blueprints.md','utf8').split('```json')[2].split('```')[0]);
   const open = async (payload: unknown) => {
     await page.getByRole('button',{name:'Import JSON',exact:true}).click();
@@ -119,6 +128,7 @@ test('self-consuming item survives reload, combined costs and bad input never pa
   await expect(page.locator('.sheet-live')).toHaveText(/Yerel kayıt|Güncel|Savaşta kayıtlı/);
   await page.reload();
   await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  await goPlay(page);
   await expect(page.locator('.play-action').filter({hasText:'Drink'})).toContainText('would exceed');
   const stock = () => page.evaluate(() => JSON.parse(localStorage.getItem('battleTrackerLocalCharacters')!)[0].generalItems[1].quantity);
   expect(await stock()).toBe(1);
@@ -134,6 +144,7 @@ test('self-consuming item survives reload, combined costs and bad input never pa
 
 test('native transfer remaps self to the new stack and never charges the original', async ({page}) => {
   await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  await goPlay(page);
   const item = JSON.parse(readFileSync('docs/blueprints/action-blueprints.md','utf8').split('```json')[2].split('```')[0]);
   await page.getByRole('button',{name:'Import JSON',exact:true}).click();
   await page.locator('.studio-dialog input[type=file]').setInputFiles({
@@ -151,6 +162,7 @@ test('native transfer remaps self to the new stack and never charges the origina
   await (await choosing).setFiles(file);
   await expect(page.getByLabel('Edit action Drink')).toHaveCount(2);
   await page.getByRole('button',{name:'Character',exact:true}).click();
+  await goPlay(page);
   const tonics = page.locator('.play-action').filter({hasText:'Drink'});
   await tonics.last().getByText('Use',{exact:true}).click();
   await expect(page.locator('.sheet-live')).toHaveText(/Yerel kayıt|Güncel|Savaşta kayıtlı/);
@@ -167,6 +179,7 @@ test('ambiguous resources, broken legacy data and empty plans require repair', a
   });
   await page.reload();
   await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  await goPlay(page);
   await expect(page.getByText(/Invalid automation/)).toBeVisible();
   await page.getByLabel('Edit action Step into shadow').click();
   await expect(page.getByRole('dialog').getByText('Kaydet')).toBeDisabled();
@@ -199,6 +212,7 @@ test('a roll resolves one branch and repeated curses accumulate on one persisten
   await page.addInitScript(() => { Math.random = () => 0; });
   await page.reload();
   await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  await goPlay(page);
   const cast = page.locator('.play-action').getByRole('button',{name:'Cast',exact:true});
   await cast.click();
   await expect(page.locator('.cast-result')).toContainText('Failure branch');
@@ -210,6 +224,7 @@ test('a roll resolves one branch and repeated curses accumulate on one persisten
   await expect(page.locator('.sheet-live')).toHaveText(/Yerel kayıt|Güncel|Savaşta kayıtlı/);
   await page.reload();
   await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  await goPlay(page);
   await expect(page.locator('.desk-condition')).toContainText('-2 to dice rolls');
 });
 
@@ -233,6 +248,7 @@ test('cast results name the spell and send the same calculations and DM instruct
   });
   await page.reload();
   await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  await goPlay(page);
   await page.getByLabel('Action type',{exact:true}).selectOption('Attack');
   await expect(page.locator('.play-action')).toHaveCount(0);
   await page.getByLabel('Action type',{exact:true}).selectOption('Heal');
@@ -265,6 +281,7 @@ test('a combat natural 20 restores a depleted Countermelody without counting a n
   await page.addInitScript(() => { Math.random = () => 0.999; });
   await page.reload();
   await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  await goPlay(page);
   const cast = page.getByRole('button',{name:'Cast',exact:true});
   const counter = page.locator('.play-action').filter({hasText:'Countermelody'});
   await cast.click();
@@ -290,6 +307,7 @@ test('Heal chooses targets once, cancels safely, and ignores AP only out of comb
   });
   await page.reload();
   await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  await goPlay(page);
   const card = page.locator('.play-action');
   const cast = card.getByRole('button',{name:'Cast', exact:true});
   const ap = page.locator('.desk-meter').first();
@@ -340,6 +358,7 @@ test('Heal chooses targets once, cancels safely, and ignores AP only out of comb
   await expect(page.locator('.sheet-live')).toHaveText(/Yerel kayıt|Güncel|Savaşta kayıtlı/);
   await page.reload();
   await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  await goPlay(page);
   await expect(page.locator('.combat-mode')).toHaveAttribute('aria-pressed','false');
   await expect(cast).toBeEnabled();
 });
@@ -363,6 +382,7 @@ test('Reaction AP adds targets without increasing the Combat AP cost and reports
   });
   await page.reload();
   await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  await goPlay(page);
   const cast = page.getByRole('button',{name:'Cast',exact:true});
   const confirm = page.getByText('Onayla');
   const dialog = page.locator('.target-dialog');
@@ -416,6 +436,7 @@ test('start choices, kill credits, and rerolls replace curses without repaying',
   });
   await page.reload();
   await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  await goPlay(page);
   await page.locator('.combat-mode').click();
   const begin=page.getByText('Initiative at ve başla');
   await expect(begin).toBeDisabled();
@@ -437,6 +458,7 @@ test('start choices, kill credits, and rerolls replace curses without repaying',
   await expect(page.locator('.sheet-live')).toHaveText(/Yerel kayıt|Güncel|Savaşta kayıtlı/);
   await page.reload();
   await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  await goPlay(page);
   await expect(page.locator('.roll-counters')).toContainText('Kill 1');
   await page.getByText('Time & rests').click();
   await page.getByRole('button',{name:'End Battle',exact:true}).click();
@@ -456,6 +478,7 @@ test('equipment traits are searchable without adding statuses or permanent chara
   });
   await page.reload();
   await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  await goPlay(page);
   await page.getByRole('button',{name:'Tags',exact:true}).first().click();
   await expect(page.getByLabel('Understand All Languages etkin')).toBeVisible();
   await expect(page.getByLabel('Social devre dışı')).toBeVisible();
@@ -466,8 +489,9 @@ test('equipment traits are searchable without adding statuses or permanent chara
 
 test('quick roll can be repeated using a general reroll',async ({page})=>{
   await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  await goPlay(page);
   await page.getByLabel('Genel reroll ekle').click();
-  await page.getByRole('button',{name:'Macros',exact:true}).first().click();
+  await page.getByRole('button',{name:'Quick Roll',exact:true}).first().click();
   await page.getByRole('button',{name:'d20',exact:true}).first().click();
   await page.evaluate(()=>{ Math.random=()=>0; });
   await page.getByRole('button',{name:'Roll',exact:true}).first().click();
@@ -494,6 +518,7 @@ test('resistance list handles immunity, damage, weakness and preserves ten on re
   });
   await page.reload();
   await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  await goPlay(page);
   const list=page.locator('.resistance-list');
   await expect(list.locator('b')).toHaveText(['IMMUNE','IMMUNE','%50','%10','−%25']);
   await list.getByText('Heat').click();
@@ -508,6 +533,7 @@ test('resistance list handles immunity, damage, weakness and preserves ten on re
   await page.getByLabel('Resistance Acid',{exact:true}).fill('immune');
   await page.reload();
   await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  await goPlay(page);
   await expect(list.locator('b')).toHaveText(['IMMUNE','IMMUNE','IMMUNE','%50','−%25']);
 });
 
@@ -526,7 +552,7 @@ test('combos keep spell modes, repetitions and ordering, and cast only the chose
   });
   await page.reload();
   const open=page.getByRole('button',{name:'Load Character Sheet'});
-  await open.click();
+  await open.click();await goPlay(page);
   const tab=page.getByRole('button',{name:'Combo',exact:true});
   const modal=page.getByRole('dialog');
   const quick=page.getByRole('button',{name:'Combo’ya ekle · Magical Melodies · Calming Melody'});
@@ -554,7 +580,7 @@ test('combos keep spell modes, repetitions and ordering, and cast only the chose
   await card.getByText('Bitti').click();
   await expect(page.locator('.desk-meter').first()).toContainText('3 / 4');
   await page.reload();
-  await open.click();
+  await open.click();await goPlay(page);
   await tab.click();
   await expect(steps).toHaveCount(0);
   await page.getByLabel('Combo ara').fill('happy melody');
@@ -598,6 +624,7 @@ test('infection chooses three components and refills limited productions manuall
   });
   await page.reload();
   await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  await goPlay(page);
   const card=page.locator('.play-action').filter({hasText:'Infecto Parabellum'});
   const cast=card.getByRole('button',{name:'Cast',exact:true});
   await expect(card).toContainText('2 / 3 uses');
@@ -615,7 +642,7 @@ test('infection chooses three components and refills limited productions manuall
 
 test('default potion folders and inventory potion actions stay in Item', async ({page})=>{
   const open=page.getByRole('button',{name:'Load Character Sheet'});
-  await open.click();
+  await open.click();await goPlay(page);
   const savedFolders=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('battleTrackerLocalCharacters')!)[0].inventoryFolders);
   await expect.poll(savedFolders).toEqual(expect.arrayContaining([
     expect.objectContaining({name:'Consumable',parentId:null}),
@@ -633,7 +660,7 @@ test('default potion folders and inventory potion actions stay in Item', async (
     localStorage.setItem(key,JSON.stringify(data));
   });
   await page.reload();
-  await open.click();
+  await open.click();await goPlay(page);
   const filter=(name:string)=>page.locator('.desk-tabs').getByRole('button',{name,exact:true});
   await filter('Item').click();
   const potion=page.getByRole('group',{name:'Test Potion',exact:true});
@@ -672,6 +699,7 @@ test('self status immunity can cancel before payment or block only the status',a
   });
   await page.reload();
   await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  await goPlay(page);
   const cast=page.getByRole('button',{name:'Cast',exact:true});
   const dialog=page.getByRole('dialog',{name:'Statü bağışıklığı'});
   await cast.click();
@@ -692,7 +720,7 @@ test('Talents share actions, modifiers, usage and live persistence with Play',as
   const talent=page.locator('.sheet-tabs').getByRole('button',{name:'Talent',exact:true});
   const panel=page.getByRole('region',{name:'Talent',exact:true});
   const saved=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('battleTrackerLocalCharacters')!)[0]);
-  await open.click();await talent.click();
+  await open.click();await goPlay(page);await talent.click();
   await expect(panel.getByText('Henüz talent yok')).toBeVisible();
   await panel.getByText('Talent ekle').click();
   await panel.getByLabel('Talent adı').fill('Navigator');
@@ -715,7 +743,7 @@ test('Talents share actions, modifiers, usage and live persistence with Play',as
   await expect(panel).toContainText('∞ Deney reroll');
   await panel.getByText('Use',{exact:true}).click();
   await expect.poll(async()=>(await saved()).features?.[0].actions[0].usageRemaining).toEqual('1');
-  await page.reload();await open.click();
+  await page.reload();await open.click();await goPlay(page);
   await page.locator('.desk-tabs').getByRole('button',{name:'Talent',exact:true}).click();
   await expect(page.getByRole('group',{name:'Navigator · Trace route'})).toContainText('1 / 2');
   await page.getByText('Talent sayfasını aç').click();
@@ -750,7 +778,7 @@ test('action editor saves damage, bindings and usage as one edit and can cancel 
   });
   await page.reload();
   const load = page.getByRole('button',{name:'Load Character Sheet'});
-  await load.click();
+  await load.click();await goPlay(page);
   const dialog = page.getByRole('dialog',{name:'Aksiyonu düzenle'});
   const open = page.getByLabel('Edit action Step into shadow');
   await open.click();
@@ -796,7 +824,7 @@ test('action editor saves damage, bindings and usage as one edit and can cancel 
   expect(actions[1]).toMatchObject({id:'bolt',usageRemaining:'2',maxUsage:'3',macros:[{id:'hit'},{id:'dmg',formula:'40 + @@bonus'}],
     battleEvent:[{effects:[{amountRoll:1,attackRoll:0}]}]});
   await page.reload();
-  await load.click();
+  await load.click();await goPlay(page);
   const card = page.getByRole('group',{name:'Mist walk · Chain lightning'});
   await expect(card).toContainText('Hasar 44');
   await card.getByText('Cast',{exact:true}).click();
@@ -819,6 +847,7 @@ test('action editor starts on the selected ammunition and keeps shared rolls int
   });
   await page.reload();
   await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  await goPlay(page);
   await page.locator('.cast-choice select').selectOption('1');
   await page.getByLabel('Edit action Step into shadow').click();
   const dialog = page.getByRole('dialog');
@@ -850,6 +879,7 @@ test('collapsed spell details stay playable and Attack includes damaging variant
   });
   await page.reload();
   await page.getByRole('button',{name:'Load Character Sheet'}).click();
+  await goPlay(page);
   const modes = page.locator('.play-mode');
   await expect(modes).toHaveCount(4);
   const kind = page.getByLabel('Action type',{exact:true});

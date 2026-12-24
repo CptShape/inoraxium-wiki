@@ -68,6 +68,7 @@ export interface ActionOption {
   description?:string;
 }
 export interface CharacterAction {
+  bleed?:{ruleId:'bleed';rounds?:number};
   freeStrike?:boolean;
   detailPrompt?:string;
   triedObjects?:string[];
@@ -191,6 +192,7 @@ export type CharacterGalleryImageTag = 'main' | 'splash-art' | 'token' | (string
 export type CharacterGalleryTagCategory = 'character' | 'meta' | 'general' | 'character-specific';
 
 export interface CharacterGalleryImage {
+  favorite?:boolean;
   id: string;
   url: string;
   thumbUrl?: string;
@@ -371,6 +373,7 @@ export interface CharacterFeature extends Pick<CharacterStatus,'id'|'name'|'desc
   rewards?:{start?:string;end?:string};
 }
 export interface CharacterStatus {
+  ruleId?:string;
   contestWins?:number;contestLosses?:number;attackPenalty?:number;pool?:number;
   sustained?:boolean;
   sustain?:{target:string;stamp:number;effect:string;ap:number};
@@ -432,6 +435,7 @@ export const CHARACTER_CATEGORIES = { player: 'Player Characters', npc: 'NPC', m
 export type CharacterCategory = keyof typeof CHARACTER_CATEGORIES;
 
 export interface CharacterData {
+  economy?:{gold:number};
   systemId?: string;
   core?: import('../lib/characterSystems').CoreProfile;
   favoriteActions?: string[];

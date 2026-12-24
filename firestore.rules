@@ -95,7 +95,8 @@ service cloud.firestore {
     // global character management or read access to other players' private sheets.
     match /characterSystems/{systemId} {
       function valid(data) {
-        return data.keys().hasOnly(['id','name','dmIds','revision','rules','races','classes','startLevel','startPoints','pointsPerLevel'])
+        return data.keys().hasOnly(['id','name','dmIds','revision','rules','races','classes','startLevel','startPoints','pointsPerLevel','statusRules'])
+          && data.get('statusRules', {}) is map
           && data.id == systemId && data.name is string && data.name.size() > 0 && data.name.size() <= 80
           && data.dmIds is list && data.revision is int && data.rules is map
           && data.races is list && data.classes is list
@@ -112,6 +113,10 @@ service cloud.firestore {
         && request.resource.data.revision == resource.data.revision + 1
         && (isAdmin() || (assigned(resource.data) && request.resource.data.dmIds == resource.data.dmIds))
         && getAfter(/databases/$(database)/documents/characterSystems/$(systemId)/versions/$(string(resource.data.revision))).data == resource.data;
+      // Imported status labels are restricted to the system's managers. No sheet contents are published.
+      match /catalog/index {
+        allow get: if isAdmin() || assigned(get(/databases/$(database)/documents/characterSystems/$(systemId)).data);
+      }
       match /versions/{version} {
         function prior(){return get(/databases/$(database)/documents/characterSystems/$(systemId)).data;}
         allow read: if isAdmin() || assigned(prior());

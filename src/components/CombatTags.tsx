@@ -4,7 +4,7 @@ import {useState} from 'react';
 import {races,traits,tagsOf,suppressed,thresholds,equipmentTraits} from '../lib/combatRules';
 import type {CharacterStatus,CharacterInventoryItem} from '../types/character';
 import type {Target} from '../lib/actionBlueprint';
-export function CombatTags(p:{features?:import('../types/character').CharacterFeature[];folders?:import('../types/character').CharacterEntryFolder[];tags:string[];change:(v:string[])=>void;statuses:CharacterStatus[];update:(v:CharacterStatus[])=>void;inventory:CharacterInventoryItem[];gear:(v:CharacterInventoryItem[])=>void;editable:boolean}){
+export function CombatTags(p:{identity?:string[];features?:import('../types/character').CharacterFeature[];folders?:import('../types/character').CharacterEntryFolder[];tags:string[];change:(v:string[])=>void;statuses:CharacterStatus[];update:(v:CharacterStatus[])=>void;inventory:CharacterInventoryItem[];gear:(v:CharacterInventoryItem[])=>void;editable:boolean}){
  const [q,search]=useState('');
  const matches=(v:string)=>v.toLocaleLowerCase('tr').includes(q.trim().toLocaleLowerCase('tr'));
  const inherited=p.features?.filter(f=>f.active!==false).flatMap(f=>f.grantedTraits||[])||[];
@@ -14,7 +14,10 @@ export function CombatTags(p:{features?:import('../types/character').CharacterFe
  onClick={()=>save(active.includes(t)?active.filter(x=>x!==t):[...active,t])}>{active===p.tags&&inherited.includes(t)?'✓ '+t+' · Talent':(active.includes(t)?'✓ ':'+ ')+t}</button>)}</div>;
  return <section className="play-action"><h3>Tags</h3>
  <input className="desk-search w-full p-3" type="search" placeholder="Etiket, statü veya ekipman ara…" value={q} onChange={e=>search(e.target.value)}/>
- <h4>Karakter</h4>{buttons(races.filter(matches),p.tags,p.change)}
+ {!!p.identity?.length&&<><h4>Irk ve sınıflar</h4>{p.identity.filter(matches).map((v,i)=><span key={i} className="rule-tag">{v} · Character</span>)}</>}
+ {!!inherited.length&&<><h4>Talent</h4>{p.features?.filter(f=>f.active!==false).map(f=>f.grantedTraits?.filter(matches).map(t=><span className="rule-tag" key={f.id+t}>{t} · {f.name}</span>))}</>}
+ <h4>Karakter</h4>{buttons(races.filter(t=>matches(t)&&!inherited.includes(t)),p.tags,p.change)}
+ {p.tags.some(t=>!races.includes(t))&&<><h4>Custom Tags</h4>{buttons(p.tags.filter(t=>matches(t)&&!races.includes(t)),p.tags,p.change)}</>}
  {granted.length>0&&<><h4>Ekipman etiketleri</h4>
  <small>Kuşanıldığında etkinleşir. Eşya çıkarıldığında veya etkisi durdurulduğunda kapanır.</small>
  {granted.map(({item,tags,active})=><div key={item.id} className="flex flex-wrap gap-2 items-center my-2">
@@ -79,6 +82,6 @@ export function ResourceTrack({bar}:{bar:Target}){
  const max=bar.max|| (bar.id==='bar_blood'?40:500);
  return <div className="risk-track"><strong>{bar.name} · {bar.value} / {max}</strong>
  <div><span style={{width:Math.max(0,Math.min(100,100*bar.value/max))+'%'}}/>
- {thresholds[bar.id].map(([n,title])=><i key={n} style={{left:n*100/max+'%'}} title={title}>{n}</i>)}</div>
- <small>{[...thresholds[bar.id]].reverse().find(([n])=>bar.value<=n)?.[1]||'Normal'}</small></div>
+ {(bar.riskThresholds??thresholds[bar.id]).map(([n,title])=><i key={n} style={{left:n*100/max+'%'}} title={title}>{n}</i>)}</div>
+ <small>{[...(bar.riskThresholds??thresholds[bar.id])].reverse().find(([n])=>bar.value<=n)?.[1]||'Normal'}</small></div>
 }

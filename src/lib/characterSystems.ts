@@ -1,9 +1,10 @@
+import {checkPolicies,type StatusPolicy} from './statusCatalog';
 import type {CharacterData, CharacterBar, CustomAttribute} from '../types/character';
 
 export const mainIds = ['str','dex','con','int','wis','cha'];
 export type Race = {id:string;name:string;hp:number|'custom';archived?:boolean};
 export type HeroClass = {id:string;name:string;multiplier:number};
-export type CoreProfile = {
+export type CoreProfile = import('./personalRules').Personal & {
   raceId:string; customName:string; customHP:number;
   classes:{id:string;level:number}[];
   bonusPoints:number;
@@ -21,6 +22,7 @@ export type RuleKey=keyof typeof defaults;
 export type CharacterSystem = {
   id:string;name:string;dmIds:string[];revision:number;
   startLevel:number;startPoints:number;pointsPerLevel:number;
+  statusRules?:Record<string,StatusPolicy>;
   rules:typeof defaults;races:Race[];classes:HeroClass[];
 };
 export const ruleNames:Record<RuleKey,string>={
@@ -118,6 +120,7 @@ export function parseRule(k:RuleKey,source:string,ctx:Record<string,number>={}){
   return {value,text:tokens.join(' ').replace(/([a-z]) \(/g,'$1(')};
 }
 export function validateSystem(s:CharacterSystem){
+  checkPolicies(s.statusRules);
   if(!s.name.trim()||s.name.length>80||!Array.isArray(s.dmIds)||!s.dmIds.every(x=>typeof x==='string')||
     ![s.revision,s.startLevel,s.startPoints,s.pointsPerLevel].every(n=>Number.isSafeInteger(n)&&n>=0)||!s.startLevel||!s.revision)throw Error('Sistem bilgilerini ve tam sayı alanlarını kontrol et.');
   if(s.races[0]?.id!=='custom'||s.races[0].hp!=='custom'||s.races[0].name!=='Custom'||s.races[0].archived)throw Error('Custom ilk ırk olarak kalmalı.');
@@ -149,7 +152,7 @@ const barDefs=[
   ['bar_death_success','Death Save Success','3','#31b18e'],['bar_death_fail','Death Save Fail','3','#bd5252']
 ];
 export const coreBars=new Set(barDefs.map(x=>x[0]));
-export const coreIds=new Set([...mainIds,'level','hp_base','hp_class_multiplier','armor_type','armor_max','armor_base','initiative_base','bonus_points',
+export const coreIds=new Set([...mainIds,'level','hp_base','hp_class_multiplier','armor_type','armor_max','armor_base','initiative_base','bonus_points','gold',
   ...Object.keys(defaults).filter(k=>k!=='modifier')]);
 export function isExhaustionScript(script:NonNullable<CharacterData['scripts']>[number]){
   return script.name==='Exhaustion'&&script.conditions?.length===4&&script.conditions.every(c=>c.leftId==='bar_exhaustion_current'&&c.operator==='eq'&&
@@ -190,13 +193,17 @@ export function bindCore(c:CharacterData,s:CharacterSystem,profile=c.core??profi
   other.push(...linked.filter(a=>![...main,...secondary,...other].some(x=>x.id===a.id)));
   for(const id of Object.keys(values))if(![...secondary,...other].some(a=>a.id===id))secondary.push(row(id));
   const bars:CharacterBar[]=[...c.bars||[]];
+  if(profile.ring)for(const [i,b] of bars.entries())if(b.id==='bar_ferferi')bars[i]={...b,maxValue:String(profile.ring.charges),resetValue:String(profile.ring.charges)};
+  const economy=c.economy??{gold:Number(get('gold')?.value)||0};
+  for(const attrs of [secondary,other])for(let i=attrs.length-1;i>=0;i--)if(attrs[i].id==='gold')attrs.splice(i,1);
+  for(const a of secondary.filter(a=>a.id==='mutagen_max')){secondary.splice(secondary.indexOf(a),1);other.push(a)}
   for(const [id,name,maxValue,color] of barDefs){
     const pos=bars.findIndex(b=>b.id===id);
     const ap=maxValue.startsWith('@ap_');
     const b:CharacterBar={...(bars[pos]??{id,name,color,currentValue:'0'}),maxValue,...(ap?{mode:'resource' as const,resetTrigger:id==='bar_rap'?'battle-end' as const:'turn-end' as const,resetValue:maxValue}:{mode:'default' as const})};
     if(pos<0)bars.push(b);else bars[pos]=b;
   }
-  return {...c,systemId:s.id,level,core:profile,race:race?.id==='custom'?profile.customName:race?.name??c.race,
+  return {...c,economy,systemId:s.id,level,core:profile,race:race?.id==='custom'?profile.customName:race?.name??c.race,
     className:classLabel(s,profile)||(!c.core&&!profile.classes.length?c.className:''),
     mainAttributes:main,secondaryAttributes:secondary,otherAttributes:other,bars,modifierFormula:f.modifier,
     scripts:(c.scripts||[]).filter(x=>!isExhaustionScript(x))};

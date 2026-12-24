@@ -1,0 +1,146 @@
+import type {CharacterData,CharacterStatus} from '../types/character';
+import {infectionEvent} from './infection';
+import type {TargetStatus} from './battleEventSchema';
+
+export type StatusPolicy={name?:string;tags?:string[];rounds?:number;damage?:number;roll?:number;modifiers?:Record<string,number>;stack?:'separate'|'refresh'|'strongest'};
+export type IndexRow={defaults?:StatusPolicy;tunable?:string[];id:string;name:string;locked:boolean;count:number;inputs:string[];uses:string[];tags:string[]};
+export type Catalog=Record<string,IndexRow>;
+export function checkPolicies(policies:Record<string,StatusPolicy>={}){
+  const int=(v:number,min=-1000000)=>Number.isSafeInteger(v)&&v>=min&&v<=1000000;
+  for(const [key,p] of Object.entries(policies)){
+    if(!/^(bleed|st_[a-z0-9]+|custom_[a-f0-9-]+)$/.test(key)||!p||typeof p!=='object'||
+      p.name!==undefined&&(!p.name.trim()||p.name.length>100||!(key.startsWith('custom_')||statusKey(p.name)===key))||
+      p.tags!==undefined&&(!Array.isArray(p.tags)||p.tags.length>100||p.tags.some(t=>typeof t!=='string'||!t.trim()||t.length>200))||
+      p.rounds!==undefined&&!int(p.rounds,1)||p.damage!==undefined&&!int(p.damage,0)||
+      p.roll!==undefined&&!int(p.roll)||p.stack!==undefined&&!['separate','refresh','strongest'].includes(p.stack)||
+      Object.entries(p.modifiers||{}).some(([k,v])=>!/^([a-z][a-z0-9_]{0,69})$/.test(k)||['constructor','prototype'].includes(k)||!int(v)))
+      throw Error('Geçersiz statü parametresi. Tur sayısı pozitif, hasar sıfır veya daha büyük olmalı.');
+  }
+}
+const fold=(s:string)=>s.normalize('NFC').trim().toLocaleLowerCase('tr-TR').replace(/\s+/g,' ');
+export function statusKey(name:string){
+ const n=fold(name);
+ if(n==='kanama'||n==='bleed'||n==='bleeding')return 'bleed';
+ let h=2166136261;
+ for(let i=0;i<n.length;i++)h=Math.imul(h^n.charCodeAt(i),16777619);
+ return 'st_'+(h>>>0).toString(36);
+}
+export function policyFor(s:{ruleId?:string;name?:string},policies?:Record<string,StatusPolicy>){
+ const id=s.ruleId||statusKey(s.name||'');
+ return {id,p:policies?.[id]||{}};
+}
+export function targetParams(s:TargetStatus,policies?:Record<string,StatusPolicy>):TargetStatus{
+ const {id,p}=policyFor(s,policies);
+ return {...s,ruleId:id,...(p.rounds!==undefined?{rounds:p.rounds}:{}),...(p.damage!==undefined?{turnDamage:p.damage}:{}),
+   ...(p.roll!==undefined?{rollModifier:p.roll}:{}),...(p.modifiers?{modifiers:{...s.modifiers,...p.modifiers}}:{})};
+}
+// Apply the definition once when creating an instance. Already ticking durations and receipts stay immutable.
+export function instanceParams(s:CharacterStatus,policies?:Record<string,StatusPolicy>):CharacterStatus{
+ const {id,p}=policyFor(s,policies);
+ const effects=[...s.effects||[]];
+ for(const [k,v] of Object.entries(p.modifiers||{})){
+   const i=effects.findIndex(e=>e.targetId===k&&(!e.effectType||e.effectType==='attribute'));
+   if(i>=0)effects[i]={...effects[i],value:String(v)};
+   else effects.push({id:crypto.randomUUID(),effectType:'attribute',targetId:k,active:true,value:String(v)});
+ }
+ return {...s,ruleId:id,effects,...(p.rounds!==undefined&&!(id==='bleed'&&s.durationType==='round'&&Number(s.duration)>0)?{duration:String(p.rounds),maxDuration:String(p.rounds),durationType:'round' as const}:{}),
+   ...(p.damage!==undefined?{turnDamage:p.damage}:{}),...(p.roll!==undefined?{rollModifier:p.roll}:{})};
+}
+export function bleedParams(rounds:number|undefined,amount:number,policy?:StatusPolicy){
+ return {rounds:rounds??policy?.rounds??2,amount:policy?.damage??amount,stack:policy?.stack||'separate'};
+}
+export function withStatus(list:CharacterStatus[],entry:CharacterStatus,policy?:StatusPolicy):CharacterStatus[]{
+ if(entry.ruleId!=='bleed'||!policy?.stack||policy.stack==='separate'||entry.active===false)return [...list,entry];
+ const bleeding=(s:CharacterStatus)=>s.active!==false&&(s.ruleId==='bleed'||!s.ruleId&&s.turnDamage!==undefined&&statusKey(s.name)==='bleed');
+ if(policy.stack==='strongest'&&list.some(s=>bleeding(s)&&(s.turnDamage||0)>(entry.turnDamage||0)))return list;
+ return [...list.filter(s=>!bleeding(s)),entry];
+}
+export const bloodNames=['Blood Level (Slight weakness)','Blood Level (Dizzy)','Blood Level (Extreme Weakness)','Blood Level (Organ Failure)','Unconscious'];
+const automatic=['Sandevistan','Wrath · Ücretsiz saldırı kullanıldı','Tempting Ray','I.E.C. · İlk saldırı yapıldı','Pox-Seer',
+ 'Body Elasticity','Nefes','Ferferi · Reaction tükendi','C.B.S. · Takip','Tempting Ray · Çekim','Silence','Atrophy','Extra Turn',
+ 'Arındırıldı','Silah düştü','Obscura · Görünmezlik','Beyaz sis','Unknown Disease','Velocis · Açık','Stun','Sibbir · Korku',
+ 'Stun · Sahte anılar','Geri itilme','Sonraki zar · Dezavantaj','Sonraki zar · Avantaj'];
+const numeric=(x:unknown)=>typeof x==='number'&&Number.isSafeInteger(x)&&Math.abs(x)<=1000000;
+export function catalogOf(sheets:CharacterData[],bind=false,includeRuntime=false){
+ const index:Catalog={};
+ function row(name:string,id:string){
+   if(!Object.hasOwnProperty.call(index,id))index[id]={id,name,locked:false,count:0,inputs:[],uses:[],tags:[]};
+   return index[id];
+ }
+ const bleeding=row('Kanama','bleed');
+ bleeding.inputs=['Tur','Tur başı hasarı'];bleeding.tags=['Bleed','Debuff'];
+ const add=(a:string[],v:string)=>{if(!a.includes(v))a.push(v)};
+ const walk=(src:unknown,key:string,source:string,mechanic=false)=>{
+   if(!src||typeof src!=='object')return;
+   if(Array.isArray(src)){for(const v of src)walk(v,key,source,mechanic);return}
+   const x=src as Record<string,unknown>;
+   const isBleed=x.kind==='bleed'||x.mechanic==='stab';
+   if(isBleed){
+     bleeding.count++;add(bleeding.uses,source);
+     if(bind){if(x.kind==='bleed')x.ruleId='bleed';else if(!x.bleed)x.bleed={ruleId:'bleed'}}
+   }
+   const special=mechanic||!!x.mechanic;
+   if(['status','statusEntry','statuses','entry'].includes(key)&&typeof x.name==='string'&&x.name.trim()){
+     const id=typeof x.ruleId==='string'&&/^(st_[a-z0-9]+|bleed|custom_[a-f0-9-]+)$/.test(x.ruleId)?x.ruleId:statusKey(x.name);
+     if(bind)x.ruleId=id;
+     const r=row(x.name,id);
+     if(!id.startsWith('custom_')&&statusKey(r.name)!==statusKey(x.name)&&id!=='bleed')throw Error('Statü kimliği çakışıyor');
+     r.count++;add(r.uses,source);
+     if(Array.isArray(x.tags))for(const t of x.tags)if(typeof t==='string')add(r.tags,t);
+     const unit=x.unit||x.durationType;
+     if(x.rounds||unit==='round')add(r.inputs,'Tur '+(x.rounds||x.duration||''));
+     if(unit&&unit!=='round')add(r.inputs,'Süre · '+unit);
+     if(x.turnDamage!==undefined)add(r.inputs,'Tur hasarı '+x.turnDamage);
+     if(x.rollModifier!==undefined)add(r.inputs,'Zar '+x.rollModifier);
+     if(x.modifiers&&!Array.isArray(x.modifiers))for(const [k,v]of Object.entries(x.modifiers))add(r.inputs,k+' '+v);
+     for(const e of [...Array.isArray(x.effects)?x.effects:[],...Array.isArray(x.modifiers)?x.modifiers:[]])if(e.targetId)
+       add(r.inputs,String(e.targetId).slice(0,70)+' '+(Number.isFinite(Number(e.value??e.amount))?String(e.value??e.amount):'ƒ'));
+     // Reuse only unambiguous scalar defaults. Keep dynamic formulas and differences on the source.
+     const defaults:StatusPolicy={};
+     const rounds=Number(x.rounds??(unit==='round'?x.duration:0));
+     if(numeric(rounds)&&rounds>0)defaults.rounds=rounds;
+     if(numeric(x.turnDamage))defaults.damage=Number(x.turnDamage);
+     if(numeric(x.rollModifier))defaults.roll=Number(x.rollModifier);
+     const mods:Record<string,number>={};
+     if(x.modifiers&&!Array.isArray(x.modifiers))for(const [k,v]of Object.entries(x.modifiers))
+       if(numeric(v)&&/^[a-z][a-z0-9_]{0,69}$/.test(k))mods[k]=v;
+     for(const e of [...Array.isArray(x.effects)?x.effects:[],...Array.isArray(x.modifiers)?x.modifiers:[]]){
+       const value=Number(e.value??e.amount);
+       if(e.targetId&&/^[a-z][a-z0-9_]{0,69}$/.test(e.targetId)&&e.active!==false&&(!e.effectType||e.effectType==='attribute')&&numeric(value))mods[e.targetId]=value;
+     }
+     if(Object.keys(mods).length)defaults.modifiers=mods;
+     if(id!=='bleed'&&source!=='statuses'&&source!=='scripts'&&source!=='Kod'){
+       if(!r.defaults)r.defaults=defaults;
+       else for(const k of Object.keys(r.defaults) as (keyof StatusPolicy)[])if(JSON.stringify(defaults[k])!==JSON.stringify(r.defaults[k]))delete r.defaults[k];
+       if(!x.upgrade&&!x.sustained&&!x.speech&&!x.capture&&!x.upkeep&&!x.grantsImmunity&&!x.deathSave&&!x.linkedStatusSourceId){
+         r.tunable??=[];
+         for(const k of Object.keys(defaults))add(r.tunable,k);
+       }
+     }
+     r.locked ||= id!=='bleed'&&(special||bloodNames.includes(x.name)||!!x.capture||!!x.upgrade||!!x.forceHeavy||!!x.speech||!!x.armorSuppressedUntilTurn||!!x.sustained||!!x.battleId||!!x.grantsImmunity||!!x.deathSave||!!x.upkeep||!!x.mixtureParts||!!(x.actions as unknown[])?.length||!!x.linkedStatusSourceId);
+   }
+   for(const [k,v]of Object.entries(x))if(v&&typeof v==='object')walk(v,k,source,special);
+ };
+ for(const c of sheets){
+   for(const k of ['spells','inventory','generalItems','features','scripts','statuses'] as const)walk(c[k],k,k);
+   if(c.core?.blood)for(const name of bloodNames){const r=row(name,statusKey(name));r.locked=true;add(r.uses,'Blood')}
+ }
+ if(includeRuntime){
+   for(const name of automatic){
+     const r=row(name,statusKey(name));r.locked=true;add(r.uses,'Kod');
+   }
+   for(const part of [[1,2,3],[4,5,6],[7,8,9]])for(const op of infectionEvent(part,1)[0].effects){
+     if(!op.status)continue;
+     const s=op.status,r=row(s.name,statusKey(s.name));r.locked=true;add(r.uses,'Kod');
+     for(const t of s.tags||[])add(r.tags,t);
+     if(s.turnDamage!==undefined){add(r.inputs,'Tur hasarı · 10 × Level');r.tunable=['rounds','damage']}
+   }
+ }
+ for(const r of Object.values(index)){
+   if(!r.locked||!r.defaults?.modifiers)continue;
+   const safe=Object.entries(r.defaults.modifiers).filter(([k])=>/^(ap_combat|ap_reaction|ap_movement|ac|str_mod|dex_mod|con_mod|int_mod|wis_mod|cha_mod)$/.test(k));
+   r.defaults.modifiers=Object.fromEntries(safe);
+   if(!safe.length&&r.tunable)r.tunable=r.tunable.filter(k=>k!=='modifiers');
+ }
+ return index;
+}

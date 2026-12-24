@@ -1,3 +1,5 @@
+import {systemFor} from './characterSystems';
+import {bleedParams,targetParams} from './statusCatalog';
 import {recover,fatigue} from './exhaustion';
 import {bladeClone,potionRules,rememberHit,lastHit,writeHit,type Hit} from './polymorph';
 import {equipmentFailure,hasCore,revealMist} from './engineer';
@@ -27,9 +29,9 @@ export function describeOp(op:Operation,breakdown=false) {
   if(op.mechanic==='fieldHit')return 'Alan sahibinin INT MOD değeriyle büyü hasarı';
   const amount=op.amount??0;
   const label=op.kind==='status'?op.status!.name+(op.status?.armorSuppressedUntilTurn?' · Zırh 0 (tur başına kadar)':'')+(op.status?.rounds?' · '+op.status.rounds+' tur':'')+
-    Object.entries(op.status?.modifiers||{}).map(([k,v])=>' · '+k+' '+(v>=0?'+':'')+v).join('')
+    (op.status?.turnDamage!==undefined?' · Tur başı '+op.status.turnDamage:'')+Object.entries(op.status?.modifiers||{}).map(([k,v])=>' · '+k+' '+(v>=0?'+':'')+v).join('')
     :op.kind==='damage'?('Hasar '+amount+' '+(op.soundBonus&&breakdown?'('+(amount-op.soundBonus)+' '+op.type+', '+op.soundBonus+' Ses)':(damageLabel(op.type)||'')+(op.soundBonus?' / Ses':''))).trim()
-    :op.kind==='drainMovement'?'1 MAP çal':op.kind==='gainMovement'?'+'+amount+' MAP':op.kind==='bleed'?'2 tur · '+amount+' kanama'
+    :op.kind==='drainMovement'?'1 MAP çal':op.kind==='gainMovement'?'+'+amount+' MAP':op.kind==='bleed'?(op.rounds??2)+' tur · '+amount+' kanama'
     :op.kind==='healPercent'?'%'+amount+' HP':op.kind==='heal'?'+'+amount+' HP':
     op.kind==='armorPercent'?'Zırh +%'+amount:op.kind==='currentHpDamage'?'Mevcut HP %'+amount+' '+(op.type||''):
     op.kind==='restoreArmor'?'Zırh yenile':op.kind==='armor'?'Armor '+(amount>0?'+':'')+amount:'Armor → '+amount;
@@ -146,7 +148,7 @@ export function castMessage(entry:Entry, action:CharacterAction, rolls:CastRoll[
       if(!s?.name || !targetsOthers(action,effect.id) || effect.active===false) continue;
       const modifiers=Object.fromEntries((s.effects||[]).filter(e=>e.active!==false&&(!e.effectType||e.effectType==='attribute')
         &&Number.isSafeInteger(Number(e.value))).map(e=>[e.targetId,Number(e.value)]));
-      const op:Operation={kind:'status',onHit:!!attack.length,status:{name:s.name,tags:s.tags,description:s.description?.slice(0,1000),
+      const op:Operation={kind:'status',onHit:!!attack.length,status:{name:s.name,ruleId:s.ruleId,turnDamage:s.turnDamage,damageType:s.damageType,tags:s.tags,description:s.description?.slice(0,1000),
         rounds:s.durationType==='round'?Number(s.duration):undefined,modifiers,rollModifier:s.rollModifier}};
       if(!groups.length) groups=[group([])];
       groups[0].effects.push(op);
@@ -256,6 +258,10 @@ function damageResistance(sheet:CharacterData,type?:string) {
 }
 
 export type EventOrigin={rear?:boolean;cloak?:boolean;whipHeal?:number;periodic?:boolean;checkImmunity?:(sheet:CharacterData,status:string,tags:string[])=>string|undefined;commandFatal?:boolean;cleanseIds?:string[];scorchMultiplier?:1|3;shieldDecision?:'keep'|'spend';row?:string;stamp?:number;battle?:string;age?:number;willing?:boolean;extreme?:boolean;actorMod?:number;actorLevel?:number;projectileName?:string;ally?:boolean;actorTags?:string[];actorStatuses?:CharacterStatus[];target?:string};
+export function periodicDamage(statuses:CharacterStatus[]=[]):Operation[] {
+  return statuses.flatMap(s=>s.active!==false&&Number.isSafeInteger(s.turnDamage)&&s.turnDamage!>0
+    ? [{kind:'damage' as const,type:s.damageType,amount:s.turnDamage,spell:s.spellLevel!==undefined,level:s.spellLevel}]:[]);
+}
 export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math.floor(Math.random()*20)+1,origin:EventOrigin={}) {
   let sheet=original;
   let lostArmor=0,lostHp=0;
@@ -332,9 +338,11 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
     if(field==='armor'&&sheet.statuses?.some(s=>s.active!==false&&s.armorSuppressedUntilTurn)) throw Error('Zırh geçici olarak devre dışı.');
     sheet=editVital(sheet,{field,input:String(value-old>=0?'+':'')+(value-old)},'');
   };
+  const policies=systemFor(original)?.statusRules;
   const queue=[...ops];
   for (const raw of queue) {
     const op={...raw};
+    if(op.kind==='status'&&op.status)op.status=targetParams(op.status,policies);
     if(op.onHit&&!landed)continue;
     if(op.kind==='damage'&&/^(fall|falling|düşme)$/i.test(op.type||'')){
       const kiss=gearPower(sheet,'emergencyKiss');
@@ -463,9 +471,13 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
     } else if(op.kind==='bleed'){
       if(prevent('Kanama',['Bleed']))continue;
       const id=crypto.randomUUID();
-      sheet={...sheet,statuses:[...sheet.statuses||[],{id,name:'Kanama',tags:['Bleed','Debuff'],durationType:'round',duration:'2',
-        durationEndBehavior:'delete',turnDamage:amount,active:true,description:'Tur başı '+amount+' hasar.',effects:[]}]};
-      statuses.push(id);messages.push('Kanama '+amount);
+      const hit=bleedParams(op.rounds,amount,policies?.bleed);
+      const old=(sheet.statuses||[]).filter(s=>s.active!==false&&(s.ruleId==='bleed'||!s.ruleId&&s.name==='Kanama'&&s.turnDamage!==undefined));
+      if(hit.stack==='strongest'&&old.some(s=>(s.turnDamage||0)>hit.amount)){messages.push('Daha güçlü kanama sürüyor');continue}
+      if(hit.stack!=='separate')for(const s of old)remove(s);
+      sheet={...sheet,statuses:[...sheet.statuses||[],{id,ruleId:'bleed',name:'Kanama',tags:['Bleed','Debuff'],durationType:'round',duration:String(hit.rounds),
+        durationEndBehavior:'delete',turnDamage:hit.amount,active:true,description:'Tur başı '+hit.amount+' hasar.',effects:[]}]};
+      statuses.push(id);messages.push('Kanama '+hit.amount+' × '+hit.rounds+' tur');
     } else if (op.kind==='damage'||op.kind==='currentHpDamage') {
       const sound=op.soundBonus||0;
       let base=Math.max(0,op.kind==='currentHpDamage'?Math.floor(hp.current*amount/100):Math.floor(((op.amount??0)-sound)*factor));
@@ -569,7 +581,7 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
         sheet={...sheet,statuses:sheet.statuses?.filter(s=>s.id!==prior.id)};
       }
       const id=crypto.randomUUID();
-      const next:CharacterStatus={id,folderId:null,...(data.forceHeavy?{forceHeavy:true}:{}),...(data.armorSuppressedUntilTurn?{armorSuppressedUntilTurn:true}:{}),name:statusName,description:data.description||'',active:true,
+      const next:CharacterStatus={id,ruleId:data.ruleId,folderId:null,...(data.forceHeavy?{forceHeavy:true}:{}),...(data.armorSuppressedUntilTurn?{armorSuppressedUntilTurn:true}:{}),name:statusName,description:data.description||'',active:true,
         duration:String(data.rounds||1),durationType:data.rounds?'round':'battle',durationEndBehavior:'delete',
         ...(data.speech?{nextAttackSpeech:true}:{}),
         ...(data.capture==='store'&&op.amount?{storedDamage:op.amount,name:'Depolanan hasar +'+op.amount}:{}),
@@ -607,10 +619,10 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
         statuses.push(id);notices.push('PNEUMA Core · Görünmez');
       }
       if(tagged(next,'Retry'))next.pending='Başarısız sosyal denemeyi tekrarlarken avantajı hazırla';
-      if(data.turnDamage!==undefined){next.turnDamage=data.turnDamage;next.damageType=data.damageType||'Poison';}
+      if(data.turnDamage!==undefined){next.turnDamage=data.turnDamage;if(data.damageType)next.damageType=data.damageType;else if(data.tags?.includes('Poison'))next.damageType='Poison';}
       if(tagged(next,'Hook Needle')){
         next.movementDamage=Math.floor(damageDealt/2);
-        next.description='2 tur · Maksimum MAP yarıya iner. Harcanan MAP başına '+next.movementDamage+' kanama.';
+        next.description=next.duration+' tur · Maksimum MAP yarıya iner. Harcanan MAP başına '+next.movementDamage+' kanama.';
         notices.push(next.description);
       }
       if(tagged(next,'Reduced Movement')||tagged(next,'Hook Needle')){

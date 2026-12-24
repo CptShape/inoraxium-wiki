@@ -351,8 +351,8 @@ export function ActionButtons({ refillSpell, reroll, instrument, values, modifie
   </div>;
 }
 
-export function PlayDesk({ inventoryFolders,testing,pins,pin,combos, changeCombos, resistanceList, reportKey, sheet, choices, renderAction, openImport, openTab, roll, visible, latest }: {
-  inventoryFolders:CharacterEntryFolder[];
+export function PlayDesk({ resources,inventoryFolders,testing,pins,pin,combos, changeCombos, resistanceList, reportKey, sheet, choices, renderAction, openImport, openTab, roll, visible, latest }: {
+  resources?:React.ReactNode; inventoryFolders:CharacterEntryFolder[];
   testing:boolean; pins:string[]; pin?:(keys:string[])=>void;
   combos: ActionCombo[]; changeCombos?: SetCombos;
   resistanceList: React.ReactNode;
@@ -397,12 +397,13 @@ export function PlayDesk({ inventoryFolders,testing,pins,pin,combos, changeCombo
   return <div className="play-desk">
     <aside>
       <header><h3><HeartPulse/> Resources</h3><button aria-label="Edit resources" onClick={() => openTab('attributes')}><Pencil size={15}/></button></header>
-      {choices.filter(t => t.kind === 'bar').map((t,i) => <div className="desk-meter" key={i}>
+      {resources??<>{choices.filter(t => t.kind === 'bar').map((t,i) => <div className="desk-meter" key={i}>
         <div><span>{t.name}</span><b>{t.value}{t.max !== undefined && ' / ' + t.max}</b></div>
         {t.max !== undefined && t.max > 0 && <meter min={0} max={t.max} value={t.value}/>}
       </div>)}
       {!sheet.bars.length && <button onClick={() => openTab('attributes')}>Set up bars</button>}
       <div className="desk-attributes">{sheet.attributes.filter(a => a.favorite).map((a,i) => <div key={i}>{a.name}<b>{sheet.values[a.id]}</b></div>)}</div>
+      </>}
       <header><h3><FlaskConical/> Active statuses</h3><button aria-label="Open statuses" onClick={() => openTab('statuses')}><ChevronRight size={16}/></button></header>
       {sheet.statuses.filter(s => s.active !== false && visible(s,'statuses')).map(s => <div className="desk-condition" key={s.id}><b>{s.name}</b><span>{s.durationType==='long-rest'&&s.duration==='1'?'Long Rest’e kadar':s.rollModifier ? (s.rollModifier > 0 ? '+' : '') + s.rollModifier + ' to dice rolls' : s.duration} {s.rollModifier||s.durationType==='long-rest'&&s.duration==='1' ? '' : s.durationType}{Number(s.duration) > 1 && ['minute','round','battle'].includes(s.durationType || '') ? 's' : ''}</span></div>)}
       {!sheet.statuses.some(s => s.active !== false && visible(s,'statuses')) && <p>No active statuses</p>}

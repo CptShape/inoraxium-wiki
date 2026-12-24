@@ -26,7 +26,11 @@ it.runIf(process.env.BATTLE_TEST_EMULATOR==='1')('only admin assigns DMs and eac
     await expect(setDoc(doc(dm,path),s)).rejects.toMatchObject(denied);
     await setDoc(doc(admin,path),s);await setDoc(doc(admin,'characterSystems',other.id),other);
     expect((await getDoc(doc(player,path))).data()?.name).toBe('A');
-    const next={...s,revision:2,startPoints:10};
+    const catalog=path+'/catalog/index';
+    await expect(getDoc(doc(player,catalog))).rejects.toMatchObject(denied);
+    await expect(getDoc(doc(dm,catalog))).resolves.toBeDefined();
+    await expect(setDoc(doc(dm,catalog),{})).rejects.toMatchObject(denied);
+    const next={...s,revision:2,startPoints:10,statusRules:{bleed:{rounds:3}}};
     await expect(updateDoc(doc(dm,path),{revision:2})).rejects.toMatchObject(denied);
     await expect(publish(player,s,next)).rejects.toMatchObject(denied);
     await expect(publish(dm,s,{...next,dmIds:[]})).rejects.toMatchObject(denied);

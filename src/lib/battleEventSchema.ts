@@ -1,7 +1,8 @@
 import {STATS} from './battleEncounter';
 export type Stat = typeof STATS[number];
-export type TargetStatus = {upkeep?:number;damageType?:string;grantsImmunity?:string;turnDamage?:number;tags?:string[];speech?:boolean; upgrade?:string; capture?:'store'|'throw';forceHeavy?:boolean;armorSuppressedUntilTurn?:boolean; name:string; description?:string; rounds?:number; modifiers?:Record<string,number>; rollModifier?:number};
+export type TargetStatus = {ruleId?:string;upkeep?:number;damageType?:string;grantsImmunity?:string;turnDamage?:number;tags?:string[];speech?:boolean; upgrade?:string; capture?:'store'|'throw';forceHeavy?:boolean;armorSuppressedUntilTurn?:boolean; name:string; description?:string; rounds?:number; modifiers?:Record<string,number>; rollModifier?:number};
 export type Operation = {
+  ruleId?:'bleed';rounds?:number;
   kind:'drainMovement'|'gainMovement'|'bleed'|'damage'|'heal'|'healPercent'|'armorPercent'|'currentHpDamage'|'armor'|'setArmor'|'restoreArmor'|'status';
   reaction?:boolean;pushAbove?:number;
   whipHeal?:number;forcedCritical?:boolean;
@@ -38,6 +39,9 @@ function validAlternativeTag(group:Pick<EventGroup,'alternativeTargetTag'|'alter
 }
 function validOp(op:Operation) {
   if (!op || (op.leech!==undefined&&typeof op.leech!=='boolean') || !['drainMovement','gainMovement','bleed','damage','heal','healPercent','armorPercent','currentHpDamage','armor','setArmor','restoreArmor','status'].includes(op.kind)) return false;
+  if(op.rounds!==undefined&&(op.kind!=='bleed'||!number(op.rounds)||op.rounds<1||op.rounds>1000000))return false;
+  if(op.ruleId!==undefined&&(op.kind!=='bleed'||op.ruleId!=='bleed'))return false;
+  if(op.status?.ruleId!==undefined&&(typeof op.status.ruleId!=='string'||!/^(bleed|st_[a-z0-9]+|custom_[a-f0-9-]+)$/.test(op.status.ruleId)))return false;
   if(op.whipHeal!==undefined&&(!number(op.whipHeal)||op.whipHeal<0))return false;
   if(op.attackId!==undefined&&(!number(op.attackId)||op.attackId<0||op.attackId>999))return false;
   if(op.attackMode!==undefined&&!['adv','disadv','cancelled'].includes(op.attackMode))return false;

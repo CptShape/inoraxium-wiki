@@ -48,7 +48,7 @@ export function checkSheet(sheet:Sheet,choices:Target[],values:Record<string,num
 }
 
 export function PlayUtilities(p:{
-  sheet:Sheet;choices:Target[];values:Record<string,number>;combos:ActionCombo[];immune:Set<string>;
+  quick?:()=>React.ReactNode; sheet:Sheet;choices:Target[];values:Record<string,number>;combos:ActionCombo[];immune:Set<string>;
   history:Record<string,{label:string;value:number}[]>;attributes:{name:string;id:string}[];
   character:CharacterData;testing:boolean;toggle:()=>void;editable:boolean;temporary:boolean;sync:string;
   restore:(data:CharacterData,keys:Set<keyof CharacterData>)=>void;
@@ -70,12 +70,14 @@ export function PlayUtilities(p:{
   return <section className="play-utilities">
     <div className="desk-tools utility-row">
       {p.editable&&<button aria-pressed={p.testing} onClick={p.toggle}><FlaskConical size={16}/>Test Mode{p.testing?' · Açık':''}</button>}
+      {p.quick&&<button aria-pressed={tab==='Quick Roll'} onClick={()=>open('Quick Roll')}>Quick Roll</button>}
       <button aria-pressed={tab==='Sheet Health Check'} onClick={()=>open('Sheet Health Check')}><Stethoscope size={16}/>Sheet Health Check</button>
       <button aria-pressed={tab==='Modifier Breakdown'} onClick={()=>open('Modifier Breakdown')}><ListTree size={16}/>Modifier Breakdown</button>
       {p.editable&&!p.temporary&&<button aria-pressed={tab==='Version History'} onClick={()=>open('Version History')}><History size={16}/>Version History</button>}
     </div>
     {p.testing&&<p role="status" className="text-amber-300 py-2">Test Mode · Play Cast / Use yalnızca sonucu gösterir. AP, stok, statü, sohbet ve Discord etkilenmez. Diğer düzenlemeler canlıdır.</p>}
     {tab&&<div className="play-action my-2 max-h-80 overflow-auto">
+      {tab==='Quick Roll'&&p.quick?.()}
       {tab==='Sheet Health Check'&&(issues.length?issues.map(t=><p key={t}>{t}</p>):<p>Kaynak, kullanım, zar referansı ve combo kontrollerinde sorun bulunmadı.</p>)}
       {tab==='Modifier Breakdown'&&<>
         <input type="search" placeholder="AC, CHA MOD…" aria-label="Modifier ara" value={query} onChange={e=>search(e.target.value)}/>
