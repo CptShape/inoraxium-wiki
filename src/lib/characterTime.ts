@@ -1,3 +1,4 @@
+import {recover} from './exhaustion';
 import {hasCore,resetDay,rewardStock,endEngineerBattle} from './engineer';
 import {expireNotes,movementPenalty,tagged} from './combatRules';
 import { endBattleBars } from './battleStart';
@@ -542,7 +543,7 @@ export const applyCharacterTimeProgression = (
       && !nextCharacter.statuses?.some(next=>next.id===s.id&&next.active!==false));
     if(expired.length)nextCharacter.bars=nextCharacter.bars?.map(b=>
       b.id==='bar_exhaustion'&&Number.isFinite(Number(b.currentValue))
-        ? {...b,currentValue:String(Number(b.currentValue)+expired.length)}:b);
+        ? {...b,currentValue:String(Math.min(Number(b.maxValue)||4,Number(b.currentValue)+expired.length)),recoveryRests:0}:b);
   }
   if (replenishTriggers.length > 0) {
     nextCharacter = applyReplenish(nextCharacter, replenishTriggers);
@@ -554,6 +555,9 @@ export const applyCharacterTimeProgression = (
     nextCharacter = applyScriptTrigger(nextCharacter, scriptTrigger);
   }
 
+  if(character.core&&nextCharacter.bars&&(action==='long-rest'||action==='short-rest')){
+    nextCharacter={...nextCharacter,bars:recover(nextCharacter.bars,action)};
+  }
   if(action==='long-rest'&&(options.minutes??480)>=360){
     const sleep=sinSleep(character);
     if(sleep!==character)nextCharacter.bars=nextCharacter.bars?.map(b=>b.id==='bar_mutagen'?sleep.bars!.find(x=>x.id===b.id)!:b);

@@ -1,3 +1,5 @@
+import {withRules, type CharacterSystem} from './characterSystems';
+import {fatigue,fatigueLimits} from './exhaustion';
 import {ringValues} from './polymorph';
 import {suppressed,oxygenContext,movementContext} from './combatRules';
 import {applyArmorSuppression} from './battleStart';
@@ -206,8 +208,10 @@ const normalizeGeneralItemForContext = (item: CharacterGeneralItem): CharacterGe
   hidden: item.hidden ?? false,
 });
 
-export const buildCharacterFormulaContext = (character: CharacterData | null | undefined, immunities = new Set<string>()): Record<string, number> => {
+export const buildCharacterFormulaContext = (character: CharacterData | null | undefined, immunities = new Set<string>(), system?:CharacterSystem): Record<string, number> => {
   if (!character) return {};
+  character=withRules(character,system);
+  const stage=fatigue(character);
 
   const context: Record<string, number> = {};
   const mainAttrs = character.mainAttributes || [];
@@ -479,6 +483,10 @@ export const buildCharacterFormulaContext = (character: CharacterData | null | u
       { ...previousContext, ...skillValuesWithStatuses },
     );
 
+    if(character.core){
+      allValuesWithEffects.armor_max+=allValuesWithEffects.armor_base||0;
+      fatigueLimits(allValuesWithEffects,stage);
+    }
     bars.forEach(bar => {
       if (bar.id) {
         const barMode = getCharacterBarMode(bar);
@@ -517,6 +525,13 @@ export const buildCharacterFormulaContext = (character: CharacterData | null | u
       ));
     }
 
+    if(stage){
+      for(const [bar,attr] of [['bar_cap','ap_combat'],['bar_map','ap_movement'],['bar_rap','ap_reaction']]){
+        if(stage===1&&bar==='bar_rap')continue;
+        const current=bar+'_current';
+        allValuesWithEffects[current]=Math.min(allValuesWithEffects[current]||0,allValuesWithEffects[attr]||0);
+      }
+    }
     oxygenContext(allValuesWithEffects,bars||[]);
     ringValues(allValuesWithEffects,bars||[],charStatuses||[]);
     movementContext(allValuesWithEffects,bars||[],charStatuses);

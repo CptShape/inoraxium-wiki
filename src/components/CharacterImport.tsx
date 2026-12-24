@@ -1,3 +1,4 @@
+import {budget,type CharacterSystem} from '../lib/characterSystems';
 import { useRef, useState } from 'react';
 import { Download, FileUp, X } from 'lucide-react';
 import { applyCharacterPoints, numericMainStats, readCharacterBlueprint, type CharacterBlueprint } from '../lib/characterBlueprint';
@@ -7,7 +8,8 @@ import guide from '../../docs/blueprints/character-blueprints.md?url';
 
 const normalized = (name: string) => name.trim().toLowerCase();
 
-export function CharacterImport({ characters, close, create }: {
+export function CharacterImport({ characters, close, create, system }: {
+  system?:CharacterSystem;
   characters: CharacterData[];
   close: () => void;
   create: (template: CharacterData, blueprint: CharacterBlueprint, stats: NonNullable<CharacterData['mainAttributes']>) => Promise<void>;
@@ -24,6 +26,7 @@ export function CharacterImport({ characters, close, create }: {
     setConfirmed(false);
     try {
       const draft = readCharacterBlueprint(json);
+      if(system)draft.budget=budget(system,draft.level);
       setBlueprint(draft);
       const matching = characters.filter(c => normalized(c.name) === normalized(draft.template));
       if (!matching.some(c => c.id === templateId)) setTemplateId(matching.length === 1 ? matching[0].id : '');

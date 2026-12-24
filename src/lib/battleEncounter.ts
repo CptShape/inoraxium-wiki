@@ -135,7 +135,7 @@ export function combatSnapshot(character: CharacterData): CombatSnapshot {
       ac: attribute(['ac', 'armor_class', 'armor class', 'armour class'], context.ac ?? 0),
       armorType: Math.max(0, Math.min(4, Math.trunc(attribute(['armor_type', 'armor_weight', 'armor type', 'armor weight', 'armour type'], 0)))),
     },
-    wis: context.wis_mod ?? 0,
+    wis: context.initiative_base ?? context.wis_mod ?? 0,
     initiativeBonus: initiativeEffects(character).bonus + (context.initiative ?? 0) + (!hasInitiative && initiativeAlias ? context[initiativeAlias.id] ?? 0 : 0),
   };
 }

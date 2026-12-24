@@ -59,7 +59,7 @@ export function focusExpires(bars:CharacterBar[],statuses:CharacterStatus[],minu
   const count=statuses.filter(s=>tagged(s,'Heightened Focus')&&Number(s.duration)<=minutes).length;
   if(!count)return bars;
   return bars.map(b=>b.id==='bar_exhaustion'&&Number.isFinite(Number(b.currentValue))?
-    {...b,currentValue:String(Number(b.currentValue)+count)}:b);
+    {...b,currentValue:String(Math.min(Number(b.maxValue)||4,Number(b.currentValue)+count)),recoveryRests:0}:b);
 }
 
 export type Hit={armor:number;hp:number;id:string};

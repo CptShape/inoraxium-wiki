@@ -102,7 +102,10 @@ export function targets(sheet: Sheet): Target[] {
       ...(bar.id==='bar_cap'?{collar:has(sheet.statuses,'No Howl'),opportunity:sheet.inCombat&&has(sheet.statuses,'Opportunity')&&!has(sheet.statuses,'Opportunity Spent'),hungry:has(sheet.statuses,'Hunger'),insatiable:has(sheet.statuses,'Insatiable'),phasing:has(sheet.statuses,'Phasing'),ageBonus:(has(sheet.statuses,'Form Affinity')?2:0)+(has(sheet.statuses,'Age Affinity')?1:0),hit:lastHit(sheet),ringLocked:has(sheet.statuses,'Ring Exhausted'),combat:sheet.inCombat,chain:sheet.spells.flatMap(s=>s.actions||[]).find(a=>a.grantNotes)?.sequence}:{}),
       ...((bar.id==='bar_hp'||bar.name.trim().toLowerCase()==='hp')?{conModifier:sheet.values.con_mod,shapeLocked:has(sheet.statuses,'Shape Lock'),guard:has(sheet.statuses,'Aerofall Guard'),sprint:has(sheet.statuses,'Sandevistan'),hasCore:!!hasCore(sheet),silent:has(sheet.statuses,'Silence'),ray:has(sheet.statuses,'Tempting Ray'),inside:has(sheet.statuses,'Corpse Vessel'),critical:has(sheet.statuses,'Corpse Critical'),overlook:has(sheet.statuses,'Overlook'),speech,storedBonus,decay:has(sheet.statuses,'Decay'),corrosion:has(sheet.statuses,'Armor Corrosion')&&!sheet.tags?.includes('Cüce metali'),disarmed:has(sheet.statuses,'Disarmed'),noAttack:sheet.tags?.includes('Kanıbozuk')&&has(sheet.statuses,'Restraint'),mist:has(sheet.statuses,"Mist"),recharge:has(sheet.statuses,"Wayfinder Recharge"),offline:has(sheet.statuses,'Coils Offline'),poxVision:has(sheet.statuses,'Pox-Seer'),sanctumBlock:!sheet.tags?.includes('İmparatorluk toprakları')?'Tags · İmparatorluk toprakları gerekli.':
         has(sheet.statuses,'Silence')||has(sheet.statuses,'Unconscious')||sheet.statuses.some(s=>s.active!==false&&s.spellLevel===4)?'Susturulma, baygınlık veya 4. seviye büyü ışınlanmayı engelliyor.':''}:{}),
-      kind: 'bar' as const, id: bar.id, name: bar.name, base: numberValue(bar.currentValue),
+      kind: 'bar' as const, id: bar.id, name: bar.name,
+      base: sheet.values.bar_exhaustion_current>0 && 'level_mod' in sheet.values &&
+        (['bar_cap','bar_map'].includes(bar.id)||bar.id==='bar_rap'&&sheet.values.bar_exhaustion_current>1)
+        ? Math.min(numberValue(bar.currentValue),sheet.values[bar.id+'_reset']??Infinity) : numberValue(bar.currentValue),
       value: sheet.values[bar.id + '_current'] ?? numberValue(bar.currentValue),
       max: movementPenalty(sheet.statuses)&&bar.id==='bar_map'?sheet.values[bar.id+'_max']??sheet.values[bar.id+'_reset']:(bar.mode === 'resource' || !bar.maxValue ? undefined : sheet.values[bar.id + '_max'] ?? numberValue(bar.maxValue)),
     })),
@@ -518,6 +521,8 @@ export function resolvesAction(action: CharacterAction) {
 export function previewAction(entry: Entry, action: CharacterAction, choices: Target[], inCombat = true, count = 1):{reason:string;changes:Map<string,number>} {
   const changes = new Map<string, number>();
   const blocked = (reason: string) => ({ reason, changes: new Map<string, number>() });
+  if(inCombat&&choices.some(t=>t.kind==='bar'&&t.id==='bar_exhaustion'&&t.base>=3)&&choices.some(t=>t.id==='level_mod'))
+    return blocked('Exhaustion • Baygınken eylem kullanılamaz.');
   if(isAutomation(action.automation)&&(action.mechanic==='reload'||action.options?.length||action.spend||action.automation?.costs?.some?.(r=>r?.scale)||action.automation?.gains?.some?.(r=>r?.scale))){
     if(action.options?.length){
       const modes=action.options.map((_,i)=>previewAction(entry,prepareAction(action,choices,i),choices,inCombat,count));

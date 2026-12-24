@@ -1,3 +1,4 @@
+import {recover,fatigue} from './exhaustion';
 import {bladeClone,potionRules,rememberHit,lastHit,writeHit,type Hit} from './polymorph';
 import {equipmentFailure,hasCore,revealMist} from './engineer';
 import {interceptMessage} from './gearActions';
@@ -524,6 +525,11 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
       const heal=op.kind==='healPercent'?Math.floor(currentHp.max*amount/100):amount;
       const gain=Math.max(0,Math.min(heal,currentHp.max-currentHp.current));
       set('hp',currentHp.current+gain);
+      if(op.spell&&amount>0&&fatigue(sheet)&&sheet.bars){
+        const before=fatigue(sheet);
+        sheet={...sheet,bars:recover(sheet.bars,Math.max(1,op.level||1))};
+        if(before!==fatigue(sheet))messages.push('Exhaustion kalktı');
+      }
       messages.push('+'+gain+' HP');
     } else if(op.kind==='armorPercent'){
       const gain=Math.max(0,Math.min(armor.max-armor.current,Math.floor(armor.max*amount/100)));

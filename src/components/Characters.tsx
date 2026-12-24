@@ -1,21 +1,26 @@
+import {CoreAttributes,Lineage,SystemPicker} from './CoreAttributes';
+import {SystemPanel} from './SystemPanel';
+import {bindCore,coreIds,coreBars,levelOf,mainIds,profileFor,withRules,type CoreProfile,type CharacterSystem} from '../lib/characterSystems';
+import {recover} from '../lib/exhaustion';
+import {useSystems} from '../lib/characterSystemStore';
+import {buildCharacterFormulaContext} from '../lib/characterContext';
 import {askImmunity} from './ImmunityDialog';
 import {immunityReason,matchingImmunities} from '../lib/statusImmunity';
 import {ensurePotionFolders} from '../lib/inventoryFolders';
 import {CombatTags} from './CombatTags';
-import {expireNotes,has,suppressed,oxygenContext,movementContext,movementPenalty,spellLevel,mentalMode,tagsOf,bestStat,warning} from '../lib/combatRules';
+import {expireNotes,has,movementPenalty,spellLevel,mentalMode,tagsOf,bestStat,warning} from '../lib/combatRules';
 import {formulaRange} from '../lib/actionPreview';
-import {applyArmorSuppression} from '../lib/battleStart';
 import {DeathRuleEditor} from './EventEditor';
 import { copyCombos, copyPins, type ActionCombo } from '../lib/actionCombos';
 import { useLiveSheet } from '../lib/useLiveSheet';
 import type { SheetEdit } from '../lib/sheetEdit';
-import { immune, resistanceLabel, afterResistance } from '../lib/resistance';
+import { resistanceLabel, afterResistance } from '../lib/resistance';
 import { ResistanceList } from './ResistanceList';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Roster, defaultFilter, PlayDesk, Portrait, ActionButtons, actionTitle, actionKey, type CastReport, type ActionRef } from './CharacterDesk';
 import { BattleStartDialog, RollCounters } from './BattleStartDialog';
 import {sinSleep} from '../lib/sinomorph';
-import {focusExpires,potionRules,ringValues} from '../lib/polymorph';
+import {focusExpires,potionRules} from '../lib/polymorph';
 import {hasCore,resetDay,equipmentFailure,rewardStock,endEngineerBattle,hookDamage,movementSpend} from '../lib/engineer';
 import {applyEffects} from '../lib/battleEvents';
 import {boundSword,checkCurse,equipUpdate} from '../lib/gearActions';
@@ -837,6 +842,12 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
   const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
   const [rosterFilter, setRosterFilter] = useState(defaultFilter);
   const [folder, setFolder] = useState<FolderScope>(ALL_FOLDERS);
+  const systems=useSystems();
+  const managed=systems.filter(s=>isAdmin||!!userId&&s.dmIds.includes(userId));
+  const [rulesPanel,setRulesPanel]=useState(false);
+  const [picker,setPicker]=useState<'new'|'copy'|'import'>();
+  const [importSystem,chooseImport]=useState<CharacterSystem>();
+  const [core,setCore]=useState<CoreProfile>();
   const [characterImport, setCharacterImport] = useState(false);
   const roster = useCharacterRoster(embeddedMode ? null : userId);
   useEffect(() => { setFolder(ALL_FOLDERS); setCharacterImport(false); }, [userId]);
@@ -929,9 +940,9 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
   const [charTagInput, setCharTagInput] = useState('');
   
   const [mainAttrs, setMainAttrs] = useState<CustomAttribute[]>([]);
-  const [secondaryAttrs, setSecondaryAttrs] = useState<CustomAttribute[]>([]);
+  const [storedSecondary, setSecondaryAttrs] = useState<CustomAttribute[]>([]);
   const [skills, setSkills] = useState<SkillAttribute[]>([]);
-  const [otherAttrs, setOtherAttrs] = useState<CustomAttribute[]>([]);
+  const [storedOther, setOtherAttrs] = useState<CustomAttribute[]>([]);
   const [resistances, setResistances] = useState<CustomAttribute[]>([]);
   const [bars, setBars] = useState<CharacterBar[]>([]);
   const [openBarSettingsId, setOpenBarSettingsId] = useState<string | null>(null);
@@ -994,12 +1005,22 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
   const [expandedBackstory, setExpandedBackstory] = useState(false);
   const [expandedNotes, setExpandedNotes] = useState(false);
   const [showPortraitPicker, setShowPortraitPicker] = useState(false);
-  const [modFormula, setModFormula] = useState<string>('rounddown((@value - 10) / 2)');
+  const [storedMod, setModFormula] = useState<string>('rounddown((@value - 10) / 2)');
   const [showModOptions, setShowModOptions] = useState<boolean>(false);
   const [sheetDiceMacros, setSheetDiceMacros] = useState<CharacterDiceMacro[]>(DEFAULT_CHARACTER_DICE_STATE.macros);
   const [diceMacroFolders, setDiceMacroFolders] = useState<CharacterEntryFolder[]>([]);
   const [activeMacroCategoryId, setActiveMacroCategoryId] = useState<MacroSheetSubTab>('main');
   const [collapsedDiceMacroFolders, setCollapsedDiceMacroFolders] = useState<string[]>([]);
+  const system=systems.find(s=>s.id===selectedCharacter?.systemId);
+  const bound=React.useMemo(()=>selectedCharacter&&core&&system?bindCore({...selectedCharacter,
+    mainAttributes:mainAttrs,secondaryAttributes:storedSecondary,otherAttributes:storedOther},system,core):undefined,
+    [selectedCharacter,core,system,mainAttrs,storedSecondary,storedOther]);
+  const secondaryAttrs=bound?.secondaryAttributes??storedSecondary;
+  const otherAttrs=bound?.otherAttributes??storedOther;
+  const modFormula=bound?.modifierFormula??storedMod;
+  const protectedId=(id:string)=>!!core&&coreIds.has(id);
+  const protectedBar=(id:string)=>!!core&&coreBars.has(id);
+  const changeBar=(id:string,value:string)=>setBars(prev=>prev.map(b=>b.id===id?{...b,currentValue:value,...(id==='bar_exhaustion'?{recoveryRests:0}:{})}:b));
   const [charScripts, setCharScripts] = useState<CharacterScript[]>([]);
   const [scriptFolders, setScriptFolders] = useState<CharacterEntryFolder[]>([]);
   const [activeScriptCategoryId, setActiveScriptCategoryId] = useState<ScriptSheetSubTab>('main');
@@ -1176,6 +1197,8 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
   const [hydratedId, setHydratedId] = useState('');
   const hydrate = (selectedCharacter:CharacterData, fields?:Set<keyof CharacterData>) => {
     if (!fields) setHydratedId(selectedCharacter.id);
+    selectedCharacter=withRules(selectedCharacter);
+    if(!fields||fields.has('core')||fields.has('systemId'))setCore(selectedCharacter.core);
     if (!fields || fields.has('name')) setEditName(selectedCharacter.name);
     if (!fields || fields.has('race')) setEditRace(selectedCharacter.race);
     if (!fields || fields.has('className')) setEditClass(selectedCharacter.className);
@@ -1449,6 +1472,11 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
 
   const applyAttributePresetJson = (raw: string) => {
     const parsed = JSON.parse(raw) as Partial<CharacterAttributePreset>;
+    if(core&&system&&selectedCharacter){
+      const normalized=bindCore({...selectedCharacter,...parsed,core},system,core);
+      Object.assign(parsed,{mainAttributes:normalized.mainAttributes,secondaryAttributes:normalized.secondaryAttributes,
+        otherAttributes:normalized.otherAttributes,bars:normalized.bars,modifierFormula:normalized.modifierFormula});
+    }
     setMainAttrs(Array.isArray(parsed.mainAttributes) ? parsed.mainAttributes : []);
     setSecondaryAttrs(Array.isArray(parsed.secondaryAttributes) ? parsed.secondaryAttributes : []);
     setSkills(Array.isArray(parsed.skills) ? parsed.skills : []);
@@ -1563,308 +1591,10 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     return localContext;
   };
 
-  const getCharacterContext = (immunities = new Set<string>()) => {
-    const context: Record<string, number> = {};
-    const resistanceIds = new Set(resistances.map(attr => attr.id));
-    resistances.forEach(attr => { if (immune(attr.value)) immunities.add(attr.id); });
-    const baseAttrs = [...(mainAttrs || []), ...(secondaryAttrs || []), ...(otherAttrs || []), ...(resistances || [])];
-    const skillAttrs = skills || [];
-    const allAttrs = [...baseAttrs, ...skillAttrs];
-    const mainAttrIds = (mainAttrs || []).map(a => a.id).filter(Boolean);
-    const baseAttrIds = baseAttrs.map(a => a.id).filter(Boolean);
-    const skillIds = skillAttrs.map(a => a.id).filter(Boolean);
-    const attrIds = allAttrs.map(a => a.id).filter(Boolean);
-    const modIds = mainAttrIds.map(id => `${id}_mod`);
-
-    const applyStatusEffects = (
-      targetIds: string[],
-      baseValues: Record<string, number>,
-      sourceContext: Record<string, number>
-    ) => {
-      const nextValues = { ...baseValues };
-      const effectBuckets: Record<string, number[]> = {};
-
-      [...charStatuses,...features].forEach(status => {
-        if ('group' in status?status.active===false:suppressed(status,charStatuses,charTags,charInventory)) return;
-        const statusLocalContext = getLocalVariableContext(status.localVariables, sourceContext);
-        (status.effects || []).forEach(effect => {
-          if(effect.requiredTag&&!charTags.includes(effect.requiredTag))return;
-          if (effect.effectType && effect.effectType !== 'attribute') return;
-          if ((effect.active ?? true) && effect.targetId && targetIds.includes(effect.targetId)) {
-            if (resistanceIds.has(effect.targetId) && immune(effect.value)) { immunities.add(effect.targetId); return; }
-            const effVal = evalCharFormula(effect.value || '0', sourceContext, statusLocalContext);
-            if (!effectBuckets[effect.targetId]) effectBuckets[effect.targetId] = [];
-            effectBuckets[effect.targetId].push(effVal);
-          }
-        });
-
-        (status.actions || []).forEach(action => {
-          (action.effects || []).forEach(effect => {
-            if (effect.effectType && effect.effectType !== 'attribute') return;
-            if ((effect.active ?? true) && effect.targetId && targetIds.includes(effect.targetId)) {
-              if (resistanceIds.has(effect.targetId) && immune(effect.value)) { immunities.add(effect.targetId); return; }
-              const effVal = evalCharFormula(effect.value || '0', sourceContext, statusLocalContext);
-              if (!effectBuckets[effect.targetId]) effectBuckets[effect.targetId] = [];
-              effectBuckets[effect.targetId].push(effVal);
-            }
-          });
-        });
-      });
-
-      Object.entries(effectBuckets).forEach(([targetId, values]) => {
-        nextValues[targetId] = applyAttributeEffectValue(targetId, nextValues[targetId] || 0, values);
-      });
-
-      return nextValues;
-    };
-
-    const applyInventoryEffects = (
-      targetIds: string[],
-      baseValues: Record<string, number>,
-      sourceContext: Record<string, number>
-    ) => {
-      const nextValues = { ...baseValues };
-      const effectBuckets: Record<string, number[]> = {};
-
-      (charInventory || []).forEach(item => {
-        if (!item.equipped||gearDisabled(item,charStatuses)) return;
-        const itemLocalContext = getLocalVariableContext(item.localVariables, sourceContext);
-
-        (item.effects || []).forEach(effect => {
-          if(effect.requiredTag&&!charTags.includes(effect.requiredTag))return;
-          if (effect.effectType && effect.effectType !== 'attribute') return;
-          if ((effect.active ?? true) && effect.targetId && targetIds.includes(effect.targetId)) {
-            if (resistanceIds.has(effect.targetId) && immune(effect.value)) { immunities.add(effect.targetId); return; }
-            const effVal = evalCharFormula(effect.value || '0', sourceContext, itemLocalContext);
-            if (!effectBuckets[effect.targetId]) effectBuckets[effect.targetId] = [];
-            effectBuckets[effect.targetId].push(effVal);
-          }
-        });
-
-        (item.actions || []).forEach(action => {
-          (action.effects || []).forEach(effect => {
-            if (effect.effectType && effect.effectType !== 'attribute') return;
-            if ((effect.active ?? true) && effect.targetId && targetIds.includes(effect.targetId)) {
-              if (resistanceIds.has(effect.targetId) && immune(effect.value)) { immunities.add(effect.targetId); return; }
-              const effVal = evalCharFormula(effect.value || '0', sourceContext, itemLocalContext);
-              if (!effectBuckets[effect.targetId]) effectBuckets[effect.targetId] = [];
-              effectBuckets[effect.targetId].push(effVal);
-            }
-          });
-        });
-      });
-
-      (charGeneralItems || []).map(normalizeGeneralItem).forEach(item => {
-        if (!item.equipped) return;
-        const itemLocalContext = getLocalVariableContext(item.localVariables, sourceContext);
-
-        (item.effects || []).forEach(effect => {
-          if (effect.effectType && effect.effectType !== 'attribute') return;
-          if ((effect.active ?? true) && effect.targetId && targetIds.includes(effect.targetId)) {
-            if (resistanceIds.has(effect.targetId) && immune(effect.value)) { immunities.add(effect.targetId); return; }
-            const effVal = evalCharFormula(effect.value || '0', sourceContext, itemLocalContext);
-            if (!effectBuckets[effect.targetId]) effectBuckets[effect.targetId] = [];
-            effectBuckets[effect.targetId].push(effVal);
-          }
-        });
-
-        (item.actions || []).forEach(action => {
-          (action.effects || []).forEach(effect => {
-            if (effect.effectType && effect.effectType !== 'attribute') return;
-            if ((effect.active ?? true) && effect.targetId && targetIds.includes(effect.targetId)) {
-              if (resistanceIds.has(effect.targetId) && immune(effect.value)) { immunities.add(effect.targetId); return; }
-              const effVal = evalCharFormula(effect.value || '0', sourceContext, itemLocalContext);
-              if (!effectBuckets[effect.targetId]) effectBuckets[effect.targetId] = [];
-              effectBuckets[effect.targetId].push(effVal);
-            }
-          });
-        });
-      });
-
-      (charSpells || []).forEach(spell => {
-        const spellLocalContext = getLocalVariableContext(spell.localVariables, sourceContext);
-        (spell.actions || []).forEach(action => {
-          (action.effects || []).forEach(effect => {
-            if (effect.effectType && effect.effectType !== 'attribute') return;
-            if ((effect.active ?? true) && effect.targetId && targetIds.includes(effect.targetId)) {
-              if (resistanceIds.has(effect.targetId) && immune(effect.value)) { immunities.add(effect.targetId); return; }
-              const effVal = evalCharFormula(effect.value || '0', sourceContext, spellLocalContext);
-              if (!effectBuckets[effect.targetId]) effectBuckets[effect.targetId] = [];
-              effectBuckets[effect.targetId].push(effVal);
-            }
-          });
-        });
-      });
-
-      Object.entries(effectBuckets).forEach(([targetId, values]) => {
-        nextValues[targetId] = applyAttributeEffectValue(targetId, nextValues[targetId] || 0, values);
-      });
-
-      return nextValues;
-    };
-
-    const MAX_PASSES = 12;
-
-    attrIds.forEach((id) => {
-      context[id] = 0;
-    });
-    modIds.forEach((id) => {
-      context[id] = 0;
-    });
-    (bars || []).forEach((bar) => {
-      if (bar.id) {
-        context[`${bar.id}_current`] = 0;
-        if (getBarMode(bar) === 'resource') {
-          context[`${bar.id}_reset`] = 0;
-        } else {
-          context[`${bar.id}_max`] = 0;
-        }
-      }
-    });
-
-    for (let pass = 0; pass < MAX_PASSES; pass += 1) {
-      const previousContext = { ...context };
-      const nextContext: Record<string, number> = {};
-
-      baseAttrs.forEach(attr => {
-        if (attr.id) {
-          nextContext[attr.id] = immunities.has(attr.id) ? 100 : evalCharFormula(attr.value || '0', previousContext);
-        }
-      });
-
-      const attributesWithStatuses = applyStatusEffects(
-        baseAttrIds,
-        nextContext,
-        { ...previousContext, ...nextContext }
-      );
-
-      const attributesWithItemEffects = applyInventoryEffects(
-        baseAttrIds,
-        attributesWithStatuses,
-        { ...previousContext, ...attributesWithStatuses }
-      );
-
-      immunities.forEach(id => { attributesWithItemEffects[id] = 100; });
-      mainAttrIds.forEach(attrId => {
-        const attrValue = attributesWithItemEffects[attrId] || 0;
-        const formula = (modFormula || 'Math.floor((@value - 10) / 2)').replace(/@value/g, attrValue.toString());
-        attributesWithItemEffects[`${attrId}_mod`] = evalCharFormula(formula, {
-          ...previousContext,
-          ...attributesWithItemEffects,
-        });
-      });
-
-      const withModStatuses = applyStatusEffects(
-        modIds,
-        attributesWithItemEffects,
-        { ...previousContext, ...attributesWithItemEffects }
-      );
-
-      const withModItemEffects = applyInventoryEffects(
-        modIds,
-        withModStatuses,
-        { ...previousContext, ...withModStatuses }
-      );
-
-      skillAttrs.forEach((skill) => {
-        if (!skill.id) return;
-        const legacyBaseValue = evalCharFormula(skill.value || '0', {
-          ...previousContext,
-          ...withModItemEffects,
-        });
-        const linkedModifierValue = skill.linkedMainAttributeId
-          ? withModItemEffects[`${skill.linkedMainAttributeId}_mod`] ?? 0
-          : 0;
-        const baseValue = legacyBaseValue + linkedModifierValue;
-        const proficiencyValue = withModItemEffects.proficiency ?? 0;
-        const mode = skill.proficiencyMode || 'none';
-        const proficiencyBonus = mode === 'half'
-          ? Math.floor(proficiencyValue / 2)
-          : mode === 'proficient'
-            ? proficiencyValue
-            : mode === 'expertise'
-              ? proficiencyValue * 2
-              : 0;
-        withModItemEffects[skill.id] = applyAttributeEffectValue(
-          skill.id,
-          baseValue,
-          proficiencyBonus !== 0 ? [proficiencyBonus] : [],
-        );
-      });
-
-      const skillValuesWithStatuses = applyStatusEffects(
-        skillIds,
-        withModItemEffects,
-        { ...previousContext, ...withModItemEffects }
-      );
-
-      const allValuesWithEffects = applyInventoryEffects(
-        skillIds,
-        skillValuesWithStatuses,
-        { ...previousContext, ...skillValuesWithStatuses }
-      );
-
-      (bars || []).forEach(bar => {
-        if (bar.id) {
-          const barMode = getBarMode(bar);
-          const baseCurrentId = `${bar.id}_current`;
-          allValuesWithEffects[baseCurrentId] = evalCharFormula(bar.currentValue || '0', {
-            ...previousContext,
-            ...allValuesWithEffects,
-          });
-          if (barMode === 'resource') {
-            allValuesWithEffects[`${bar.id}_reset`] = evalCharFormula(bar.resetValue || '0', {
-              ...previousContext,
-              ...allValuesWithEffects,
-            });
-          } else {
-            allValuesWithEffects[`${bar.id}_max`] = evalCharFormula(bar.maxValue || '0', {
-              ...previousContext,
-              ...allValuesWithEffects,
-            });
-          }
-        }
-      });
-
-      const resourceBarCurrentIds = (bars || [])
-        .filter(bar => bar.id && getBarMode(bar) === 'resource')
-        .map(bar => `${bar.id}_current`);
-      if (resourceBarCurrentIds.length > 0) {
-        const resourceValuesWithStatuses = applyStatusEffects(
-          resourceBarCurrentIds,
-          allValuesWithEffects,
-          { ...previousContext, ...allValuesWithEffects }
-        );
-        Object.assign(allValuesWithEffects, applyInventoryEffects(
-          resourceBarCurrentIds,
-          resourceValuesWithStatuses,
-          { ...previousContext, ...resourceValuesWithStatuses }
-        ));
-      }
-
-      oxygenContext(allValuesWithEffects,bars);
-      ringValues(allValuesWithEffects,bars,charStatuses);
-      movementContext(allValuesWithEffects,bars,charStatuses);
-      applyArmorSuppression(allValuesWithEffects,bars||[],charStatuses);
-      const nextKeys = new Set([...Object.keys(context), ...Object.keys(allValuesWithEffects)]);
-      let hasChanged = false;
-
-      nextKeys.forEach((key) => {
-        const prevValue = previousContext[key] ?? 0;
-        const nextValue = allValuesWithEffects[key] ?? 0;
-        context[key] = nextValue;
-        if (Math.abs(nextValue - prevValue) > 0.0001) {
-          hasChanged = true;
-        }
-      });
-
-      if (!hasChanged) {
-        break;
-      }
-    }
-
-    return context;
-  };
+  const getCharacterContext = (immunities = new Set<string>()) =>
+    buildCharacterFormulaContext({...selectedCharacter,core,mainAttributes:mainAttrs,secondaryAttributes:secondaryAttrs,
+      otherAttributes:otherAttrs,skills,resistances,bars,features,tags:charTags,statuses:charStatuses,
+      inventory:charInventory,generalItems:charGeneralItems,spells:charSpells,modifierFormula:modFormula} as CharacterData,immunities);
 
   const rollModifier = charStatuses.reduce((sum, status) =>
     sum + (status.active !== false && Number.isFinite(status.rollModifier) ? status.rollModifier! : 0), 0);
@@ -2629,6 +2359,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     });
     applyActionReplenish(['short-rest']);
     resetResourceBars('short-rest');
+    if(core)setBars(prev=>recover(prev,'short-rest'));
     if(has(charStatuses,'Sandevistan'))setBars(ss=>ss.map(b=>b.id==='bar_pressure'&&Number(b.currentValue)<10?{...b,currentValue:'10'}:b));
     setScriptTriggerEvent(createScriptTriggerEvent('short-rest'));
   };
@@ -2652,6 +2383,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     setCharSpells(resetDay);
     applyActionReplenish(['short-rest', 'long-rest']);
     resetResourceBars('long-rest');
+    if(core)setBars(prev=>recover(prev,'long-rest'));
     if(minutes>=360&&charSpells.some(s=>s.actions?.some(a=>a.mechanic==='evolution')))setBars(current=>sinSleep({...selectedCharacter,bars:current,spells:charSpells,statuses:charStatuses,secondaryAttributes:secondaryAttrs} as CharacterData).bars||current);
     if(hasCore({inventory:charInventory,statuses:charStatuses}))setBars(ss=>ss.map(b=>b.id==='bar_pressure'?{...b,currentValue:'20'}:
       b.id==='bar_map'&&has(charStatuses,'Sandevistan')?{...b,currentValue:String(Math.max(0,Number(b.currentValue)-5))}:b));
@@ -3665,10 +3397,6 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     getAllSheetAttributes().find((attr) => attr.id === attributeId)
   );
 
-  const getAttributeCalculationType = (attributeId: string): AttributeCalculationType => (
-    getAttributeDefinitionById(attributeId)?.calculationType || DEFAULT_ATTRIBUTE_CALCULATION_TYPE
-  );
-
   const resolveAttributeValueLabel = (attributeId: string, rawValue: number) => {
     const definition = getAttributeDefinitionById(attributeId);
     if (!definition) return `${rawValue}`;
@@ -3689,23 +3417,6 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     if (bars.some((bar) => bar.id === normalizedId)) return `sheet-bar-${normalizedId}`;
     return '';
   };
-
-  const applyAttributeEffectValue = (
-    targetId: string,
-    baseValue: number,
-    contributions: number[],
-  ) => {
-    const calculationType = getAttributeCalculationType(targetId);
-    if (calculationType === 'override-highest') {
-      return baseValue + (contributions.length > 0 ? Math.max(...contributions) : 0);
-    }
-    if (calculationType === 'override-lowest') {
-      return baseValue + (contributions.length > 0 ? Math.min(...contributions) : 0);
-    }
-    return baseValue + contributions.reduce((sum, contribution) => sum + contribution, 0);
-  };
-
-
 
   const exportAttributePreset = () => {
     const payload: CharacterAttributePreset = {
@@ -6587,7 +6298,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     }
   };
 
-  const handleCreate = async () => {
+  const handleCreate = async (s:CharacterSystem) => {
     if (!userId || userId === 'guest') {
       window.alert('Please sign in before creating a character so it can be saved to Firestore.');
       return;
@@ -6598,7 +6309,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
       id,
       name: 'New Hero',
       race: 'Human',
-      className: 'Vanguard',
+      className: '',
       age: '',
       bodyAge: '',
       mentalAge: '',
@@ -6649,6 +6360,12 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
       createdAt: Date.now(),
     };
 
+    Object.assign(newChar,bindCore(newChar,s));
+    const start=buildCharacterFormulaContext(newChar,new Set(),s);
+    for(const b of newChar.bars||[]){
+      if(b.id==='bar_hp'||b.id==='bar_armor'||b.mode==='resource')
+        b.currentValue=String(start[b.id+(b.mode==='resource'?'_reset':'_max')]??0);
+    }
     const saveResult = await saveCharacter(newChar);
     if (!saveResult.remoteSaved) {
       const message = saveResult.remoteSkipped
@@ -6716,6 +6433,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     template: CharacterData,
     blueprint?: CharacterBlueprint,
     mainStats?: CustomAttribute[],
+    targetSystem?:CharacterSystem,
   ) => {
     if (!userId || userId === 'guest') {
       window.alert('Please sign in before creating a character so it can be saved to Firestore.');
@@ -6732,8 +6450,8 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     const newChar: CharacterData = {
       id,
       name: blueprint?.name ?? `${template.name || 'Character'} Copy`,
-      race: blueprint?.race ?? '',
-      className: blueprint?.className ?? '',
+      race: blueprint?.race ?? template.race,
+      className: blueprint?.className ?? template.className,
       ...(blueprint ? { category: blueprint.category, level: blueprint.level } : {}),
       age: blueprint?.age ?? '',
       bodyAge: '',
@@ -6875,6 +6593,12 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
       }
     }
 
+    const destination=targetSystem??systems.find(s=>s.id===template.systemId);
+    if(destination){
+      const level=blueprint?.level??levelOf(template,destination.startLevel);
+      const p=!blueprint&&template.systemId===destination.id&&template.core?structuredClone(template.core):profileFor({...newChar,secondaryAttributes:[],level},destination);
+      Object.assign(newChar,bindCore(newChar,destination,p,level));
+    }
     const saveResult = await saveCharacter(newChar);
     if (!saveResult.remoteSaved) {
       const message = saveResult.remoteSkipped
@@ -6896,7 +6620,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
   };
 
   const handleCreateFromSelected = () => {
-    if (selectedCharacter) void createFromTemplate(selectedCharacter);
+    if (selectedCharacter) setPicker('copy');
   };
 
   const spreadsheetTimers = useRef(new Map<string,number>());
@@ -6905,8 +6629,9 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     embedded:embeddedSheet, temporary:saveEmbeddedTemporary ?? saveBattleEdit,
     draft:selectedCharacter ? {
       name: editName.trim() || selectedCharacter.name,
-      race: editRace.trim() || selectedCharacter.race,
-      className: editClass.trim() || selectedCharacter.className,
+      ...(core?{core,level:bound?.level??selectedCharacter.level}:{}),
+      race: bound?.race??(editRace.trim() || selectedCharacter.race),
+      className: bound?.className??(editClass.trim() || selectedCharacter.className),
       category: editCategory || undefined,
       age: editAge,
       bodyAge: editBodyAge,
@@ -6960,7 +6685,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
     } : {},
     receive:(data,fields)=>{
       hydrate(structuredClone(data),fields);
-      if (fields.has('controlUserIds') || fields.has('viewUserIds') || fields.has('userId')) setSelectedCharacter(data);
+      if (fields.has('systemId') || fields.has('controlUserIds') || fields.has('viewUserIds') || fields.has('userId')) setSelectedCharacter(data);
     },
     cache:data=>setCharacters(prev=>prev.map(c=>c.id===data.id ? data : c)),
     afterCommit:(updated,before,fields)=>{
@@ -9260,10 +8985,12 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                   />
                   <input
                     type="text"
-                    value={attr.id}
+                    value={attr.id} readOnly={protectedId(attr.id)}
                     onChange={(e) => {
                       const next = [...items];
-                      next[actualIndex].id = e.target.value.replace(/[^a-zA-Z0-9_-]/g, '');
+                      const id=e.target.value.replace(/[^a-zA-Z0-9_-]/g, '');
+                              if(protectedId(id)||protectedBar(id)||core&&mainIds.some(k=>id===k+'_mod'))return;
+                              next[actualIndex]={...next[actualIndex],id};
                       setItems(next);
                     }}
                     className="bg-transparent text-xs font-mono text-emerald-400 focus:outline-none border-b border-transparent focus:border-amber-600/50 w-16"
@@ -9303,7 +9030,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                   >
                     <ArrowDown size={14} />
                   </button>
-                  <button
+                  <button disabled={protectedId(attr.id)} hidden={protectedId(attr.id)}
                     onClick={() => {
                       setItems(items.filter(item => item.id !== attr.id));
                       syncDisplayStatFavorite(attr.id, false);
@@ -9313,7 +9040,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                     <Trash2 size={14} />
                   </button>
                   </div>
-                  {renderAttributeOptionsEditor(attr, items, setItems, actualIndex)}
+                  {!protectedId(attr.id)&&renderAttributeOptionsEditor(attr, items, setItems, actualIndex)}
                   <div className="flex items-center justify-end">
                     {attr.id && renderAttributeHistory(attr.id)}
                   </div>
@@ -9353,7 +9080,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                   ) : (
                     <input
                       type="text"
-                      value={attr.value}
+                      value={attr.value} readOnly={protectedId(attr.id)&&!['armor_max','armor_type'].includes(attr.id)}
                       onChange={(e) => {
                         const next = [...items];
                         next[actualIndex].value = e.target.value;
@@ -9398,10 +9125,10 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
 
     return (
       <div ref={sheetRoot} className={`sheet-workspace w-full text-[15px] ${activeSheetTab === 'bio' && activeBioSubTab === 'sprites' ? 'character-sheet--sprites' : ''}`}>
-        {startingBattle && isCharacterOwner && <BattleStartDialog prompts={prompts} bars={bars} wis={finalContext.wis_mod} modifier={rollModifier}
+        {startingBattle && isCharacterOwner && <BattleStartDialog prompts={prompts} bars={bars} wis={finalContext.initiative_base??finalContext.wis_mod} modifier={rollModifier}
           cancel={()=>setStartingBattle(false)} begin={plan=>{
             if (inCombat || plan.error) return;
-            const initiative = executeCharacterMacro({id:'initiative',name:'Initiative',formula:plan.formula},
+            const initiative = executeCharacterMacro({id:'initiative',name:'Initiative',formula:core?plan.formula.replace('@wis_mod','@initiative_base'):plan.formula},
               finalContext,getCharacterReferenceIds());
             setStartingBattle(false);
             setBattle({...plan.battle,initiative:initiative.total});
@@ -9727,7 +9454,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
           {!embeddedMode && <button title="Back to List" aria-label="Back to List" onClick={() => setIsViewingSheet(false)}><ArrowLeft size={19}/></button>}
           {!(activeSheetTab === 'bio' && activeBioSubTab === 'gallery') && <Portrait url={portraitUrl} name={editName}/>}
           <div className="sheet-identity"><h2>{editName || selectedCharacter.name}</h2><span>{[
-            editRace, editClass, selectedCharacter.level && 'Level ' + selectedCharacter.level,
+            bound?.race??editRace, bound?.className??editClass, 'Level ' + (bound?.level??levelOf(selectedCharacter)),
             editCategory && CHARACTER_CATEGORIES[editCategory], selectedAccessRole,
           ].filter(Boolean).join(' · ')}</span></div>
           <div className="sheet-utility-actions">
@@ -10217,7 +9944,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
             <>
             <PlayUtilities key={selectedCharacter.id} character={selectedCharacter} sheet={sheet} choices={choices}
               testing={testing} toggle={()=>{setTesting(!testing);setCastReport(null);setActionNotice('');}}
-              editable={isCharacterOwner} temporary={temporary||selectedAccessRole==='Battle DM'} sync={live.status} restore={(data,keys)=>hydrate(data,keys)}
+              editable={isCharacterOwner} temporary={temporary||selectedAccessRole==='Battle DM'} sync={live.status} restore={(data,keys)=>hydrate({...data,systemId:selectedCharacter.systemId,core:data.core??core},keys)}
               combos={combos} values={finalContext} history={attributeEffectHistory} immune={immunities}
               attributes={[...mainAttrs,...mainAttrs.map(a=>({...a,id:a.id+'_mod',name:a.name+' MOD'})),...secondaryAttrs,...skills,...otherAttrs,...resistances]}/>
             <PlayDesk inventoryFolders={inventoryFolders} testing={testing} pins={pins} pin={isCharacterOwner ? setPins : undefined} combos={combos} changeCombos={isCharacterOwner ? setCombos : undefined} resistanceList={<ResistanceList rows={resistances.map(({id,name})=>({
@@ -10268,7 +9995,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                 )}
               </div>
               <h2 className="text-3xl font-bold text-amber-200 mb-1 text-center" style={{ fontFamily: "'Cinzel', serif" }}>{editName}</h2>
-              <p className="text-amber-500/70 text-lg mb-4 italic text-center">{editRace} • {editClass}</p>
+              <p className="text-amber-500/70 text-lg mb-4 italic text-center">{bound?.race??editRace} • {bound?.className??editClass}</p>
               <div className="mb-5 flex justify-center">
                 <button
                   onClick={openHomebrewCharacterSheet}
@@ -11891,7 +11618,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                       ))}
                     </div>
                     <button
-                      onClick={() => setShowModOptions(!showModOptions)}
+                      disabled={!!core} hidden={!!core} onClick={() => setShowModOptions(!showModOptions)}
                       className="p-1.5 text-amber-500 hover:text-amber-300 cursor-pointer"
                       title="Modifier Formula"
                     >
@@ -11906,7 +11633,10 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                   </div>
                 </div>
 
-                {showModOptions && (
+                {core&&system&&<CoreAttributes system={system} profile={core} change={setCore} disabled={!isCharacterOwner}
+                  level={bound?.level??1} levelChange={n=>setSecondaryAttrs(rows=>rows.map(a=>a.id==='level'?{...a,value:String(n)}:a))}
+                  stats={mainAttrs} bars={bars} setBar={changeBar} values={finalContext}/>}
+                {!core&&showModOptions && (
                   <div className="mb-4 p-3 bg-stone-900/80 border border-amber-800/30 rounded-lg">
                     <label className="block text-xs font-bold text-amber-500 mb-1">Modifier Formula (use @value for own value)</label>
                     <input
@@ -11947,10 +11677,12 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                           />
                           <input
                             type="text"
-                            value={attr.id}
+                            value={attr.id} readOnly={protectedId(attr.id)}
                             onChange={(e) => {
                               const next = [...mainAttrs];
-                              next[actualIndex].id = e.target.value.replace(/[^a-zA-Z0-9_-]/g, '');
+                              const id=e.target.value.replace(/[^a-zA-Z0-9_-]/g, '');
+                              if(protectedId(id)||protectedBar(id)||core&&mainIds.some(k=>id===k+'_mod'))return;
+                              next[actualIndex]={...next[actualIndex],id};
                               setMainAttrs(next);
                             }}
                             className="bg-transparent text-xs font-mono text-emerald-400 focus:outline-none border-b border-transparent focus:border-amber-600/50 w-16"
@@ -11990,7 +11722,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                           >
                             <ArrowDown size={14} />
                           </button>
-                          <button
+                          <button disabled={protectedId(attr.id)} hidden={protectedId(attr.id)}
                             onClick={() => {
                               setMainAttrs(mainAttrs.filter(item => item.id !== attr.id));
                               syncDisplayStatFavorite(attr.id, false);
@@ -12000,14 +11732,15 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                             <Trash2 size={14} />
                           </button>
                         </div>
-                        {renderAttributeOptionsEditor(attr, mainAttrs, setMainAttrs, actualIndex)}
+                        {!protectedId(attr.id)&&renderAttributeOptionsEditor(attr, mainAttrs, setMainAttrs, actualIndex)}
                         <div className="flex items-center justify-between">
                           <input
                             type="text"
                             value={attr.value}
                             onChange={(e) => {
                               const next = [...mainAttrs];
-                              next[actualIndex].value = e.target.value;
+                              if(core&&mainIds.includes(attr.id)&&(!/^[0-9]*$/.test(e.target.value)||!Number.isSafeInteger(Number(e.target.value))))return;
+                              next[actualIndex]={...attr,value:e.target.value};
                               setMainAttrs(next);
                             }}
                             className="bg-stone-900/60 border border-stone-800 rounded px-2 py-1 text-sm font-mono text-amber-100 w-24 focus:outline-none"
@@ -12124,10 +11857,12 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                             />
                             <input
                               type="text"
-                              value={bar.id}
+                              value={bar.id} readOnly={protectedBar(bar.id)}
                               onChange={(e) => {
                                 const next = [...bars];
-                                next[actualIndex].id = e.target.value.replace(/[^a-zA-Z0-9_-]/g, '');
+                                const id=e.target.value.replace(/[^a-zA-Z0-9_-]/g, '');
+                              if(protectedId(id)||protectedBar(id)||core&&mainIds.some(k=>id===k+'_mod'))return;
+                              next[actualIndex]={...next[actualIndex],id};
                                 setBars(next);
                               }}
                               className="bg-transparent text-xs font-mono text-emerald-400 focus:outline-none border-b border-transparent focus:border-amber-600/50 w-24"
@@ -12167,7 +11902,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                             >
                               <ArrowDown size={14} />
                             </button>
-                            <button
+                            <button disabled={protectedBar(bar.id)} hidden={protectedBar(bar.id)}
                               onClick={() => {
                                 setBars(bars.filter(item => item.id !== bar.id));
                                 syncDisplayStatFavorite(bar.id, false);
@@ -12183,7 +11918,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                               <div>
                                 <label className="block text-[11px] font-bold uppercase tracking-wider text-sky-300 mb-1">Bar Mode</label>
                                 <select
-                                  value={barMode}
+                                  value={barMode} disabled={protectedBar(bar.id)}
                                   onChange={(e) => {
                                     const nextMode = e.target.value as NonNullable<CharacterBar['mode']>;
                                     const next = [...bars];
@@ -12205,7 +11940,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                                 <div>
                                   <label className="block text-[11px] font-bold uppercase tracking-wider text-sky-300 mb-1">Reset On</label>
                                   <select
-                                    value={bar.resetTrigger || 'short-rest'}
+                                    value={bar.resetTrigger || 'short-rest'} disabled={protectedBar(bar.id)}
                                     onChange={(e) => {
                                       const next = [...bars];
                                       next[actualIndex].resetTrigger = e.target.value as NonNullable<CharacterBar['resetTrigger']>;
@@ -12276,6 +12011,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                                 }}
                                 value={bar.currentValue}
                                 onChange={(e) => {
+                                  if(core&&bar.id==='bar_exhaustion'){changeBar(bar.id,String(Math.max(0,Math.min(4,Math.trunc(Number(e.target.value)||0)))));return;}
                                   const next = [...bars];
                                   next[actualIndex]={...bar,currentValue:e.target.value};
                                   setBars(next);
@@ -12287,7 +12023,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                               <label className="block text-[11px] font-bold uppercase tracking-wider text-amber-500 mb-1">{barMode === 'resource' ? 'Reset Value' : 'Max Value'}</label>
                               <input
                                 type="text"
-                                value={barMode === 'resource' ? (bar.resetValue ?? '') : bar.maxValue}
+                                value={barMode === 'resource' ? (bar.resetValue ?? '') : bar.maxValue} readOnly={protectedBar(bar.id)}
                                 onChange={(e) => {
                                   const next = [...bars];
                                   if (barMode === 'resource') {
@@ -14704,14 +14440,22 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
           </div>
         </button>
       )}
+      {rulesPanel&&(isAdmin||managed.length>0)&&<SystemPanel admin={isAdmin} systems={managed} characters={characters} close={()=>setRulesPanel(false)}/>}
+      {picker&&<SystemPicker systems={systems} close={()=>setPicker(undefined)} title={picker==='copy'?'Karakteri kopyala':picker==='import'?'Karakteri içe aktar':'Yeni karakter'} select={s=>{
+        setPicker(undefined);
+        if(picker==='import'){chooseImport(s);setCharacterImport(true)}
+        else if(picker==='copy'&&selectedCharacter)void createFromTemplate(selectedCharacter,undefined,undefined,s);
+        else void handleCreate(s);
+      }}/>}
       {characterImport && userId && userId !== 'guest' &&
-        <CharacterImport characters={characters} close={() => setCharacterImport(false)} create={createFromTemplate}/>}
-      <Roster key={userId || 'guest'} characters={characters} favorites={favoriteIds} selected={selectedCharacter} choose={setSelectedCharacter}
+        <CharacterImport characters={characters} close={() => setCharacterImport(false)} system={importSystem} create={(c,b,a)=>createFromTemplate(c,b,a,importSystem)}/>}
+      <Roster key={userId || 'guest'} characters={characters.map(c=>withRules(c))} favorites={favoriteIds} selected={selectedCharacter} choose={setSelectedCharacter}
         open={character => { setSelectedCharacter(character); setIsViewingSheet(true); }}
         portrait={getCharacterPortraitDisplayUrl} canDelete={c => manageAll || canOwnCharacter(c) || canControlCharacter(c)}
         owned={canOwnCharacter} isAdmin={manageAll} favorite={handleToggleFav} remove={handleDelete} battle={handleAddToBattleTracker}
-        create={userId && userId !== 'guest' ? handleCreate : undefined}
-        importCharacter={userId && userId !== 'guest' ? () => setCharacterImport(true) : undefined}
+        create={userId && userId !== 'guest' ? ()=>setPicker('new') : undefined}
+        rules={isAdmin||managed.length?()=>setRulesPanel(true):undefined}
+        importCharacter={userId && userId !== 'guest' ? () => setPicker('import') : undefined}
         roster={roster} accountFolders={!!userId && userId !== 'guest'} folder={folder} chooseFolder={setFolder}
         sync={fetchAll} filter={rosterFilter} setFilter={setRosterFilter}>
           <small>{selectedAccessRole} · {selectedCharacter?.id.slice(0,8)}</small>
@@ -14721,6 +14465,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                   <label className="block text-xs font-bold uppercase tracking-wider text-amber-600 mb-1">Name</label>
                   <input value={editName} onChange={(e) => setEditName(e.target.value)} disabled={!isCharacterOwner} className="w-full bg-stone-900 border border-stone-700 rounded-lg px-3 py-2 text-sm text-amber-100 focus:outline-none focus:border-amber-500/50 disabled:opacity-60" />
                 </div>
+                {system&&core?<Lineage system={system} profile={core} change={setCore} disabled={!isCharacterOwner}/>:<>
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-amber-600 mb-1">Race</label>
                   <input value={editRace} onChange={(e) => setEditRace(e.target.value)} disabled={!isCharacterOwner} className="w-full bg-stone-900 border border-stone-700 rounded-lg px-3 py-2 text-sm text-amber-100 focus:outline-none focus:border-amber-500/50 disabled:opacity-60" placeholder="Human, Elf..." />
@@ -14729,6 +14474,7 @@ export const Characters: React.FC<CharactersProps> = ({ onBattleReroll,onBattleR
                   <label className="block text-xs font-bold uppercase tracking-wider text-amber-600 mb-1">Vocation / Class</label>
                   <input value={editClass} onChange={(e) => setEditClass(e.target.value)} disabled={!isCharacterOwner} className="w-full bg-stone-900 border border-stone-700 rounded-lg px-3 py-2 text-sm text-amber-100 focus:outline-none focus:border-amber-500/50 disabled:opacity-60" placeholder="Vanguard, Arcanist..." />
                 </div>
+                </>}
                 <label className="quick-category">Global category
                   <select value={editCategory} disabled={!isCharacterOwner}
                     onChange={e => setEditCategory(e.target.value as CharacterCategory | '')}>

@@ -4,12 +4,22 @@ import { readFileSync } from 'node:fs';
 const blueprint = JSON.parse(readFileSync('docs/blueprints/character-blueprints.md', 'utf8').split('```json')[1].split('```')[0]);
 
 test.beforeEach(async ({ page }) => {
+  await page.route('**/api/**',route=>route.fulfill({json:{success:true}}));
   await page.route('**/src/lib/auth.ts', route => route.fulfill({ contentType:'application/javascript', body:`
     export const authProvider = {
       getUid: () => localStorage.getItem('roster-test-uid') || 'guest',
       getDisplayName: () => 'QA', onAuthChange(cb) { cb({uid:this.getUid(),email:null,displayName:'QA'}); return () => {}; }
     };
   ` }));
+  await page.route('**/src/lib/characterSystemStore.ts',route=>route.fulfill({contentType:'application/javascript',body:`
+    export * from './characterSystemStore.ts?original';
+    import {newSystem,setSystems} from './characterSystems.ts';
+    export async function watchSystems(){
+      const s=newSystem('test','Test Realm');
+      s.dmIds=['player-test'];
+      setSystems([s,newSystem('second','Other realm')]);
+    }
+  `}));
   await page.route('**/src/lib/firestore.ts', route => route.fulfill({ contentType:'application/javascript', body:`
     export * from './firestore.ts?actualRoster';
     export const loadCharacters = async () => JSON.parse(localStorage.getItem('roster-test-characters'));
@@ -90,6 +100,7 @@ test('Codex character importer validates template IDs, uses the level budget, an
   await page.evaluate(() => localStorage.setItem('roster-test-uid','player-test'));
   await page.reload();
   await page.getByRole('button',{name:'Import character JSON'}).click();
+  await page.getByRole('button',{name:/Test Realm/}).click();
   const dialog = page.getByRole('dialog',{name:'Import character'});
   const review = async (value: unknown) => {
     await dialog.getByLabel('Character JSON').fill(JSON.stringify(value));
@@ -119,4 +130,40 @@ test('Codex character importer validates template IDs, uses the level budget, an
   await expect(page.locator('.roster-select')).toHaveCount(0);
   await page.getByRole('button',{name:'NPC',exact:true}).click();
   await expect(page.locator('.roster-tiles')).toContainText(blueprint.name);
+});
+
+test('system DM preview, creation, attribute overspend, progression, multiclass and custom HP',async({page})=>{
+  await page.evaluate(()=>localStorage.setItem('roster-test-uid','player-test'));
+  await page.reload();
+  const button=(name:string)=>page.getByRole('button',{name,exact:true});
+  await button('Character Rules').click();
+  await expect(page.getByLabel('Kural sistemi')).not.toContainText('Other realm');
+  await button('Formüller').click();
+  await page.getByLabel('Max HP',{exact:true}).fill('@hp_max + 1');
+  await expect(button('Önizle')).toBeDisabled();
+  await button('Kapat').click();
+  await button('Create Character').click();
+  await page.getByRole('button',{name:/Test Realm/}).click();
+  await button('Open New Hero').click();
+  await button('Attributes').click();
+  await page.getByRole('button',{name:/^main$/i}).click();
+  const section=page.locator('.cs-summary');
+  await expect(section).toContainText('0 / 9');
+  await page.locator('#sheet-attr-main-dex input').nth(2).fill('11');
+  await expect(section).toContainText('Fazla puan dağıttın');
+  await section.getByLabel('XP (%)').fill('120');
+  await section.getByText('Seviye atla',{exact:false}).click();
+  await expect(section.getByLabel('XP (%)')).toHaveValue('20');
+  await expect(section).toContainText('11 / 12');
+  await section.getByLabel('Irk',{exact:true}).selectOption('custom');
+  await section.getByLabel('Irk adı').fill('Test race');
+  await section.getByLabel('Base HP').fill('150');
+  await section.getByLabel('Sınıf ekle').selectOption('wizard');
+  await section.getByLabel('Sınıf ekle').selectOption('fighter');
+  await button('wizard seviye artır').click();
+  await expect(section).toContainText('HP 100 / 300');
+  const saved=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('roster-test-characters')!).find((c:{name:string})=>c.name==='New Hero'));
+  await expect.poll(saved).toMatchObject({systemId:'test',level:2,race:'Test race',core:{classes:[{id:'wizard',level:2},{id:'fighter',level:1}]}});
+  await page.setViewportSize({width:390,height:844});
+  expect(await section.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThan(3);
 });

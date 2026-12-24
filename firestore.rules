@@ -91,6 +91,36 @@ service cloud.firestore {
         || exists(/databases/$(database)/documents/adminUsers/$(uid));
     }
 
+    // System DMs administer only the rules assigned to them. They do not inherit
+    // global character management or read access to other players' private sheets.
+    match /characterSystems/{systemId} {
+      function valid(data) {
+        return data.keys().hasOnly(['id','name','dmIds','revision','rules','races','classes','startLevel','startPoints','pointsPerLevel'])
+          && data.id == systemId && data.name is string && data.name.size() > 0 && data.name.size() <= 80
+          && data.dmIds is list && data.revision is int && data.rules is map
+          && data.races is list && data.classes is list
+          && data.startLevel is int && data.startLevel >= 1
+          && data.startPoints is int && data.startPoints >= 0
+          && data.pointsPerLevel is int && data.pointsPerLevel >= 0;
+      }
+      function assigned(data) {
+        return signedIn() && request.auth.uid in data.dmIds;
+      }
+      allow read: if true;
+      allow create: if isAdmin() && valid(request.resource.data) && request.resource.data.revision == 1;
+      allow update: if valid(request.resource.data)
+        && request.resource.data.revision == resource.data.revision + 1
+        && (isAdmin() || (assigned(resource.data) && request.resource.data.dmIds == resource.data.dmIds))
+        && getAfter(/databases/$(database)/documents/characterSystems/$(systemId)/versions/$(string(resource.data.revision))).data == resource.data;
+      match /versions/{version} {
+        function prior(){return get(/databases/$(database)/documents/characterSystems/$(systemId)).data;}
+        allow read: if isAdmin() || assigned(prior());
+        allow create: if (isAdmin() || assigned(prior()))
+          && version == string(prior().revision) && request.resource.data == prior()
+          && getAfter(/databases/$(database)/documents/characterSystems/$(systemId)).data.revision == prior().revision + 1;
+      }
+    }
+
     match /characters/{characterId} {
       // A pointer only locates a battle. Recheck both the current DM and
       // the original enrollment on every read/write, including after transfer.

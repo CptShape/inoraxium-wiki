@@ -1,3 +1,4 @@
+import {useSystems} from '../lib/characterSystemStore';
 import { useEffect, useRef, useState } from 'react';
 import { authProvider, type AuthState } from '../lib/auth';
 import { type BattleCombatant, type BattleViewer, type Encounter } from '../lib/battleEncounter';
@@ -28,6 +29,7 @@ export function useBattleDirectory() {
 }
 
 export function useLiveBattle(store: EncounterStore, id: string, uid: string | null, name: string) {
+  useSystems();
   const [battle, setBattle] = useState<Encounter | null>();
   const [viewers, setViewers] = useState<BattleViewer[]>([]);
   const [sourceError, setSourceError] = useState(false);

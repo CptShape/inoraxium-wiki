@@ -13,6 +13,7 @@ export interface CustomAttribute {
 }
 
 export interface CharacterBar {
+  recoveryRests?: number;
   lastHit?:import('../lib/polymorph').Hit;
   id: string;
   name: string;
@@ -431,6 +432,8 @@ export const CHARACTER_CATEGORIES = { player: 'Player Characters', npc: 'NPC', m
 export type CharacterCategory = keyof typeof CHARACTER_CATEGORIES;
 
 export interface CharacterData {
+  systemId?: string;
+  core?: import('../lib/characterSystems').CoreProfile;
   favoriteActions?: string[];
   combos?: import('../lib/actionCombos').ActionCombo[];
   inCombat?: boolean;

@@ -30,7 +30,7 @@ export function Portrait({ url, name }: { url: string; name: string }) {
 export type RosterFilter = { name: string; tag: string; tags: string[]; favorites: boolean; mine: boolean; order: string; compact: boolean };
 export const defaultFilter: RosterFilter = { name: '', tag: '', tags: [], favorites: false, mine: false, order: 'default', compact: false };
 
-export function Roster({ characters, favorites, selected, choose, open, portrait, canDelete, isAdmin, owned, favorite, remove, battle, create, sync, filter, setFilter, folder, chooseFolder, roster, accountFolders, importCharacter, children }: {
+export function Roster({ characters, favorites, selected, choose, open, portrait, canDelete, isAdmin, owned, favorite, remove, battle, create, sync, filter, setFilter, folder, chooseFolder, roster, accountFolders, importCharacter, rules, children }: {
   characters: CharacterData[]; favorites: string[]; selected: CharacterData | null;
   choose: (c: CharacterData) => void; open: (c: CharacterData) => void; portrait: (c: CharacterData) => string;
   canDelete: (c: CharacterData) => boolean; isAdmin: boolean; owned: (c: CharacterData) => boolean;
@@ -39,7 +39,7 @@ export function Roster({ characters, favorites, selected, choose, open, portrait
   filter: RosterFilter; setFilter: (f: RosterFilter) => void;
   folder: FolderScope; chooseFolder: (folder: FolderScope) => void;
   roster: { layout: RosterLayout; ready: boolean; error: string; change: (op: RosterChange) => Promise<void> };
-  accountFolders: boolean; importCharacter?: () => void;
+  accountFolders: boolean; rules?:()=>void; importCharacter?: () => void;
 }) {
   const [category, setCategory] = useState<CharacterCategory | 'all' | 'unclassified'>('all');
   const [folderError, setFolderError] = useState('');
@@ -73,6 +73,7 @@ export function Roster({ characters, favorites, selected, choose, open, portrait
     <header className="roster-heading">
       <h2><Users/> Characters</h2>
       <div className="desk-tools">
+        {rules&&<button onClick={rules}>Character Rules</button>}
         {importCharacter && <button onClick={importCharacter}>Import character JSON</button>}
         <button title="Sync All" aria-label="Sync All" onClick={sync}><RefreshCw size={16}/></button>
         <button disabled={!create} title={create ? 'Create Character' : 'Sign in to create a character'} className="hero-btn" onClick={() => {

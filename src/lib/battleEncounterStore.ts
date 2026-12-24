@@ -1,3 +1,4 @@
+import {fatigue} from './exhaustion';
 import {startRewards,hasCore,gainPressure,movementSpend,hookDamage,revealMist} from './engineer';
 import {whipTarget,interceptShot,hasPlague,mentalThreat,plagueMessage,sigilAdvantage} from './gearActions';
 import {contests,sinTurn,SustainChoice} from './sinomorph';
@@ -1159,7 +1160,8 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
           if(!decisions.has(message))decisions.set(message,ask(message));
           return decisions.get(message)!;
         }:undefined;
-        const check=prepareCheck(sheet,buildCharacterFormulaContext(sheet),'wis',snapshot.initiativeBonus,resolved,prompt);
+        const values=buildCharacterFormulaContext(sheet);
+        const check=prepareCheck(sheet,{...values,wis_mod:values.initiative_base??values.wis_mod},'wis',snapshot.initiativeBonus,resolved,prompt);
         const {rule}=check;
         const extra=Math.sign(rule.sides)*(1+Math.floor(4*randomness[2]));
         const initiative=rollInitiative({wis:check.attribute,initiativeBonus:snapshot.initiativeBonus+extra+rule.bonus},rule.mode,()=>randomness[index++]);
@@ -1281,7 +1283,9 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
             }
             if(amount)state.sheet=setBattleAp(state.sheet,'combat',ap-amount);
           }
-          let skip=false;
+          const exhaustion=fatigue(state.sheet);
+          let skip=exhaustion>=3;
+          if(exhaustion===3)announce('Exhaustion III','Baygın • Tur atlandı.');
           for(const s of state.sheet.statuses||[]){
             if(tagged(s,'Intercept')){purge(state,s);announce('Marshall’s Overlook','Havada vurma süresi bitti.');continue;}
             if(s.armorSuppressedUntilTurn)purge(state,s);
@@ -1360,6 +1364,13 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
             if(provider&&hit.redirects.length)messages.push({row:provider,message:{title:'Divert',
               text:(row.status==='unknown'?'Korunan hedef':row.name)+' · '+hit.redirects.reduce((n,o)=>n+(o.amount||0),0)+' hasar · Koruyucu ücretsiz / yönlendir 1 Reaction AP',
               groups:[{label:'Divert',limit:1,effects:hit.redirects}]}});
+          }
+          if(exhaustion===4&&row.status!=='downed'&&row.status!=='unknown'){
+            row.status='downed';
+            row.death=initialDeath(state.sheet);
+            state.sheet=deathBars(state.sheet,row.death);
+            tx.update(rowRef(id,row.id),{status:'downed',death:row.death});
+            announce('Exhaustion IV','Death save başladı.');
           }
           if(row.status==='downed'&&row.death&&!fullDeath(row.death)){
             const device=state.sheet.inventory?.find(i=>i.equipped&&i.quantity>0&&i.liquidId&&!gearDisabled(i,state.sheet.statuses));
