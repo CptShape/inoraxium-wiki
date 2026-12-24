@@ -1,3 +1,5 @@
+import {DamageFields} from './DamageFields';
+import type {DamageContext,DamageSpec} from '../lib/damage';
 import {StatusSelect} from './StatusLibrary';
 import {traits,tagsOf} from '../lib/combatRules';
 import {Plus, Trash2} from 'lucide-react';
@@ -6,8 +8,8 @@ import type {EventTemplate,TemplateOp,Stat} from '../lib/battleEventSchema';
 import type {CharacterAction} from '../types/character';
 
 const kinds={damage:'Hasar',heal:'İyileştir',healPercent:'Maks. HP %',armorPercent:'Maks. zırh %',currentHpDamage:'Mevcut HP % hasar',armor:'Zırh ekle',setArmor:'Zırh ayarla',restoreArmor:'Zırh yenile',status:'Statü',bleed:'Kanama',drainMovement:'MAP aktar',gainMovement:'MAP kazan'};
-const blank=():TemplateOp=>({kind:'damage',amount:0});
-export function EventEditor({action,groups,change,manual=false,expanded=false}:{manual?:boolean;expanded?:boolean;action:CharacterAction;groups:EventTemplate[];change:(g:EventTemplate[])=>void}) {
+export function EventEditor({action,groups,change,manual=false,expanded=false,damageConfig}:{damageConfig?:{ctx:DamageContext;ap:number;stat:DamageSpec['stat']};manual?:boolean;expanded?:boolean;action:CharacterAction;groups:EventTemplate[];change:(g:EventTemplate[])=>void}) {
+  const blank=():TemplateOp=>({kind:'damage',amount:0,...(damageConfig?{damage:{stat:damageConfig.stat}}:{})});
   const rolls=action.rollResolution?['Zar']:action.macros?.map(m=>m.name)||[];
   const options=rolls.map((name,i)=><option key={i} value={i}>{name}</option>);
   return <details className="event-builder" open={manual||expanded||undefined}>
@@ -32,28 +34,32 @@ export function EventEditor({action,groups,change,manual=false,expanded=false}:{
               const update=(v:TemplateOp)=>patch({[key]:list.map((a,k)=>k===j?v:a)});
               const set=(p:Partial<TemplateOp>)=>update({...op,...p});
               const s=op.status;
+              const direct=op.kind==='damage'||op.kind==='bleed';
+              const scaled=damageConfig&&op.amountRoll===undefined&&(direct||s?.turnDamage!==undefined);
+              const normal={stat:damageConfig?.stat??'str'} as DamageSpec;
               return <fieldset key={j}>
                 <legend>{key==='combo'?'Kombo':'Normal'} · {j+1}</legend>
                 <div className="studio-line">
-                  <select aria-label="Etki" value={op.kind} onChange={e=>update(e.target.value==='status'?{kind:'status',status:{name:action.name}}:{kind:e.target.value as TemplateOp['kind'],amount:e.target.value==='drainMovement'?1:0})}>
+                  <select aria-label="Etki" value={op.kind} onChange={e=>update(e.target.value==='status'?{kind:'status',status:{name:action.name}}:{kind:e.target.value as TemplateOp['kind'],amount:e.target.value==='drainMovement'?1:0,...(damageConfig&&['damage','bleed'].includes(e.target.value)?{damage:normal}:{})})}>
                     {Object.entries(kinds).map(([value,name])=><option key={value} value={value}>{name}</option>)}
                   </select>
                   {op.kind!=='status'&&op.kind!=='restoreArmor'&&<>
                     {op.kind==='bleed'&&<span>Tur başına hasar</span>}
-                    {!!rolls.length&&<select aria-label="Miktar kaynağı" value={op.amountRoll??''} onChange={e=>set({amountRoll:e.target.value===''?undefined:Number(e.target.value)})}>
-                      <option value="">Sabit</option>{options}</select>}
-                    {op.amountRoll===undefined&&<input aria-label="Miktar" type="number" value={op.amount??''} onChange={e=>set({amount:e.target.valueAsNumber})}/>}
+                    {!!rolls.length&&<select aria-label="Miktar kaynağı" value={op.amountRoll??''} onChange={e=>set({amountRoll:e.target.value===''?undefined:Number(e.target.value),damage:direct&&damageConfig&&e.target.value===''?normal:undefined})}>
+                      <option value="">{direct&&damageConfig?'Base DMG':'Sabit'}</option>{options}</select>}
+                    {!scaled&&op.amountRoll===undefined&&<input aria-label="Miktar" type="number" value={op.amount??''} onChange={e=>set({amount:e.target.valueAsNumber})}/>}
                   </>}
                   {op.kind==='bleed'&&<label>Kanama · Tur<input aria-label="Kanama süresi" type="number" min={1} placeholder="Sistem" value={op.rounds??''} onChange={e=>set({ruleId:'bleed',rounds:e.target.value?Number(e.target.value):undefined})}/></label>}
                   {op.kind==='damage'&&<input placeholder="Hasar türü" value={op.type||''} onChange={e=>set({type:e.target.value||undefined})}/>}
                   <button aria-label="Etkiyi kaldır" onClick={()=>patch(list.length===1&&key==='combo'?{combo:undefined,alternative:undefined,alternativeTargetTag:undefined}:{[key]:list.filter((_,k)=>k!==j)})}><Trash2 size={15}/></button>
                 </div>
+                {scaled&&damageConfig&&<DamageFields spec={op.damage??normal} ap={damageConfig.ap} ctx={damageConfig.ctx} change={damage=>set({damage})} title={s?'Tur başına hasar':'Hasar'}/>}
                 {s&&<>
                   {!op.mechanic&&<StatusSelect id={s.ruleId} choose={r=>{
-                    if(r.id==='bleed'){update({...op,status:undefined,kind:'bleed',ruleId:'bleed',amount:r.policy.damage??0});return}
-                    set({status:{name:r.name,tags:r.tags,ruleId:r.id,rounds:r.policy.rounds??r.defaults?.rounds,modifiers:r.policy.modifiers??r.defaults?.modifiers,rollModifier:r.policy.roll??r.defaults?.roll,turnDamage:r.policy.damage??r.defaults?.damage}})
+                    if(r.id==='bleed'){update({...op,status:undefined,kind:'bleed',ruleId:'bleed',amount:r.policy.damage??0,...(damageConfig?{damage:normal}:{})});return}
+                    set({damage:damageConfig&&(r.policy.damage??r.defaults?.damage)!==undefined?normal:undefined,status:{name:r.name,tags:r.tags,ruleId:r.id,rounds:r.policy.rounds??r.defaults?.rounds,modifiers:r.policy.modifiers??r.defaults?.modifiers,rollModifier:r.policy.roll??r.defaults?.roll,turnDamage:r.policy.damage??r.defaults?.damage}})
                   }}/>}
-                  <div className="studio-line"><label>Tur hasarı<input type="number" min={0} value={s.turnDamage??''} onChange={e=>set({status:{...s,turnDamage:e.target.value?Number(e.target.value):undefined}})}/></label>
+                  <div className="studio-line">{damageConfig?<label><input type="checkbox" checked={s.turnDamage!==undefined} onChange={e=>set({status:{...s,turnDamage:e.target.checked?0:undefined},damage:e.target.checked?normal:undefined})}/>Tur hasarı</label>:<label>Tur hasarı<input type="number" min={0} value={s.turnDamage??''} onChange={e=>set({status:{...s,turnDamage:e.target.value?Number(e.target.value):undefined}})}/></label>}
                     {s.turnDamage!==undefined&&<input aria-label="Tur hasarı türü" placeholder="Hasar türü" value={s.damageType??''} onChange={e=>set({status:{...s,damageType:e.target.value||undefined}})}/>}</div>
                   <details><summary>Statü etiketleri · {tagsOf(s).join(', ')||'Seç'}</summary>
                     {traits.map(tag=><button className="rule-tag m-1" type="button" key={tag} aria-pressed={tagsOf(s).includes(tag)} onClick={()=>{

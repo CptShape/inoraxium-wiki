@@ -1,7 +1,7 @@
 import type {CharacterData,CharacterStatus,CharacterAction} from '../types/character';
 import {consumeArmed,d20Check,has,tagged} from './combatRules';
 import {buildCharacterFormulaContext} from './characterContext';
-import {combatSnapshot} from './battleEncounter';
+import {linkedDamage} from './damage';
 import {editVital} from './battleVitals';
 
 export const contests=['Physical Burden','Mental Burden','Enthrall','Fatal Attraction','Blind Rage'] as const;
@@ -9,7 +9,7 @@ export function sinTurn(target:CharacterData,owner:CharacterData,status:Characte
   const tag=contests.find(key=>tagged(status,key))!;
   const choices=tag==='Physical Burden'?['str','dex','con']:tag==='Mental Burden'?['int','wis','cha']:
     tag==='Fatal Attraction'?['con','cha']:tag==='Blind Rage'?['wis']:['int'];
-  const v=buildCharacterFormulaContext(target),int=buildCharacterFormulaContext(owner).int_mod||0;
+  const v=buildCharacterFormulaContext(target),source=buildCharacterFormulaContext(owner),int=source.int_mod||0;
   const key=choices.reduce((best,k)=>(v[k+'_mod']||0)>(v[best+'_mod']||0)?k:best);
   const total=d20Check(target,key,v[key+'_mod']||0,die),dc=d20Check(owner,'int',int,die);
   target=consumeArmed(target);owner=consumeArmed(owner);
@@ -21,7 +21,7 @@ export function sinTurn(target:CharacterData,owner:CharacterData,status:Characte
   if(!pass){
     if(burden)text+=' · Tur atlandı';
     if(tag==='Fatal Attraction'){
-      const loss=Math.floor(combatSnapshot(target).vitals.hp.max*Math.max(0,10+int)/100);
+      const loss=linkedDamage(owner,source,'attraction','int',1);
       if(loss)target=editVital(target,{field:'hp',input:'-'+loss},'');
       text+=' · HP −'+loss;
     }

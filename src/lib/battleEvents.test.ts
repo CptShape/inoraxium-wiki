@@ -217,9 +217,9 @@ describe('status-driven combat',()=>{
   it('applies three selected infection components immediately and keeps timed poison separate',()=>{
     const result=applyEffects(actor(),infectionEvent([0,3,6],5)[0].effects,()=>10);
     expect(result.vision).toBe(true);
-    expect(combatSnapshot(result.sheet).vitals.armor.current).toBe(0);
+    expect(combatSnapshot(result.sheet).vitals.armor.current).toBe(85);
     expect(combatSnapshot(result.sheet).vitals.hp.current).toBe(1001);
-    expect(result.sheet.statuses?.at(-1)).toMatchObject({turnDamage:50,duration:'2'});
+    expect(result.sheet.statuses?.at(-1)).toMatchObject({turnDamage:7,duration:'2'});
   });
   it('checks Risk Analysis on the attacker, and intercepts physical projectiles with a pickup choice',()=>{
     const origin={actorStatuses:[buff('Risk Analysis')],target:'A',battle:'battle'};
@@ -304,7 +304,7 @@ describe('Infecto Parabellum components',()=>{
     expect(mentalMode(ss,'dex').bonus).toBe(0);
     expect(applyEffects(actor(),[{...hit,attack:20,projectile:true}],()=>10,{actorStatuses:ss}).summary).toContain('Iska');
     const periodic=apply([3,6,8]).sheet;
-    expect(periodic.statuses?.find(s=>s.turnDamage)).toMatchObject({turnDamage:50,duration:'2',durationType:'round'});
+    expect(periodic.statuses?.find(s=>s.turnDamage)).toMatchObject({turnDamage:7,duration:'2',durationType:'round'});
     expect(periodic.statuses?.find(s=>s.tags?.includes('Pain'))).toMatchObject({durationType:'battle'});
   });
   it('doubles armor damage without doubling overflow HP damage and exempts dwarf metal',()=>{

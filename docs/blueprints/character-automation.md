@@ -34,6 +34,15 @@ Mevcut dört otomasyonu gözden geçirmek için [karakter test ve devir rehberin
 
 V1 ayrıştırıcısı izin verilen alanları denetler. Aşağıdaki karakter modeli parçalarını Import JSON dosyasına yapıştırma. V1 içindeki `type: "item"` seçilen kategoride bir `inventory` kaydı oluşturur. Play üzerinden içe aktarımda varsayılan kategori Unimportant olur. Yeni bir kural mevcut alanlara sığmıyorsa eksik adımı açıkça belirt. Kod değişikliği yapılacaksa veri tipi, yürütme, önizleme, kopyalama, kaydetme ve testleri birlikte güncelle.
 
+### Sistem hasarı
+
+Character Rules → Hasar, her sistemin `damage_per_ap`, `base_damage` ve `final_damage` kurallarını yönetir. Varsayılanlar 5, `max(0, @ap * @per_ap - @effect)` ve `@base * (1 + 2 * @level_mod + @stat_mod)`. Sonuç sıfırla sınırlanır ve aşağı yuvarlanır.
+
+- Kaydedilmiş karakter modelinde hasar makrosuna veya sabit hedef etkisine `damage: {stat: 'dex'}` ekle. Önerilen tabanı izlemek için `base` alanını boş bırak. Özel taban için örneğin `base: '@recommended / 4'` kullan. Eski istemciler için saklanan formül, güncel hesap için kaynak değildir. Bu alanlar V1 Import JSON sözleşmesini değiştirmez.
+- Normal Combat ve Reaction AP maliyetini seçeneklerle topla. AP muafiyeti hasarı azaltmaz. AP maliyeti olmayan tetikler varsayılan 1 AP karşılığıdır. Özel `ap` bütçeyi, `effect` ek etkilere ayrılan puanı belirler. Gerçek harcama otomasyondan gelir.
+- İsabet, DC, iyileştirme ve kaynak maliyeti ayrı tutulur. Tek bir saldırının anlık ve dönemsel hasarını bütçeye böl. Tur başına miktarı uygulama anında hesaplayıp statüde sakla. Aktarılan, yansıtılan veya önceki darbeye oranlanan miktarlara seviye çarpanını tekrar uygulama.
+- Özel tetiklerde `damageEffects` veya pasif büyüde `passiveDamage` kullan. Play dışında da aynı sistem ve karakter bağlamını geçir. Kaynağın ve hedefin farklı olduğu koşulları, kurallar değiştikten sonraki sonucu, geri almayı ve test modunu dene.
+
 ### Spells ve eski kayıtlar
 
 - Main görünür klasörlerin tümünü gösterir. Passive ve Special sanal sekmelerdir. Bir Poxmaster büyüsü aynı zamanda Passive olabilir. Klasör bağlantısını koru. Kilit için `locked` ve `lockReason` kullan. Klasör ismi veya kartın kapanması kullanım engeli değildir.
@@ -68,7 +77,7 @@ Formüller eylemin çalıştığı karakterin bağlamını kullanır. `@cha_mod`
 |---|---|
 | Heal | 2 Combat AP, `extraTargetAP: 1`. Makro `30 + 2 * @cha_mod`, `resultFormat: 'percent'`. CHA MOD 12 ve üç hedefte savaşta toplam 4 AP, her hedef maksimum HP’sinin %54’ünü geri kazanır. |
 | Encouriging Speech | 2 Combat AP, `extraTargetAP: 1`, `extraTargetAPType: 'reaction'`. Seçilen 0 veya 2 Reaction AP sırasıyla 1 veya 3 hedef verir. İlk hedef için ayrıca Reaction ödeme. Tam HP alternatifini ilk satırda göster. |
-| Vos Can Magicae | İlk kullanım 3 Combat AP. Alan hasarı ücretsiz ve tetiği oluşturan rakibin değerinden bağımsızdır. `100 * (@int_mod + 1)` için INT MOD 0, 1 ve 3 sırasıyla 100, 200 ve 400 verir. |
+| Vos Can Magicae | İlk kullanım 3 Combat AP. Alan tetiklemesi ücretsiz. Alan sahibi üzerindeki işaretli hasar makrosu hem elle hem otomatik uygulama için kullanılır. Varsayılan bütçe 3 × 5 − 5 = 10 Base DMG. |
 | Magical Melodies | Her modda `1d20 + @cha_mod` sonucunu WIS DC olarak bildir. Rakip DC’yi geçmeli. Eşitlik başarısızdır. |
 | Revân-ı Hayranân | `rollResolution` ile tek zardan bir dal seç. Artan üst sınırları ve son sınırsız dalı dene. Aynı `curse.key` ile gelen −1 cezaları tek statüde birikir. Reroll eski dalı geri alır. |
 | Tritone | Kalıcı Si, Re ve Fa modlarını 0 hakla başlat. Her Cast üç tur geçerli birer hak, Resonant Casting ikişer hak verir. Sırayla Si → Re → Fa kullanıldığında kombo hasarını seç. Yalnız itme AC’den bağımsızdır. |

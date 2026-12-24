@@ -34,6 +34,7 @@ export interface SkillAttribute extends CustomAttribute {
 }
 
 export interface CharacterDiceMacro {
+  damage?:import('../lib/damage').DamageSpec;
   bardDamage?: boolean;
   id: string;
   name: string;
@@ -54,6 +55,7 @@ export interface CharacterEntryFolder {
 }
 
 export interface ActionOption {
+  damageEffects?:import('../lib/damage').DamageEffects;
   liquidId?:string;
   mechanic?:string;
   creates?:string;
@@ -69,6 +71,9 @@ export interface ActionOption {
   description?:string;
 }
 export interface CharacterAction {
+  failureDamage?:number;
+  damageError?:string;
+  damageEffects?:import('../lib/damage').DamageEffects;
   experiment?:'magic'|'powder'|'flammable';
   experimentDC?:number;
   craftType?:'basic'|'repair'|'other';
@@ -234,6 +239,7 @@ export interface CharacterSpell {
     requireStatus?:string; confirm?:boolean;
   };
   passive?:'schizophrenicPlague';
+  passiveDamage?:import('../lib/damage').DamageSpec;
   id: string;
   name: string;
   description: string;

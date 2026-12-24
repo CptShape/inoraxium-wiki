@@ -1,3 +1,4 @@
+import {damageIssue,isDamageRoll} from './damage';
 import { bindPlan, emptyAutomation, isAutomation, resolvesAction, validatePlan, type Target } from './actionBlueprint';
 import { validTemplate, type EventTemplate } from './battleEventSchema';
 import { battleOperations, validateBattleSettings } from './battleSettings';
@@ -59,6 +60,8 @@ export function actionIssue(action: CharacterAction, locals: CharacterLocalVaria
     if (battleOperations(action.battleSettings).some(op => op.kind === 'effect' && !action.effects?.some(e => e.id === op.effectId)))
       return 'Hedefler · Battle Settings içinde bağlı etkiyi seç.';
   }
+  const problem=damageIssue(action,choices);
+  if(problem)return problem;
   const plan = action.automation;
   if (plan && !isAutomation(plan)) return 'Otomasyon · Hedef başına AP ve kaynak kurallarını kontrol et.';
   if (action.spend && (!action.spend.label.trim() || !action.spend.bar || !Number.isSafeInteger(action.spend.min) || action.spend.min < 0))
@@ -70,7 +73,7 @@ export function actionIssue(action: CharacterAction, locals: CharacterLocalVaria
     if (option && !option.label.trim()) return 'Seçenekler · Seçeneğe bir ad ver.';
     const groups = option?.battleEvent ?? action.battleEvent;
     const macros = option?.macros ?? action.macros ?? [];
-    if (macros.some(m => !m.name?.trim() || !m.formula?.trim()))
+    if (macros.some((m,i) => !m.name?.trim() || (!m.formula?.trim()&&!isDamageRoll(m,action,i,option))))
       return prefix + 'Formüller · Zar adı ve formülü gerekli.';
     const playable = !!option || !action.options?.length;
     if (playable && groups?.length && !validTemplate(groups, resolution ? 1 : macros.length))

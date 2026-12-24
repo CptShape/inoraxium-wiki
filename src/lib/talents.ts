@@ -1,3 +1,5 @@
+import {sourceDamage,type DamageSpec} from './damage';
+import {buildCharacterFormulaContext} from './characterContext';
 import { classifyStatus, withStatus, policyFor } from './statusCatalog';
 import { systemFor } from './characterSystems';
 export function copyTalent(t: Talent): Talent {
@@ -67,6 +69,7 @@ export const events = {
 };
 export type TalentEvent = keyof typeof events;
 export type TalentTrigger = {
+  damage?:DamageSpec;
   id: string;
   event: TalentEvent;
   kind: 'item' | 'bar' | 'gold' | 'status' | 'damage' | 'reroll';
@@ -329,7 +332,8 @@ export function runTalents(c: CharacterData, event: TalentEvent | 'long-rest', o
         (r.kind === 'status' && !r.target.trim())
       )
         continue;
-      const label = (item?.name || bar?.name || r.target || r.kind) + ' ' + (r.amount > 0 ? '+' : '') + r.amount;
+      const damage=r.kind==='damage'&&r.damage?sourceDamage(c,buildCharacterFormulaContext(c),r.damage,1):r.amount;
+      const label = (item?.name || bar?.name || r.target || r.kind) + ' ' + (damage > 0 ? '+' : '') + damage;
       if (r.confirm && !opts.ask?.(f.name + ' · ' + label)) continue;
       switch (r.kind) {
         case 'item':
@@ -371,7 +375,7 @@ export function runTalents(c: CharacterData, event: TalentEvent | 'long-rest', o
           opts.reroll!();
           break;
         case 'damage':
-          opts.damage!(r.amount);
+          opts.damage!(damage);
           break;
         default:
           continue;

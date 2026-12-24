@@ -1,3 +1,5 @@
+import {damagePlan} from '../damage';
+import {systemFor} from '../characterSystems';
 import type { CharacterStatus, StatusEffect } from '../../types/character';
 import { applyCharacterTimeProgression } from '../characterTime';
 import { defaultExtension, getActions, newId } from './adapter';
@@ -231,7 +233,9 @@ function executeBattleAction(world: GameWorld, actor: Combatant, action: GameAct
         }
         details.push(`${recipient.character.name} / ${op.kind}: (${before.x}, ${before.y}) -> (${recipient.position.x}, ${recipient.position.y})`);
       } else {
-        const amount = evaluate(op.formula, stepContext).value;
+        const amount = op.kind==='damage'&&op.damage&&op.recipient==='target'
+          ? damagePlan(op.damage,(costs.get(actor.bindings.combat)??0)+(costs.get(actor.bindings.reaction)??0)||1,{rules:systemFor(actor.character)?.rules,values:casterContext,units:inputs.local_map??0}).value
+          : evaluate(op.formula, stepContext).value;
         const delta = op.kind === 'damage' ? -Math.max(0, amount) : op.kind === 'healing' ? Math.max(0, amount) : amount;
         details.push(`${recipient.character.name} / ${changeBar(recipient, op.kind === 'bar' ? op.barId : recipient.bindings.hp, delta, false, op.kind === 'damage' || op.canOverflow)}`);
       }

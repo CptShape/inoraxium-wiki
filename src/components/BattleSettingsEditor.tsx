@@ -1,3 +1,5 @@
+import {DamageFields} from './DamageFields';
+import type {DamageContext,DamageSpec} from '../lib/damage';
 import { useState } from 'react';
 import { ArrowDown, ArrowUp, Check, ClipboardPaste, Copy, Dices, Plus, Shield, Swords, Trash2 } from 'lucide-react';
 import type { CharacterAction, CharacterBar, StatusEffect } from '../types/character';
@@ -6,8 +8,8 @@ import { battleCosts, defaultBattleSettings, newBattleCheck, newBattleCost, newB
 import { importBattleStatus } from '../lib/battleStatusImport';
 import './battleSettings.css';
 
-interface Props { action: CharacterAction; bars?: CharacterBar[]; disabled?: boolean; expanded?: boolean; onChange: (settings: BattleSettings, effects?: StatusEffect[]) => void; onImportStatus?: (onAdd: (effect: StatusEffect) => void) => Promise<void> }
-export default function BattleSettingsEditor({ action, bars, disabled = false, expanded, onChange, onImportStatus = importBattleStatus }: Props) {
+interface Props { damageConfig?:{ctx:DamageContext;ap:number;stat:DamageSpec['stat']}; action: CharacterAction; bars?: CharacterBar[]; disabled?: boolean; expanded?: boolean; onChange: (settings: BattleSettings, effects?: StatusEffect[]) => void; onImportStatus?: (onAdd: (effect: StatusEffect) => void) => Promise<void> }
+export default function BattleSettingsEditor({ damageConfig,action, bars, disabled = false, expanded, onChange, onImportStatus = importBattleStatus }: Props) {
   const [importError, setImportError] = useState('');
   const [importing, setImporting] = useState(false);
   const s = { ...(action.battleSettings || { ...defaultBattleSettings(), enabled: false }), afterChecks: action.battleSettings?.afterChecks || [] };
@@ -27,17 +29,17 @@ export default function BattleSettingsEditor({ action, bars, disabled = false, e
   };
   const outcome = (branch: 'landed' | 'resisted' | 'afterChecks', title: string) => {
     const update = (id: string, value: Partial<BattleOperation>) => patch({ [branch]: s[branch].map(op => op.id === id ? { ...op, ...value } : op) });
-    return <section className="bs-outcome"><header><h4>{title}</h4><button type="button" title={`Add ${title.toLowerCase()} step`} onClick={() => patch({ [branch]: [...s[branch], newBattleOperation()] })} disabled={s[branch].length >= 24}><Plus size={15} />Add step</button></header>
+    return <section className="bs-outcome"><header><h4>{title}</h4><button type="button" title={`Add ${title.toLowerCase()} step`} onClick={() => patch({ [branch]: [...s[branch], {...newBattleOperation(),...(damageConfig?{damage:{stat:damageConfig.stat}}:{})}] })} disabled={s[branch].length >= 24}><Plus size={15} />Add step</button></header>
       {s[branch].length === 0 && <span className="bs-empty">No effect</span>}
       {s[branch].map((op, index) => <div className="bs-step" key={op.id}>
         <span className="bs-step-number">{index + 1}</span>
-        <label>Operation<select value={op.kind} onChange={e => update(op.id, { kind: e.target.value as BattleOperation['kind'], ...(['push', 'pull', 'teleport'].includes(e.target.value) ? { formula: '2', frequency: 'per-target' as const } : {}) })}><option value="damage">Damage HP</option><option value="healing">Restore HP</option><option value="bar">Bar update</option><option value="effect">Attached effect</option><option value="push">Push</option><option value="pull">Pull</option><option value="teleport">Teleport</option></select></label>
+        <label>Operation<select value={op.kind} onChange={e => update(op.id, { kind: e.target.value as BattleOperation['kind'],damage:e.target.value==='damage'&&damageConfig?{stat:damageConfig.stat}:undefined, ...(['push', 'pull', 'teleport'].includes(e.target.value) ? { formula: '2', frequency: 'per-target' as const } : {}) })}><option value="damage">Damage HP</option><option value="healing">Restore HP</option><option value="bar">Bar update</option><option value="effect">Attached effect</option><option value="push">Push</option><option value="pull">Pull</option><option value="teleport">Teleport</option></select></label>
         <label>Recipient<select value={op.recipient} title="Choose who receives this step." onChange={e => update(op.id, { recipient: e.target.value as BattleOperation['recipient'], frequency: 'per-target' })}><option value="target">Affected target</option><option value="actor">Acting character</option></select></label>
         {op.recipient === 'actor' && <label>Frequency<select value={op.frequency || 'per-target'} onChange={e => update(op.id, { frequency: e.target.value as BattleOperation['frequency'] })}><option value="per-target">Per target</option><option value="once" disabled={op.kind === 'push' || op.kind === 'pull'}>Once per action</option></select></label>}
         <label>Step condition<input value={op.condition || ''} placeholder="1" onChange={e => update(op.id, { condition: e.target.value })} title="0 skips this step. Once-per-action steps use caster values and final counters, without a target context." /></label>
         {op.kind === 'effect' ? <div className="bs-effect-picker bs-grow"><label className="bs-grow">Action effect<select value={op.effectId} onChange={e => update(op.id, { effectId: e.target.value })}><option value="">Select an action effect</option>{(action.effects || []).filter(e => e.effectType && e.effectType !== 'attribute').map(e => <option key={e.id} value={e.id}>{e.effectType === 'status' ? `Status: ${e.statusName || e.statusEntry?.name || e.id}` : `${e.effectType}: ${e.targetLabel || e.targetId}`}</option>)}{op.effectId && !action.effects?.some(e => e.id === op.effectId) && <option value={op.effectId}>Missing effect ({op.effectId})</option>}</select></label><button type="button" onClick={() => void importStatus(branch, op.id)} title="Import status JSON from clipboard or file"><ClipboardPaste size={15} />Import Status</button></div> : <>
           {op.kind === 'bar' && <label>Bar{barPicker(op.barId, barId => update(op.id, { barId }))}</label>}
-          <label className="bs-grow">{['push', 'pull', 'teleport'].includes(op.kind) ? 'Distance (tiles)' : op.kind === 'bar' ? 'Delta formula' : 'Amount formula'}<input value={op.formula} onChange={e => update(op.id, { formula: e.target.value })} title="@roll.amount, @roll.actor, @roll.target, @roll.margin; @actor.id, @target.id; @@local_id" placeholder="rounddown(@roll.amount / 2)" spellCheck={false} /></label>
+          {op.kind==='damage'&&damageConfig&&op.recipient==='target'?<DamageFields title="Battle DMG" spec={op.damage??{stat:damageConfig.stat}} change={damage=>update(op.id,{damage})} ap={damageConfig.ap} ctx={damageConfig.ctx}/>:<label className="bs-grow">{['push', 'pull', 'teleport'].includes(op.kind) ? 'Distance (tiles)' : op.kind === 'bar' ? 'Delta formula' : 'Amount formula'}<input value={op.formula} onChange={e => update(op.id, { formula: e.target.value })} title="@roll.amount, @roll.actor, @roll.target, @roll.margin; @actor.id, @target.id; @@local_id" placeholder="rounddown(@roll.amount / 2)" spellCheck={false} /></label>}
           {['bar', 'healing'].includes(op.kind) && <label className="bs-check"><input type="checkbox" checked={op.canOverflow} onChange={e => update(op.id, { canOverflow: e.target.checked })} />Can overflow</label>}
         </>}
         <button type="button" className="bs-icon" title="Move step up" aria-label="Move step up" disabled={!index} onClick={() => patch({ [branch]: reorder(s[branch], index, -1) })}><ArrowUp size={16} /></button>

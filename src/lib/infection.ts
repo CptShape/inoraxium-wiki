@@ -1,15 +1,16 @@
+import {damagePlan} from './damage';
 import type { EventTemplate, TemplateOp } from './battleEventSchema';
 
-export function infectionEvent(parts: number[], sourceLevel: number): EventTemplate[] {
+export function infectionEvent(parts: number[], sourceLevel: number, damage?:{instant:number;tick:number}): EventTemplate[] {
   if(parts.length!==3||new Set(parts).size!==3||parts.some(i=>!Number.isInteger(i)||i<0||i>9))throw Error('Üç farklı geçerli karışım etkisi seç.');
-  const level = Math.max(1, Math.floor(sourceLevel || 1));
+  const fallback=(base:string)=>damagePlan({stat:'int',base},2,{values:{level:sourceLevel||1}}).value;
   const status = (name: string, tags: string[], description: string, rounds?: number): TemplateOp => ({
     kind: 'status', status: {name, tags: ['Infection', ...tags], description, rounds}
   });
   const periodic = status('Enfeksiyon · Zehir', ['Poison','Debuff'], 'Tur başında zehir hasarı.', 2);
-  periodic.status!.turnDamage = level * 10;
+  periodic.status!.turnDamage = damage?.tick ?? fallback('@recommended / 4');
   const effects: TemplateOp[] = [
-    {kind:'damage',type:'Poison',amount:20*level},
+    {kind:'damage',type:'Poison',amount:damage?.instant??fallback('@recommended / 2')},
     status('Decay',['Decay','Debuff'],'HP iyileştirmesi aynı miktarda hasara dönüşür.'),
     status('Hareket kısıtlaması',['Reduced Movement','Debuff'],'Maksimum MAP −2.'),
     status('Duvar arkası görüş bağlantısı',['Infection Vision Link'],'Büyüyü kullanan hedefi iki tur duvar arkasından görebilir.',2),

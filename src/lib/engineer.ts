@@ -41,13 +41,13 @@ export function resetDay<T extends CharacterInventoryItem|CharacterSpell>(entrie
    a.activations?{...a,activations:0}:a.triedObjects?{...a,triedObjects:[]}:a)});
 }
 
-export function equipmentFailure(mechanic:CharacterAction['mechanic'],roll?:CastRoll):Operation[] {
+export function equipmentFailure(mechanic:CharacterAction['mechanic'],roll?:CastRoll,failureDamage?:number):Operation[] {
  if(!roll?.dc||roll.value>=roll.dc)return [];
  const status=(name:string,tags:string[],rounds?:number):Operation=>({kind:'status',mechanic:'equipmentFailure',status:{name,tags,rounds}});
  if(mechanic==='sandevistan')return [roll.dc===15?status('Sandevistan · 2 tur Stun',['Stun','Skip Turn','Debuff'],2):status('Arcanic Psikoz',['Mental','Debuff'])];
- if(mechanic==='speedSyringe')return [{kind:'damage',mechanic:'equipmentFailure',type:'Health loss',amount:10}];
+ if(mechanic==='speedSyringe')return [{kind:'damage',mechanic:'equipmentFailure',type:'Direct HP loss',amount:failureDamage??5}];
  if(mechanic==='weather')return [status('Aerofall · Arıza',['Equipment','Debuff'])];
- if(mechanic==='endurance')return [{kind:'damage',mechanic:'equipmentFailure',type:'Physical',amount:200},status('Aerofall · Kontrol kaybı',['Equipment','Debuff'])];
+ if(mechanic==='endurance')return [{kind:'damage',mechanic:'equipmentFailure',type:'Physical',amount:failureDamage??5},status('Aerofall · Kontrol kaybı',['Equipment','Debuff'])];
  return [];
 }
 

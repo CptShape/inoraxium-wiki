@@ -11,6 +11,19 @@ export type CoreProfile = import('./personalRules').Personal & {
   bonusPoints:number;
   legacyClasses?:string[];
 };
+export const damageDefaults = {
+  damage_per_ap:'5',
+  base_damage:'max(0, @ap * @per_ap - @effect)',
+  final_damage:'@base * (1 + 2 * @level_mod + @stat_mod)',
+};
+export type DamageRules=typeof damageDefaults;
+const damageRefs={
+  damage_per_ap:[],
+  base_damage:['ap','per_ap','effect'],
+  final_damage:['base','level_mod','stat_mod','level'],
+  damage_override:['recommended','ap','per_ap','effect','units','pressure'],
+};
+type FormulaKey=RuleKey|keyof typeof damageRefs;
 export const defaults = {
   modifier:'rounddown(@value / 5)',
   level_mod:'rounddown(@level / 5)',
@@ -28,7 +41,7 @@ export type CharacterSystem = {
   spellSchools?:string[];
   equipmentSlots?:{name:string;limit:number|null}[];
   statusRules?:Record<string,StatusPolicy>;
-  rules:typeof defaults;races:Race[];classes:HeroClass[];
+  rules:typeof defaults & Partial<DamageRules>;races:Race[];classes:HeroClass[];
 };
 export const ruleNames:Record<RuleKey,string>={
   modifier:'Stat MOD',level_mod:'Level MOD',hp_max:'Max HP',ac:'Armor Class',
@@ -40,7 +53,7 @@ export function newSystem(id:string,name:string):CharacterSystem {
   const hp:Record<string,number|'custom'>={Custom:'custom',Human:100,Goliath:200,Orc:150,'Dark Elf':80,'High Elf':70,
     Treemen:350,Minotaur:275,Ogre:250,Dwarf:150,Centaur:125,'Wood Elf':90,Hobbit:80,Tabaxi:60,Goblin:40,Kobold:40,Demon:100,Patron:'custom'};
   const classes=['Artificer','Barbarian','Bard','Cleric','Druid','Fighter','Monk','Paladin','Ranger','Rogue','Sorcerer','Warlock','Wizard'];
-  return {id,name,dmIds:[],revision:1,startLevel:1,startPoints:9,pointsPerLevel:3,rules:{...defaults},
+  return {id,name,dmIds:[],revision:1,startLevel:1,startPoints:9,pointsPerLevel:3,rules:{...defaults,...damageDefaults},
     races:Object.entries(hp).map(([name,hp])=>({id:key(name),name,hp})),
     classes:classes.map(name=>({id:key(name),name,multiplier:1}))};
 }
@@ -84,17 +97,19 @@ export function profileFor(c:CharacterData,s:CharacterSystem):CoreProfile {
 
 // Only arithmetic, numeric references and the named math functions may enter a shared rule.
 // Parse the entire input, including inactive branches. No JS literals, properties or calls.
-export function ruleRefs(k:RuleKey){
+export function ruleRefs(k:FormulaKey):string[]{
+  if(k in damageRefs)return damageRefs[k as keyof typeof damageRefs];
   if(k==='modifier')return ['value'];
   if(k==='level_mod')return ['level'];
   return ['level','level_mod',...mainIds,...mainIds.map(x=>x+'_mod'),'hp_base','hp_class_multiplier'];
 }
-export function parseRule(k:RuleKey,source:string,ctx:Record<string,number>={}){
-  if(typeof source!=='string'||source.length>260)throw Error(ruleNames[k]+' • En fazla 260 karakter.');
+export function parseRule(k:FormulaKey,source:string,ctx:Record<string,number>={}){
+  const label=({...ruleNames,damage_per_ap:'DMG / AP',base_damage:'Base DMG',final_damage:'Final DMG',damage_override:'Base DMG'})[k];
+  if(typeof source!=='string'||source.length>260)throw Error(label+' • En fazla 260 karakter.');
   const tokens=source.match(/@[a-z_]+|[a-z]+|\d+(?:\.\d+)?|>=|<=|==|!=|\S/g)||[];
   const refs=ruleRefs(k);
   let i=0;
-  function error():never{throw Error(ruleNames[k]+' • Geçersiz ifade veya değişken ('+(tokens[i-1]||'boş')+').');}
+  function error():never{throw Error(label+' • Geçersiz ifade veya değişken ('+(tokens[i-1]||'boş')+').');}
   function atom():number{
     const t=tokens[i++];
     if(!t)error();
@@ -126,6 +141,20 @@ export function parseRule(k:RuleKey,source:string,ctx:Record<string,number>={}){
 }
 export function validateSystem(s:CharacterSystem){
   validateTalents(s);
+  const damage={...damageDefaults,...s.rules};
+  const per_ap=parseRule('damage_per_ap',damage.damage_per_ap).value;
+  if(!(per_ap>0)||per_ap>100000)throw Error('DMG / AP pozitif ve en çok 100000 olmalı.');
+  for(const ap of [0,1,2,3,4,5,6]){
+    const base=parseRule('base_damage',damage.base_damage,{ap,per_ap,effect:0}).value;
+    if(base<0||base>1000000)throw Error('Base DMG 0 ile 1.000.000 arasında olmalı.');
+    for(const level of [1,5,20,50]){
+      const level_mod=parseRule('level_mod',s.rules.level_mod,{level}).value;
+      for(const stat_mod of [0,4]){
+        const result=parseRule('final_damage',damage.final_damage,{base,level,level_mod,stat_mod}).value;
+        if(!Number.isSafeInteger(Math.floor(result)))throw Error('Final DMG geçersiz.');
+      }
+    }
+  }
   if(s.spellSchools&&(!Array.isArray(s.spellSchools)||s.spellSchools.some(x=>typeof x!=='string'||!x.trim()||x.length>80)))throw Error('Geçersiz büyü okulu');
   if(s.equipmentSlots){
     const names=new Set<string>();

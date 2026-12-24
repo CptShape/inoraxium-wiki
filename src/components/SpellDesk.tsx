@@ -1,3 +1,5 @@
+import {AutoDamageFields} from './DamageFields';
+import {damageContext,type DamageContext} from '../lib/damage';
 import { useState, type ReactNode } from 'react';
 import {
   BookOpen,
@@ -724,7 +726,7 @@ export function SpellDesk(p: Props) {
                   ))}
                 </nav>
                 <small>{s.name} · Changes save automatically</small>
-                <SpellForm
+                <SpellForm damage={{...damageContext(p.choices),values:p.values}}
                   s={s}
                   patch={(x) => change(s, x)}
                   tab={tab}
@@ -799,7 +801,7 @@ function Linked({ action: a }: { action: Action }) {
     </details>
   ) : null;
 }
-function SpellForm({
+function SpellForm({damage,
   s,
   tab,
   patch,
@@ -809,6 +811,7 @@ function SpellForm({
   options,
 }: {
   s: Spell;
+  damage:DamageContext;
   tab: string;
   patch: (value: Partial<Spell>) => void;
   schools: string[];
@@ -1026,6 +1029,7 @@ function SpellForm({
         )}
       </>
     );
-  if (tab === 'Advanced') return <small>Mechanic ID · {s.passive || mechanic(s) || '—'}</small>;
+  if (tab === 'Advanced') return <><small>Mechanic ID · {s.passive || mechanic(s) || '—'}</small>
+    {s.passive==='schizophrenicPlague'&&<AutoDamageFields title="Psychic" spec={s.passiveDamage??{stat:'wis'}} ap={1} ctx={damage} change={passiveDamage=>patch({passiveDamage})}/>}</>;
   return null;
 }

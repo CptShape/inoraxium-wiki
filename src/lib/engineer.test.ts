@@ -113,7 +113,7 @@ describe('Engineer features and equipment',()=>{
    const event=castMessage(gear('core'),ability('sandevistan'),[die],1,'');
    expect(event.groups![0].effects[0]).toMatchObject({mechanic:'equipmentFailure',status:{rounds:2}});
    expect(equipmentFailure('sandevistan',{...die,value:15})).toEqual([]);
-   expect(equipmentFailure('endurance',die)[0].amount).toBe(200);
+   expect(equipmentFailure('endurance',die,65)[0].amount).toBe(65);
  });
  it('ignores Flash and Disruptor, loses Obscura invisibility on actual damage, and catches falls once',()=>{
    const c=engineer();

@@ -4,15 +4,15 @@ import {tagged} from './combatRules';
 export function bladeClone(base:number):CharacterStatus {
   if(!Number.isSafeInteger(base)||base<10||base>50||base%10)throw Error('Klon taban hasarı geçersiz.');
   return {
-    id:crypto.randomUUID(),name:'Vordigor · Klon ('+base+')',tags:['Blade Clone','Equipment'],
-    description:'Savaş sonunda kaybolur. '+(base>10?'18+ isabetle '+(base-10)+' tabanlı klon oluştur.':'Son nesil.'),
+    id:crypto.randomUUID(),name:'Vordigor · Klon (%'+(base*2)+')',tags:['Blade Clone','Equipment'],
+    description:'Savaş sonunda kaybolur. '+(base>10?'18+ isabetle %'+((base-10)*2)+' gücünde klon oluştur.':'Son nesil.'),
     effects:[],duration:'1',durationType:'battle',durationEndBehavior:'delete',active:true,
     actions:['str','dex'].map(key=>({
       id:crypto.randomUUID(),name:key.toUpperCase()+' Attack',mechanic:'vordigor'+base,
-      category:'Attack',description:'Kesme hasarı · '+base+' × ('+key.toUpperCase()+' MOD + 1)',
+      category:'Attack',description:'Kesme hasarı · '+key.toUpperCase()+' · Nesil gücü %'+(base*2),
       usageRemaining:'',cost:'2 AP',manualOutcome:true,
       macros:[{id:crypto.randomUUID(),name:'Attack',formula:'1d20 + @'+key+'_mod'},
-        {id:crypto.randomUUID(),name:'Damage (Slash)',formula:base+' * (@'+key+'_mod + 1)'}],
+        {id:crypto.randomUUID(),name:'Damage (Slash)',formula:(base/5)+' * (1 + 2 * @level_mod + @'+key+'_mod)',damage:{stat:key as 'str'|'dex',base:'@recommended * '+base+' / 50'}}],
       automation:{conditions:[],costs:[{kind:'bar',targetId:'bar_cap',name:'Combat AP',amount:2}],gains:[],statuses:[]}
     }))
   };

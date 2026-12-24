@@ -61,6 +61,7 @@ export function simulate(state: Practice, sheet: Sheet, message: BattleMessage) 
   }
   try {
     const out = applyEffects(structuredClone(target), effects, undefined, {
+      actorSheet:sheet,actorValues:sheet.values,projectileName:message.title,
       actorMod: sheet.values.int_mod,
       actorLevel: sheet.values.level,
       actorTags: sheet.tags,

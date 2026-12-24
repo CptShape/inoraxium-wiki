@@ -1,0 +1,58 @@
+.dmg-panel {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+  width: 100%;
+  color: var(--text, #dae4f0);
+  font-size: 13px;
+}
+.dmg-panel .dmg-grid,
+.dmg-panel .dmg-inputs {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr));
+  min-width: 0;
+}
+.dmg-panel .dmg-grid > div {
+  border: 1px solid #344861;
+  border-radius: 8px;
+  background: #111c2a;
+  padding: 10px;
+  display: grid;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.dmg-panel .dmg-grid b {
+  color: #89e2d3;
+  font-size: 15px;
+}
+.dmg-panel small {
+  font-size: 12px;
+  color: #abc0d6;
+  overflow-wrap: anywhere;
+}
+.dmg-panel label,
+.dmg-rule {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+}
+.dmg-panel :is(input, select) {
+  width: 100%;
+  min-width: 0;
+}
+.dmg-panel summary {
+  cursor: pointer;
+  color: #e5c483;
+}
+.dmg-panel [role='alert'] {
+  color: #ffa6a6;
+}
+.dmg-rule {
+  padding: 12px;
+  background: #131e2b;
+  border-radius: 10px;
+}
+.dmg-rule input {
+  font-family: monospace;
+}

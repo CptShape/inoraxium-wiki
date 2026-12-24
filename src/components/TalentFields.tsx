@@ -1,3 +1,5 @@
+import { AutoDamageFields } from './DamageFields';
+import {systemFor} from '../lib/characterSystems';
 import type { CharacterFeature as Talent, CharacterData, StatusEffect } from '../types/character';
 import { categories, category, events, parts, lowestStats, talentKind, type TalentTrigger } from '../lib/talents';
 import { evalCharacterFormula, buildLocalVariableContext } from '../lib/characterContext';
@@ -344,7 +346,7 @@ export function TalentFields({
                     Effect
                     <select
                       value={x.kind}
-                      onChange={(e) => update({ kind: e.target.value as TalentTrigger['kind'], target: '' })}
+                      onChange={(e) => update({ kind: e.target.value as TalentTrigger['kind'], target: '',...(e.target.value==='damage'?{amount:1,damage:{stat:'str'}}:{}) })}
                     >
                       {kinds.map((k) => (
                         <option key={k}>{k}</option>
@@ -365,7 +367,7 @@ export function TalentFields({
                     ['bar', 'item'].includes(x.kind) &&
                     pick('Target', x.target, x.kind === 'item' ? items : bars, (target) => update({ target }))
                   )}
-                  {x.kind !== 'reroll' &&
+                  {x.kind==='damage'?<AutoDamageFields spec={x.damage??{stat:'str'}} ap={1} ctx={{rules:systemFor(data)?.rules,values}} change={damage=>update({damage,amount:1})}/>:x.kind !== 'reroll' &&
                     num(
                       x.kind === 'status' ? 'Turns' : 'Amount',
                       x.amount,

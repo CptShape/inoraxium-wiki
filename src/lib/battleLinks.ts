@@ -1,3 +1,4 @@
+import {linkedDamage} from './damage';
 import {systemFor} from './characterSystems';
 import {classifyStatus} from './statusCatalog';
 import type {CharacterData,CharacterStatus} from '../types/character';
@@ -104,7 +105,7 @@ export function useSpear(actor:CharacterData,target:CharacterData,link:Character
    note='STR '+score+' · −2 AP · '+(score>=18?'Çıkarıldı':'Saplı kaldı');
    if(score>=18){
      target=without(target,link);
-     ops=[{kind:'damage',amount:Math.max(0,100*(buildCharacterFormulaContext(target).con_mod||0)),type:'Piercing'}];
+     ops=[{kind:'damage',amount:linkedDamage(actor,buildCharacterFormulaContext(target),'extract','con',2),type:'Piercing'}];
    }
  }else throw Error('Geçerli bir mızrak işlemi seç.');
  return {actor,target,ops,note};

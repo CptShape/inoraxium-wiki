@@ -12,7 +12,7 @@ it.runIf(process.env.BATTLE_TEST_EMULATOR==='1')('links hit decisions, reverses 
  try{
   const store=await openEncounterStore(db,()=>0),id=await store.create(uid,{uid,name:uid});
   const battle=doc(db,'trackedBattles',id);
-  for(const name of ['A','B'])await store.addQuick(id,uid,{name,ac:10,hp:100,armor:0,initiative:name==='A'?50:0,ap:{movement:3,combat:4,reaction:2},armorType:1});
+  for(const name of ['A','B'])await store.addQuick(id,uid,{name,ac:10,hp:name==='B'?10:100,armor:0,initiative:name==='A'?50:0,ap:{movement:3,combat:4,reaction:2},armorType:1});
   const rows=(await getDocs(collection(battle,'combatants'))).docs.sort((a,b)=>a.data().name.localeCompare(b.data().name));
   const [a,b]=rows;
   for(const r of rows)await store.status(id,uid,r.id,'fighting');

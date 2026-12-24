@@ -1,3 +1,5 @@
+import {DamageFields} from './DamageFields';
+import {damageAP,damageContext,damageMacro,inferStat,isDamageRoll,type DamageEffects} from '../lib/damage';
 import { useState, type ReactNode } from 'react';
 import { Check, Crosshair, Dices, FileText, Layers, ListPlus, Plus, Settings2, SlidersHorizontal, TimerReset, Trash2, X } from 'lucide-react';
 import { actionIssue, bindAction, removeMacro } from '../lib/actionEditor';
@@ -49,17 +51,27 @@ export function ActionEditor({ entry, target, choices, bars, values, modifier, b
     patch({options: options.map((o,i) => i === index ? updated : o)});
   };
   const draft = { ...action, automation: enabled ? plan : undefined };
+  const ctx={...damageContext(choices),values,units:action.spend?.min??0};
+  const stat=inferStat(action.macros,target.source==='spells'?'int':'str');
   const issue = actionIssue(draft, locals ?? [], choices) || (spell?.totalUsage && Number(spell.usageRemaining) > Number(spell.totalUsage)
     ? 'Kullanım · Büyünün kalan hakkı üst sınırı aşıyor.' : '');
   const commit = () => {
     if (issue) return;
-    const edited = bindAction(draft, choices);
+    const sync=(list:typeof action.macros,mode?:ActionOption)=>list?.map((m,i)=>{
+      if(!isDamageRoll(m,draft,i,mode))return m;
+      return damageMacro({...m,damage:m.damage??{stat:inferStat([m],stat)}},damageAP(draft,mode),ctx);
+    });
+    const edited = bindAction({...draft,...(draft.macros?{macros:sync(draft.macros)}:{}),...(draft.options?{options:draft.options.map(o=>o.macros?{...o,macros:sync(o.macros,o)}:o)}:{})}, choices);
     const next = { ...(spell ?? original), localVariables:locals, actions:original.actions?.map(a => a.id === target.actionId ? edited : a) };
     save(current => mergeEdit(original, next, current) as typeof current);
   };
   const changeOption = (i: number) => { if (i >= 0) select(i); setCommon(i < 0); warn(''); };
   const specific = !common && option?.macros !== undefined;
   const macros = (specific ? option.macros : action.macros) ?? [];
+  const current=common?undefined:option;
+  const ap=damageAP(draft,current);
+  const triggers=current?.damageEffects??action.damageEffects;
+  const labels:Record<keyof DamageEffects,string>={infection:'Anlık zehir',poison:'Tur başına zehir',attraction:'Başarısız kurtarma başına',syringe:'Başarısız CON kontrolü',flight:'Başarısız uçuş',pull:'Kancayı çek',extract:'Mızrağı çıkar · hedef statı',flash:'Işığa hassas hedef · hedef statı',plague:'Schizophrenic Plague'};
   const updateMacros = (list: typeof macros) => {
     if (specific) editOption({macros:list});
     else patch({macros:list});
@@ -87,8 +99,9 @@ export function ActionEditor({ entry, target, choices, bars, values, modifier, b
       <div className="studio-scroll ae-panel" key={panel}>
         {panel === 'formulas' && <>
           <div className="studio-line"><strong>Zar ve hasar formülleri</strong>
-            {!action.rollResolution && <button onClick={() => updateMacros([...macros, { id:freshId(), name:'Damage', formula:'1d6' }])}>
-              <Plus size={15}/>Formül ekle</button>}</div>
+            {!action.rollResolution && <>
+            <button onClick={()=>updateMacros([...macros,{id:freshId(),name:'Attack',formula:'1d20 + @'+inferStat(macros,stat)+'_mod'}])}><Plus size={15}/>Zar ekle</button>
+            <button onClick={()=>updateMacros([...macros,{id:freshId(),name:'Damage',formula:'0',damage:{stat:inferStat(macros,stat)}}])}><Plus size={15}/>Hasar ekle</button></>}</div>
           {options.length > 0 && !action.rollResolution && <>
             <label className="ae-field">Formül kaynağı
               <select value={common ? -1 : index} onChange={e => changeOption(Number(e.target.value))}>
@@ -102,25 +115,29 @@ export function ActionEditor({ entry, target, choices, bars, values, modifier, b
             {!specific && <p>Buradaki değişiklikler ortak formül kullanan tüm seçeneklere uygulanır.</p>}
           </>}
           {action.rollResolution ? <ResolutionFields value={action.rollResolution} change={rollResolution => patch({rollResolution})}/> : <>
-            <p>Attack isabeti, Damage hasarı, Damage+ kombo hasarını belirtir. Örnek formül <code>2d6 + @dex_mod</code></p>
+            <p>Attack isabet zarını belirler. Damage ve Damage+ için sistemin önerdiği tabanı ya da özel bir Base DMG formülü kullan. Önizleme en düşük harcamayı kullanır.</p>
+            {triggers&&(Object.keys(triggers) as (keyof DamageEffects)[]).map(key=><section className="ae-box" key={key}>
+             <DamageFields spec={triggers[key]!} ap={ap} ctx={ctx} title={labels[key]} change={spec=>(current?.damageEffects?editOption:patch)({damageEffects:{...triggers,[key]:spec}})}/>
+            </section>)}
             {!macros.length && <p className="ae-box">Henüz zar yok. Sabit hasar ve hedefe uygulanacak diğer etkiler için <button onClick={() => setPanel('targets')}>Hedefler</button></p>}
             {macros.map((macro,i) => {
               const change = (fields: Partial<typeof macro>) => updateMacros(macros.map((m,j) => i === j ? {...m,...fields} : m));
+              const isDamage=isDamageRoll(macro,draft,i,current);
               return <section className="ae-box" key={macro.id || i}>
                 <div className="ae-row">
                   <label className="ae-field">Zar adı<input value={macro.name} onChange={e => change({name:e.target.value})}/></label>
-                  <label className="ae-field">Sonuç<select value={macro.resultFormat ?? ''} onChange={e => change({resultFormat:e.target.value ? 'percent' : undefined})}>
-                    <option value="">Sayı</option><option value="percent">Yüzde</option></select></label>
+                  {!isDamage&&<label className="ae-field">Sonuç<select value={macro.resultFormat ?? ''} onChange={e => change({resultFormat:e.target.value ? 'percent' : undefined})}>
+                    <option value="">Sayı</option><option value="percent">Yüzde</option></select></label>}
                   <button aria-label={macro.name + ' formülünü sil'} onClick={() => {
                     const next = removeMacro(action, specific ? index : -1, i);
                     if (next) {setAction(next);warn('');}
                     else warn('Önce Hedefler veya Seçenekler bölümünde bu zara bağlı etkileri değiştir.');
                   }}><Trash2 size={15}/></button>
                 </div>
-                <label className="ae-field">Formül<input className="ae-formula" aria-label={macro.name+' formülü'} spellCheck={false}
-                  value={macro.formula} onChange={e => change({formula:e.target.value})}/></label>
+                {isDamage?<DamageFields spec={macro.damage??{stat:inferStat([macro],inferStat(macros,stat))}} change={damage=>change({damage})} ap={ap} ctx={{...ctx,units:action.mechanic==='temptingRay'?1:ctx.units}}/>:<label className="ae-field">Formül<input className="ae-formula" aria-label={macro.name+' formülü'} spellCheck={false}
+                  value={macro.formula} onChange={e => change({formula:e.target.value})}/></label>}
                 <div className="studio-line">
-                  <output>{macro.formula && preview(macro)}</output>
+                  <output>{!isDamage&&macro.formula && preview(macro)}</output>
                   <label className="ae-check"><input type="checkbox" checked={!!macro.bardDamage}
                     onChange={e => change({bardDamage:e.target.checked})}/>Bard hasarı</label>
                 </div>
@@ -196,8 +213,8 @@ export function ActionEditor({ entry, target, choices, bars, values, modifier, b
         {panel === 'targets' && <>
           <strong>Hedefler ve savaş</strong>
           {action.mechanic==='stab'&&<label>Kanama süresi (tur)<input type="number" min={1} max={1000000} placeholder="Sistem" value={action.bleed?.rounds??''} onChange={e=>{const n=Number(e.target.value);if(!e.target.value||Number.isSafeInteger(n)&&n>=1&&n<=1000000)patch({bleed:e.target.value?{ruleId:'bleed',rounds:n}:{ruleId:'bleed'}})}}/>Tur hasarı Formüller sekmesindeki zardan alınır.</label>}
-          <EventEditor action={action} groups={action.battleEvent ?? []} change={groups => patch({battleEvent:groups.length ? groups : undefined})} expanded/>
-          <BattleSettingsEditor action={action} bars={bars} onChange={(battleSettings,effects) => patch({battleSettings,...(effects ? {effects} : {})})}/>
+          <EventEditor damageConfig={{ctx,ap:damageAP(draft),stat}} action={action} groups={action.battleEvent ?? []} change={groups => patch({battleEvent:groups.length ? groups : undefined})} expanded/>
+          <BattleSettingsEditor damageConfig={{ctx,ap:damageAP(draft),stat}} action={action} bars={bars} onChange={(battleSettings,effects) => patch({battleSettings,...(effects ? {effects} : {})})}/>
         </>}
         {panel === 'options' && <>
           <div className="studio-line"><strong>Seçenekler</strong>
@@ -214,7 +231,7 @@ export function ActionEditor({ entry, target, choices, bars, values, modifier, b
             <label className="ae-field">Sonuç metni<input value={option.resultText ?? ''} placeholder={action.resultText} onChange={e => editOption({resultText:e.target.value || undefined})}/></label>
             <button onClick={() => {setCommon(false); setPanel('formulas');}}><Dices size={16}/>Seçeneğin formülleri</button>
             {(['conditions','costs','gains'] as const).map(group => <RuleList key={group} group={group} advanced choices={choices} list={option[group] ?? []} change={list => editOption({[group]:list})}/>)}
-            <EventEditor action={{...action, macros:option.macros ?? action.macros}} groups={option.battleEvent ?? []} change={groups => editOption({battleEvent:groups.length ? groups : undefined})}/>
+            <EventEditor damageConfig={{ctx,ap:damageAP(draft,option),stat:inferStat(option.macros,stat)}} action={{...action, macros:option.macros ?? action.macros}} groups={option.battleEvent ?? []} change={groups => editOption({battleEvent:groups.length ? groups : undefined})}/>
             {!option.battleEvent && <p>Özel hedef yoksa ortak hedefler kullanılır.</p>}
             <details className="ae-box"><summary>Seçeneğe özel etkiler ve bağlantılar</summary>
               {(['doseId','liquidId','mechanic','creates'] as const).map(key => <label key={key} className="ae-field">{key}<input value={option[key] ?? ''} onChange={e => editOption({[key]:e.target.value || undefined})}/></label>)}

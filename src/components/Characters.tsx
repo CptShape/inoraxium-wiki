@@ -1,3 +1,5 @@
+import {LooseDamage} from './DamageFields';
+import {renameRoll,damageMacro,inferStat,isDamageRoll,damageAP} from '../lib/damage';
 import {practice,advancePractice,simulate,type Practice} from '../lib/playTest';
 import {nextSheet} from '../lib/play';
 import {PracticePanel} from './PracticePanel';
@@ -2468,6 +2470,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     setDiceError(null);
     try {
       const context = getCharacterContext();
+      macro=damageMacro(macro,damageAP(action),{rules:system?.rules,values:context,units:action.spend?.min});
       const localContext = await getLocalVariableContextWithInputs(status.localVariables, context, macro.formula, `${status.name || 'Status'} Input Values`);
       if (!localContext) return;
       const ids = getCharacterReferenceIds();
@@ -2498,6 +2501,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     setDiceError(null);
     try {
       const context = getCharacterContext();
+      macro=damageMacro(macro,damageAP(action),{rules:system?.rules,values:context,units:action.spend?.min});
       const localContext = await getLocalVariableContextWithInputs(item.localVariables, context, macro.formula, `${item.name || 'Item'} Input Values`);
       if (!localContext) return;
       const ids = getCharacterReferenceIds();
@@ -2721,6 +2725,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     id: `macro_${crypto.randomUUID()}`,
     name: typeof macro.name === 'string' ? macro.name : 'New Macro',
     formula: typeof macro.formula === 'string' ? macro.formula : '1d20',
+    ...(macro.damage?{damage:structuredClone(macro.damage)}:{}),
     ...(macro.bardDamage ? { bardDamage:true } : {}),
     ...(macro.resultFormat === 'percent' ? { resultFormat: 'percent' as const } : {}),
   });
@@ -2765,6 +2770,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
       ...(action.isSpellCast === false ? { isSpellCast: false } : {}),
       ...(action.previewText ? { previewText: action.previewText } : {}),
       ...(action.resultText ? { resultText: action.resultText } : {}),
+      ...(action.damageEffects?{damageEffects:structuredClone(action.damageEffects)}:{}),
       ...(action.battleEvent ? {battleEvent:structuredClone(action.battleEvent)} : {}),
       ...(action.automation ? { automation: structuredClone(action.automation) } : {}),
       ...(action.rollResolution ? { rollResolution: structuredClone(action.rollResolution) } : {}),
@@ -3024,7 +3030,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
   });
 
   const buildImportedSpell = (entry: Partial<CharacterSpell>, folderId: string | null): CharacterSpell => ({
-    ...spellFields(entry), passive:entry.passive,mechanicId:entry.mechanicId??spellMechanic({name:entry.name||''}),
+    ...spellFields(entry), passive:entry.passive,passiveDamage:entry.passiveDamage,mechanicId:entry.mechanicId??spellMechanic({name:entry.name||''}),
     id: `sp_${uid()}`,
     name: typeof entry.name === 'string' ? entry.name : 'Imported Spell',
     description: typeof entry.description === 'string' ? entry.description : '',
@@ -4489,6 +4495,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     setDiceError(null);
     try {
       const context = getCharacterContext();
+      macro=damageMacro(macro,damageAP(action),{rules:system?.rules,values:context,units:action.spend?.min});
       const localContext = await getLocalVariableContextWithInputs(item.localVariables, context, macro.formula, `${item.name || 'Item'} Input Values`);
       if (!localContext) return;
       const ids = getCharacterReferenceIds();
@@ -4703,6 +4710,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     setDiceError(null);
     try {
       const context = getCharacterContext();
+      macro=damageMacro(macro,damageAP(action),{rules:system?.rules,values:context,units:action.spend?.min});
       const localContext = await getLocalVariableContextWithInputs(spell.localVariables, context, macro.formula, `${spell.name || 'Spell'} Input Values`);
       if (!localContext) return;
       const ids = getCharacterReferenceIds();
@@ -4830,6 +4838,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     setDiceError(null);
     try {
       const context = getCharacterContext();
+      macro=damageMacro(macro,2,{rules:system?.rules,values:context});
       const localContext = await getLocalVariableContextWithInputs(item.localVariables, context, macro.formula, `${item.name || 'Item'} Input Values`);
       if (!localContext) return;
       const ids = getCharacterReferenceIds();
@@ -4856,6 +4865,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     setDiceError(null);
     try {
       const context = getCharacterContext();
+      macro=damageMacro(macro,2,{rules:system?.rules,values:context});
       const localContext = await getLocalVariableContextWithInputs(spell.localVariables, context, macro.formula, `${spell.name || 'Spell'} Input Values`);
       if (!localContext) return;
       const ids = getCharacterReferenceIds();
@@ -6793,9 +6803,9 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
               summary=castMessage(entry,used,eventRolls,count,'').text;
               outcomes.length=0;
             }
-            const failure=equipmentFailure(used.mechanic,eventRolls[0]);
+            const failure=equipmentFailure(used.mechanic,eventRolls[0],used.failureDamage);
             if(failure.length){
-              outcomes.push(failure.map(op=>op.status?.name??(op.type==='Health loss'?'−%10 HP':op.amount+' hasar')).join(' · ')+(onBattleResult&&!testing?' · Sohbetten uygula':''));
+              outcomes.push(failure.map(op=>op.status?.name??(op.type==='Direct HP loss'?'−'+op.amount+' HP':op.amount+' hasar')).join(' · ')+(onBattleResult&&!testing?' · Sohbetten uygula':''));
               if(!onBattleResult||testing){
                 const consequence=applyEffects({...selectedCharacter,...sheet,bars:next.bars,statuses:next.statuses,inventory:next.inventory},failure);
                 next.statuses=consequence.sheet.statuses||[];
@@ -7738,7 +7748,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
                       placeholder="Action description"
                       className="w-full bg-stone-900 border border-stone-800 rounded px-4 py-3 text-base text-amber-100 focus:outline-none resize-none disabled:opacity-60"
                     />
-                    <BattleSettingsEditor action={action} bars={bars} disabled={!canEdit} onImportStatus={importStatusApplyEffect} onChange={(battleSettings, effects) => updateStatusAction(status.id, action.id, current => ({ ...current, battleSettings, ...(effects ? { effects } : {}) }))} />
+                    <BattleSettingsEditor damageConfig={{ctx:{rules:system?.rules,values:finalContext},ap:damageAP(action),stat:inferStat(action.macros)}} action={action} bars={bars} disabled={!canEdit} onImportStatus={importStatusApplyEffect} onChange={(battleSettings, effects) => updateStatusAction(status.id, action.id, current => ({ ...current, battleSettings, ...(effects ? { effects } : {}) }))} />
                     <button onClick={() => toggleStatusActionDescription(status.id, action.id)} className="mt-2 text-base text-amber-300 hover:text-amber-200 cursor-pointer">
                       {isExpanded ? 'Show More' : 'Hide'}
                     </button>
@@ -7757,8 +7767,8 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
                         <div className="space-y-2">
                           {(action.macros || []).map((macro) => (
                             <div key={macro.id} className="grid grid-cols-1 md:grid-cols-[140px_1fr_auto_auto] gap-2 items-center">
-                              <input value={macro.name} onChange={(e) => updateStatusActionMacro(status.id, action.id, macro.id, current => ({ ...current, name: e.target.value }))} disabled={!canEdit} className="bg-stone-900 border border-stone-800 rounded px-2 py-1.5 text-sm text-amber-100 focus:outline-none disabled:opacity-60" />
-                              <input value={macro.formula} onChange={(e) => updateStatusActionMacro(status.id, action.id, macro.id, current => ({ ...current, formula: e.target.value }))} disabled={!canEdit} className="bg-stone-900 border border-stone-800 rounded px-2 py-1.5 text-sm text-emerald-300 font-mono focus:outline-none disabled:opacity-60" />
+                              <input value={macro.name} onChange={(e) => updateStatusActionMacro(status.id, action.id, macro.id, current => renameRoll(current,e.target.value,'str'))} disabled={!canEdit} className="bg-stone-900 border border-stone-800 rounded px-2 py-1.5 text-sm text-amber-100 focus:outline-none disabled:opacity-60" />
+                              {isDamageRoll(macro,action,action.macros?.indexOf(macro)??-1)?<button disabled={!canEdit} onClick={()=>setStudio({source:'statuses',entryId:status.id,actionId:action.id})}>Base DMG · Düzenle</button>:<input value={macro.formula} onChange={(e) => updateStatusActionMacro(status.id, action.id, macro.id, current => ({ ...current, formula: e.target.value }))} disabled={!canEdit} className="bg-stone-900 border border-stone-800 rounded px-2 py-1.5 text-sm text-emerald-300 font-mono focus:outline-none disabled:opacity-60" />}
                               <button onClick={() => rollStatusActionMacro(status, action, macro)} className="flex items-center gap-1 px-3 py-1 bg-amber-700/40 text-amber-200 rounded border border-amber-600/40 hover:bg-amber-700/60 transition-colors text-xs font-bold cursor-pointer">
                                 <Dices size={12} /> Roll
                               </button>
@@ -10478,19 +10488,19 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
                 <input
                   type="text"
                   value={macro.name}
-                  onChange={(e) => updateInventoryMacro(item.id, macro.id, current => ({ ...current, name: e.target.value }))}
+                  onChange={(e) => updateInventoryMacro(item.id, macro.id, current => renameRoll(current,e.target.value,'str'))}
                   disabled={!canEditInventory}
                   className="bg-stone-900 border border-stone-800 rounded px-2 py-1.5 text-sm text-amber-100 focus:outline-none disabled:opacity-60"
                   placeholder="Attack Roll"
                 />
-                <input
+                {canEditInventory&&(macro.damage||/damage|hasar/i.test(macro.name))?<LooseDamage key={macro.id} macro={macro} ctx={{rules:system?.rules,values:finalContext}} change={next=>updateInventoryMacro(item.id,macro.id,()=>next)}/>:<input
                   type="text"
                   value={macro.formula}
                   onChange={(e) => updateInventoryMacro(item.id, macro.id, current => ({ ...current, formula: e.target.value }))}
                   disabled={!canEditInventory}
                   className="bg-stone-900 border border-stone-800 rounded px-2 py-1.5 text-sm text-emerald-300 font-mono focus:outline-none disabled:opacity-60"
                   placeholder="1d20 + @dex_mod"
-                />
+                />}
                 <button
                   onClick={() => rollInventoryMacro(item, macro)}
                   className="flex items-center gap-1 px-3 py-1 bg-amber-700/40 text-amber-200 rounded border border-amber-600/40 hover:bg-amber-700/60 transition-colors text-xs font-bold cursor-pointer"
@@ -10582,7 +10592,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
                     placeholder="Action description"
                     className="w-full bg-stone-900 border border-stone-800 rounded px-4 py-3 text-base text-amber-100 focus:outline-none resize-none disabled:opacity-60"
                   />
-                  <BattleSettingsEditor action={action} bars={bars} disabled={!canEditInventory} onImportStatus={importStatusApplyEffect} onChange={(battleSettings, effects) => updateInventoryAction(item.id, action.id, current => ({ ...current, battleSettings, ...(effects ? { effects } : {}) }))} />
+                  <BattleSettingsEditor damageConfig={{ctx:{rules:system?.rules,values:finalContext},ap:damageAP(action),stat:inferStat(action.macros)}} action={action} bars={bars} disabled={!canEditInventory} onImportStatus={importStatusApplyEffect} onChange={(battleSettings, effects) => updateInventoryAction(item.id, action.id, current => ({ ...current, battleSettings, ...(effects ? { effects } : {}) }))} />
                   <button
                     onClick={() => toggleInventoryActionDescription(action.id)}
                     className="mt-2 text-base text-amber-300 hover:text-amber-200 cursor-pointer"
@@ -10610,17 +10620,17 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
                             <input
                               type="text"
                               value={macro.name}
-                              onChange={(e) => updateInventoryActionMacro(item.id, action.id, macro.id, current => ({ ...current, name: e.target.value }))}
+                              onChange={(e) => updateInventoryActionMacro(item.id, action.id, macro.id, current => renameRoll(current,e.target.value,'str'))}
                               disabled={!canEditInventory}
                               className="bg-stone-900 border border-stone-800 rounded px-2 py-1.5 text-sm text-amber-100 focus:outline-none disabled:opacity-60"
                             />
-                            <input
+                            {isDamageRoll(macro,action,action.macros?.indexOf(macro)??-1)?<button disabled={!canEditInventory} onClick={()=>setStudio({source:'inventory',entryId:item.id,actionId:action.id})}>Base DMG · Düzenle</button>:<input
                               type="text"
                               value={macro.formula}
                               onChange={(e) => updateInventoryActionMacro(item.id, action.id, macro.id, current => ({ ...current, formula: e.target.value }))}
                               disabled={!canEditInventory}
                               className="bg-stone-900 border border-stone-800 rounded px-2 py-1.5 text-sm text-emerald-300 font-mono focus:outline-none disabled:opacity-60"
-                            />
+                            />}
                             <button
                               onClick={() => rollInventoryActionMacro(item, action, macro)}
                               className="flex items-center gap-1 px-3 py-1 bg-amber-700/40 text-amber-200 rounded border border-amber-600/40 hover:bg-amber-700/60 transition-colors text-xs font-bold cursor-pointer"
@@ -10876,19 +10886,19 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
               <input
                 type="text"
                 value={macro.name}
-                onChange={(e) => updateSpellMacro(spell.id, macro.id, current => ({ ...current, name: e.target.value }))}
+                onChange={(e) => updateSpellMacro(spell.id, macro.id, current => renameRoll(current,e.target.value,'int'))}
                 disabled={!isCharacterOwner}
                 className="bg-stone-900 border border-stone-800 rounded px-2 py-1.5 text-sm text-amber-100 focus:outline-none disabled:opacity-60"
                 placeholder="Spell macro name"
               />
-              <input
+              {isCharacterOwner&&(macro.damage||/damage|hasar/i.test(macro.name))?<LooseDamage key={macro.id} macro={macro} ctx={{rules:system?.rules,values:finalContext}} change={next=>updateSpellMacro(spell.id,macro.id,()=>next)}/>:<input
                 type="text"
                 value={macro.formula}
                 onChange={(e) => updateSpellMacro(spell.id, macro.id, current => ({ ...current, formula: e.target.value }))}
                 disabled={!isCharacterOwner}
                 className="bg-stone-900 border border-stone-800 rounded px-2 py-1.5 text-sm text-emerald-300 font-mono focus:outline-none disabled:opacity-60"
                 placeholder="1d20 + @int_mod"
-              />
+              />}
               <button
                 disabled={spell.locked} onClick={() => rollSpellMacro(spell, macro)}
                 className="flex items-center gap-1 px-3 py-1 bg-amber-700/40 text-amber-200 rounded border border-amber-600/40 hover:bg-amber-700/60 transition-colors text-xs font-bold cursor-pointer"
@@ -11000,7 +11010,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
                   placeholder="Action description"
                   className="w-full bg-stone-900 border border-stone-800 rounded px-4 py-3 text-base text-amber-100 focus:outline-none resize-none disabled:opacity-60"
                 />
-                <BattleSettingsEditor action={action} bars={bars} disabled={!isCharacterOwner} onImportStatus={importStatusApplyEffect} onChange={(battleSettings, effects) => updateSpellAction(spell.id, action.id, current => ({ ...current, battleSettings, ...(effects ? { effects } : {}) }))} />
+                <BattleSettingsEditor damageConfig={{ctx:{rules:system?.rules,values:finalContext},ap:damageAP(action),stat:inferStat(action.macros)}} action={action} bars={bars} disabled={!isCharacterOwner} onImportStatus={importStatusApplyEffect} onChange={(battleSettings, effects) => updateSpellAction(spell.id, action.id, current => ({ ...current, battleSettings, ...(effects ? { effects } : {}) }))} />
                 <button
                   onClick={() => toggleSpellActionDescription(action.id)}
                   className="mt-2 text-base text-amber-300 hover:text-amber-200 cursor-pointer"
@@ -11028,17 +11038,17 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
                           <input
                             type="text"
                             value={macro.name}
-                            onChange={(e) => updateSpellActionMacro(spell.id, action.id, macro.id, current => ({ ...current, name: e.target.value }))}
+                            onChange={(e) => updateSpellActionMacro(spell.id, action.id, macro.id, current => renameRoll(current,e.target.value,'int'))}
                             disabled={!isCharacterOwner}
                             className="bg-stone-900 border border-stone-800 rounded px-2 py-1.5 text-sm text-amber-100 focus:outline-none disabled:opacity-60"
                           />
-                          <input
+                          {isDamageRoll(macro,action,action.macros?.indexOf(macro)??-1)?<button disabled={!isCharacterOwner} onClick={()=>setStudio({source:'spells',entryId:spell.id,actionId:action.id})}>Base DMG · Düzenle</button>:<input
                             type="text"
                             value={macro.formula}
                             onChange={(e) => updateSpellActionMacro(spell.id, action.id, macro.id, current => ({ ...current, formula: e.target.value }))}
                             disabled={!isCharacterOwner}
                             className="bg-stone-900 border border-stone-800 rounded px-2 py-1.5 text-sm text-emerald-300 font-mono focus:outline-none disabled:opacity-60"
-                          />
+                          />}
                           <button
                             disabled={spell.locked} onClick={() => rollSpellActionMacro(spell, action, macro)}
                             className="flex items-center gap-1 px-3 py-1 bg-amber-700/40 text-amber-200 rounded border border-amber-600/40 hover:bg-amber-700/60 transition-colors text-xs font-bold cursor-pointer"

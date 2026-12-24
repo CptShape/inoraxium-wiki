@@ -5,6 +5,7 @@ import {collapsed,thresholdsFor,bloodState} from './personalRules';
 import {isPotionFolder} from './inventoryFolders';
 import {hasCore} from './engineer';
 import {boundSword,makeBlightGear,spellTransitions,swordUpdate} from './gearActions';
+import {damageAP,damageContext,damagePlan,resolveDamage} from './damage';
 import {infectionEvent} from './infection';
 import {has,infer,movementPenalty,spellLevel} from './combatRules';
 import {validTemplate,type EventTemplate} from './battleEventSchema';
@@ -68,6 +69,7 @@ export interface Sheet extends Book {
 import {lastHit,writeHit,type Hit} from './polymorph';
 import {scales,scaleSin,sinCleansing} from './sinomorph';
 export type Target = {
+  damageValues?:Record<string,number>;
   discipline?:number;credit?:number;sessionId?:string;claimed?:boolean;
   systemId?:string; riskThresholds?:[number,string][]; bloodDown?:boolean;
   shapeLocked?:boolean; conModifier?:number;
@@ -108,7 +110,7 @@ export function targets(sheet: Sheet): Target[] {
   const speech=sheet.statuses.some(s=>s.active!==false&&s.nextAttackSpeech);
   const storedBonus=sheet.statuses.reduce((n,s)=>n+(s.active!==false?s.storedDamage||0:0),0);
   return [
-    ...sheet.bars.map(bar => ({
+    ...sheet.bars.map((bar,barIndex) => ({
       ...(bar.id==='bar_oxygen'?{breath:has(sheet.statuses,'Breath'),breaths:sheet.statuses.filter(s=>has([s],'Breath')&&s.durationType==='minute').length}:{}),
       ...(bar.id==='bar_cap'?{collar:has(sheet.statuses,'No Howl'),opportunity:sheet.inCombat&&has(sheet.statuses,'Opportunity')&&!has(sheet.statuses,'Opportunity Spent'),hungry:has(sheet.statuses,'Hunger'),insatiable:has(sheet.statuses,'Insatiable'),phasing:has(sheet.statuses,'Phasing'),ageBonus:(has(sheet.statuses,'Form Affinity')?2:0)+(has(sheet.statuses,'Age Affinity')?1:0),hit:lastHit(sheet),ringLocked:has(sheet.statuses,'Ring Exhausted'),combat:sheet.inCombat,chain:sheet.spells.flatMap(s=>s.actions||[]).find(a=>a.grantNotes)?.sequence}:{}),
       ...((bar.id==='bar_hp'||bar.name.trim().toLowerCase()==='hp')?{conModifier:sheet.values.con_mod,shapeLocked:has(sheet.statuses,'Shape Lock'),guard:has(sheet.statuses,'Aerofall Guard'),sprint:has(sheet.statuses,'Sandevistan'),hasCore:!!hasCore(sheet),silent:has(sheet.statuses,'Silence'),ray:has(sheet.statuses,'Tempting Ray'),inside:has(sheet.statuses,'Corpse Vessel'),critical:has(sheet.statuses,'Corpse Critical'),overlook:has(sheet.statuses,'Overlook'),speech,storedBonus,decay:has(sheet.statuses,'Decay'),corrosion:has(sheet.statuses,'Armor Corrosion')&&!sheet.tags?.includes('Cüce metali'),disarmed:has(sheet.statuses,'Disarmed'),noAttack:sheet.tags?.includes('Kanıbozuk')&&has(sheet.statuses,'Restraint'),mist:has(sheet.statuses,"Mist"),recharge:has(sheet.statuses,"Wayfinder Recharge"),offline:has(sheet.statuses,'Coils Offline'),poxVision:has(sheet.statuses,'Pox-Seer'),sanctumBlock:!sheet.tags?.includes('İmparatorluk toprakları')?'Tags · İmparatorluk toprakları gerekli.':
@@ -116,7 +118,7 @@ export function targets(sheet: Sheet): Target[] {
       kind: 'bar' as const, id: bar.id, name: bar.name,
       ...(bar.id==='bar_blood'&&sheet.core?.blood?{riskThresholds:thresholdsFor(sheet.core.blood),bloodDown:collapsed(sheet)}:{}),
       sessionId:sheet.sessionId,claimed:!!sheet.sessionId&&sheet.talentState?.claims?.includes(sheet.sessionId),
-      ...(bar.id==='bar_hp'?{systemId:sheet.systemId}:{}),
+      ...(bar.id==='bar_hp'||!barIndex?{systemId:sheet.systemId,damageValues:sheet.values}:{}),
       base: (sheet.values.bar_exhaustion_current>0||blood?.ap||blood?.movement) && 'level_mod' in sheet.values &&
         (['bar_cap','bar_map'].includes(bar.id)||bar.id==='bar_rap'&&sheet.values.bar_exhaustion_current>1)
         ? Math.min(numberValue(bar.currentValue),sheet.values[bar.id+'_reset']??Infinity) : numberValue(bar.currentValue),
@@ -377,7 +379,10 @@ export function expireFollowUps(items: CharacterInventoryItem[]) {
 
 // Resolve transient choices into a fresh action. Never persist the selection over its template.
 export function prepareAction(base:CharacterAction,choices:Target[],index=0,units=base.spend?.min??0):CharacterAction {
-  if(!isAutomation(base.automation)) return base;
+  if(!isAutomation(base.automation)){
+    try{return resolveDamage(base,damageAP(base),{...damageContext(choices),units})}
+    catch{return {...base,damageError:'Geçersiz hasar formülü'}}
+  }
   const option=base.options?.[index];
   const {costs=[],gains=[],conditions=[],label,doseId,statusEffects,...patch}=option||{};
   const plan=base.automation;
@@ -395,9 +400,19 @@ export function prepareAction(base:CharacterAction,choices:Target[],index=0,unit
   const extra:Rule[]=[];
   if(variable && !scales[base.mechanic||''] && !['craftAmmo','pressure'].includes(base.mechanic||'') && !loading && (units!==0 || variable.min>0))(variable.gain?extra:paid).push({kind:'bar',name:variable.label,targetId:variable.bar,overflow:variable.gain?'clamp':undefined,
     amount:Number.isSafeInteger(units)&&units>=variable.min?units:NaN});
-  const picked:CharacterAction={...base,...patch,effects:statusEffects??base.effects,
+  let picked:CharacterAction={...base,...patch,effects:statusEffects??base.effects,
     dose:doseId?{id:doseId,quantity:loading?units:-1}:undefined,name:label?base.name+' · '+label:base.name,options:undefined,spend:undefined,
     automation:{...plan,conditions:[...plan.conditions,...conditions],costs:paid,gains:[...plan.gains,...gains,...extra].map(scale)}};
+  const ctx={...damageContext(choices),units};
+  const ap=damageAP(base,option);
+  try{
+    picked=resolveDamage(picked,ap,ctx);
+    if(picked.mechanic==='speedSyringe')picked.failureDamage=damagePlan(picked.damageEffects?.syringe??{stat:'con'},ap,ctx).value;
+    if(picked.mechanic==='endurance')picked.failureDamage=damagePlan(picked.damageEffects?.flight??{stat:'con'},ap,ctx).value;
+  }catch{
+    // Imported rows with invalid formulas remain editable but cannot be cast.
+    return {...picked,damageError:'Geçersiz hasar formülü'};
+  }
   if(variable&&scales[base.mechanic||'']){
     const extra=index===0?units:0;
     if(extra!==0)picked.automation!.gains.push({kind:'bar',name:'Ek Mutagen',targetId:'bar_mutagen',amount:Number.isSafeInteger(extra)&&extra>0?extra:NaN,overflow:'allow'});
@@ -555,6 +570,7 @@ export function itemPlan(entry:Entry,action:CharacterAction,choices:Target[]){
   return {...plan,costs:[...plan.costs,{kind:'item' as const,name:entry.name,targetId:entry.id,amount:1}]};
 }
 export function previewAction(entry: Entry, action: CharacterAction, choices: Target[], inCombat = true, count = 1):{reason:string;changes:Map<string,number>} {
+  if(action.damageError)return {reason:action.damageError,changes:new Map()};
   if('locked' in entry&&entry.locked)return {reason:entry.lockReason||'Spell locked',changes:new Map()};
   const changes = new Map<string, number>();
   const blocked = (reason: string) => ({ reason, changes: new Map<string, number>() });
@@ -723,7 +739,14 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
       throw Error(required+' farklı etki seç.');
     const description=ingredients.map(i=>effects[i]).join(' · ');
     action.resultText=description;
-    if(base.mechanic==='infection')action.battleEvent=infectionEvent(ingredients,sheet.values.level);
+    if(base.mechanic==='infection'){
+      const ctx=damageContext(targets(sheet));
+      const ap=damageAP(base);
+      action.battleEvent=infectionEvent(ingredients,sheet.values.level,{
+        instant:damagePlan(action.damageEffects?.infection??{stat:'int',base:'@recommended / 2'},ap,ctx).value,
+        tick:damagePlan(action.damageEffects?.poison??{stat:'int',base:'@recommended / 4'},ap,ctx).value
+      });
+    }
     else action.automation={...action.automation,statuses:[...action.automation.statuses,{name:entry.name,description,duration:1,unit:'custom',modifiers:[]}]};
   }
   const choices = targets(sheet);
@@ -905,7 +928,7 @@ export function weaponChoices(base:CharacterAction,choices:Target[]):CharacterAc
    const formula=m.formula.replace(/@@([\w-]+)/g,(_,key)=>String(Number(t.gear?.localVariables?.find(v=>v.id===key)?.value||0))).split('$units').join('0');
    return ['Slash','Piercing'].map((type,i)=>({
      label:t.name+' · '+a.name+' · '+(i?'Arkadan':'Önden'),
-     macros:[{...m,formula,name:'Damage ('+type+')'},...(base.macros||[])],
+     macros:[{...m,formula,name:'Damage ('+type+')',...(m.damage?{damage:{stat:m.damage.stat,base:'@recommended * 0.6'}}:{})},...(base.macros||[])],
      resultText:(i?'Arkadan delme':'Önden kesme')+' · '+rounds+' tur kanama',
      battleEvent:[{label:'Hedef',limit:1,effects:[{kind:'damage' as const,amountRoll:0,type},{kind:'bleed' as const,ruleId:'bleed' as const,rounds,amountRoll:1}]}]
    }));

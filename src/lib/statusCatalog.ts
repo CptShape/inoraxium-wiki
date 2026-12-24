@@ -238,7 +238,7 @@ export function catalogOf(sheets:CharacterData[],bind=false,includeRuntime=false
      if(!op.status)continue;
      const s=op.status,r=row(s.name,statusKey(s.name));r.locked=true;add(r.uses,'Kod');
      mark(r,3);add(r.tags,'Magic');for(const t of s.tags||[])add(r.tags,t);
-     if(s.turnDamage!==undefined){add(r.inputs,'Tur hasarı · 10 × Level');r.tunable=['rounds','damage']}
+     if(s.turnDamage!==undefined){add(r.inputs,'Tur hasarı · Base DMG × seviye ve stat çarpanı');r.tunable=['rounds','damage']}
    }
  }
  for(const r of Object.values(index)){

@@ -62,7 +62,7 @@ it.runIf(process.env.BATTLE_TEST_EMULATOR==='1')('resolves and reverses Gideonâ€
   expect((await current(b)).statuses||[]).toHaveLength(0);
   const check=await child('plague');
   await apply(check.id,{targets:[a.id],casterClass:'sorcerer'});
-  expect(await hp(a)).toBe(-50);
+  expect(await hp(a)).toBe(95);
   const save=await child('concentrationCheck');
   await apply(save.id,{targets:[a.id]});
   expect((await find(save.id)).applied).toContain('WIS');

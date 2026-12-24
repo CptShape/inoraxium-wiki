@@ -6,6 +6,7 @@ export interface BattleCost {
 }
 
 export interface BattleOperation {
+  damage?:import('../lib/damage').DamageSpec;
   id: string;
   kind: 'damage' | 'healing' | 'bar' | 'effect' | 'push' | 'pull' | 'teleport';
   recipient: 'target' | 'actor';

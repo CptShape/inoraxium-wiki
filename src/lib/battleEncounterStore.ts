@@ -1,3 +1,4 @@
+import {sourceDamage,linkedDamage} from './damage';
 import {experimentResult,runTalents,assertClaim} from './talents';
 import {runPassives,rememberAnswers} from './spellTriggers';
 import {systemFor} from './characterSystems';
@@ -516,7 +517,7 @@ const result=applySheetEdit(character,edit);
               }
               applied.push(visible?data.name:'Gizli hedef');continue;
             }
-            ops=[{kind:'damage',type:'Psychic',amount:Math.max(0,Math.floor(150*((actorStats.wis_mod||0)+1)))}];
+            ops=[{kind:'damage',type:'Psychic',amount:sourceDamage(actor.next,actorStats,actor.next.spells?.find(s=>!s.locked&&s.passive==='schizophrenicPlague')?.passiveDamage??{stat:'wis'},1)}];
           }
           if(mechanic==='concentrationCheck'){
             if(!fixed)throw Error('Bağlı büyü sahibi eksik.');
@@ -672,7 +673,8 @@ const result=applySheetEdit(character,edit);
             const field=actorStatus.find(s=>tagged(s,'Anti Magic')&&s.battleId===id);
             const caster=field?.sourceRow?await load(field.sourceRow,true):undefined;
             if(!caster||caster.data.createdAt!==field?.sourceStamp)throw Error('Alan bağlantısı sona erdi. Alan hasarını kaynak karakterden uygula.');
-            const base=Math.max(0,100*((buildCharacterFormulaContext(caster.next).int_mod||0)+1));
+            const fieldDamage=caster.next.spells?.flatMap(s=>s.actions||[]).flatMap(a=>a.macros||[]).find(m=>m.damage?.field)?.damage;
+            const base=sourceDamage(caster.next,buildCharacterFormulaContext(caster.next),fieldDamage??{stat:'int',ap:3,effect:5},3);
             const sound=instrumentEffects((caster.next.inventory||[]).filter(i=>!gearDisabled(i,caster.next.statuses))).bonus?Math.floor(base/2):0;
             Object.assign(ops[0],{amount:base+sound,soundBonus:sound,type:'Magic'});
           }
@@ -750,7 +752,7 @@ const result=applySheetEdit(character,edit);
             appliedBy:entry.private||actor?.data.status==='unknown'?{action:'Gizli kaynak'}:
               {actor:actor?.data.name??record.name,action:record.title,round:encounter?.round},
             rear:decisionsForRow?.rear,cloak:decisionsForRow?.cloak,whipHeal,checkImmunity:checkFor(target),commandFatal,cleanseIds:mechanic==='dispel'?[choice.statusId!]:cleanseChoice?.statusIds,scorchMultiplier,shieldDecision:decision?.decision,battle:id,row:who,stamp:actor?.data.createdAt,age:choice.age,willing:choice.willing,extreme:choice.extreme,
-            actorMod:actorStats.int_mod,actorLevel:actorStats.level,projectileName:entry.title,actorTags:actor?.next.tags,actorStatuses:effective,target:row,
+            actorSheet:actor?.next,actorValues:actorStats,actorMod:actorStats.int_mod,actorLevel:actorStats.level,projectileName:entry.title,actorTags:actor?.next.tags,actorStatuses:effective,target:row,
             ally:target.next.statuses?.some(s=>tagged(s,'Project Analysis')&&s.sourceRow&&actor?.data.relations?.[s.sourceRow]==='ally')});
           target.next=absorb(result.sheet,result.spellDamageLevel,result.notices);
           if(result.statuses.length)passive(target,'status');
@@ -841,12 +843,12 @@ const result=applySheetEdit(character,edit);
             const base=nextBlade(mechanic);
             if(base&&result.qualifyingHit){
               pending.push({row:{...actor.data,id:actor.row},secret:entry.private||actor.data.status==='unknown'||data.status==='unknown',
-                message:{title:'Vordigor · Klon',text:'Taban '+base+' · Kendini veya rastgele seçtiğin dostu işaretle.',
+                message:{title:'Vordigor · Klon',text:'Klon gücü %'+(base*2)+' · Kendini veya rastgele seçtiğin dostu işaretle.',
                   groups:[{label:'Kılıcı alan',limit:1,effects:[{kind:'status',mechanic:'bladeClone',amount:base,status:{name:'Vordigor · Klon'}}]}]}});
             }
             if(result.qualifyingHit&&gearPower(actor.next,'sibbir'))follow('Terror of Sibbir','Zemine temas varsa seviye 5 veya altı büyülü bir eşyayı sustur.',{kind:'status',mechanic:'sibbir',status:{name:'Terror of Sibbir',tags:['Equipment','Sibbir','Debuff']}});
             if(mechanic==='grapple'&&result.statuses.length){
-              const amount=Math.max(0,Math.floor(100*((actorStats.dex_mod||0)+1)));
+              const amount=linkedDamage(actor.next,actorStats,'pull','dex',2);
               follow('Grappling Launcher · Çek','Çek · '+amount+' kesme hasarı veya kancayı bırak',{kind:'damage',type:'Slash',amount,mechanic:'pull'},result.statuses[0]);
             }
           }
