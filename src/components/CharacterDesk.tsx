@@ -1,3 +1,4 @@
+import type {CategoryRow} from '../lib/firestore';
 import {inspectPlay,spendPreview,rowKey,type PlayInput} from '../lib/play';
 import {PlayConditions,PassiveList,LastAction,type PlayReceipt,type StatusControl} from './PlayPanels';
 import {assignedCategory} from '../lib/statusCategories';
@@ -38,7 +39,29 @@ export function Portrait({ url, name }: { url: string; name: string }) {
 export type RosterFilter = { name: string; tag: string; tags: string[]; favorites: boolean; mine: boolean; order: string; compact: boolean };
 export const defaultFilter: RosterFilter = { name: '', tag: '', tags: [], favorites: false, mine: false, order: 'default', compact: false };
 
-export function Roster({ characters, favorites, selected, choose, open, portrait, canDelete, isAdmin, owned, favorite, remove, battle, create, sync, filter, setFilter, folder, chooseFolder, roster, accountFolders, importCharacter, rules, children }: {
+function CategorySelect({value,label,save}:{
+  value?:CharacterCategory;label:string;save:(value?:CharacterCategory)=>Promise<void>
+}) {
+  const [busy,setBusy]=useState(false);
+  const [failed,setFailed]=useState(false);
+  return <label className="roster-move">Global category
+    <select aria-label={label} disabled={busy} value={value??''} onChange={async e=>{
+      const category=e.target.value as CharacterCategory|'';
+      setBusy(true);setFailed(false);
+      try {await save(category||undefined)} catch {setFailed(true)} finally {setBusy(false)}
+    }}>
+      <option value="">Unclassified</option>
+      {Object.entries(CHARACTER_CATEGORIES).map(([id,name])=><option key={id} value={id}>{name}</option>)}
+    </select>
+    {busy&&<small role="status">Kaydediliyor…</small>}
+    {failed&&<small role="alert">Kategori kaydedilemedi. Listeyi yenileyip tekrar dene.</small>}
+  </label>;
+}
+
+export function Roster({ canClassify, classify, restricted, rosterError, characters, favorites, selected, choose, open, portrait, canDelete, isAdmin, owned, favorite, remove, battle, create, sync, filter, setFilter, folder, chooseFolder, roster, accountFolders, importCharacter, rules, children }: {
+  canClassify:(c:CharacterData)=>boolean;
+  classify:(c:CharacterData|CategoryRow,value?:CharacterCategory)=>Promise<void>;
+  restricted:CategoryRow[];rosterError:boolean;
   characters: CharacterData[]; favorites: string[]; selected: CharacterData | null;
   choose: (c: CharacterData) => void; open: (c: CharacterData) => void; portrait: (c: CharacterData) => string;
   canDelete: (c: CharacterData) => boolean; isAdmin: boolean; owned: (c: CharacterData) => boolean;
@@ -65,11 +88,14 @@ export function Roster({ characters, favorites, selected, choose, open, portrait
   const change = (patch: Partial<RosterFilter>) => setFilter({ ...filter, ...patch });
   const criteria = [...filter.tags, filter.tag].map(fold).filter(Boolean);
   const query = fold(filter.name);
+  const matchesCategory=(c:{category?:CharacterCategory})=>category==='all'||(category==='unclassified'?!c.category:c.category===category);
+  const limited=filter.mine||filter.favorites||criteria.length||scope!==ALL_FOLDERS ? []
+    : restricted.filter(c=>matchesCategory(c)&&fold(c.name).includes(query)).sort((a,b)=>a.name.localeCompare(b.name));
   const shown = characters.filter(c => {
     const tags = fold([c.race,c.className,...(c.tags || [])].join(' '));
     return fold(c.name || '').includes(query) && (!filter.favorites || favorites.includes(c.id))
       && (!filter.mine || owned(c)) && criteria.every(t => tags.includes(t))
-      && (category === 'all' || (category === 'unclassified' ? !c.category : c.category === category))
+      && matchesCategory(c)
       && (scope === ALL_FOLDERS || getFolder(c.id) === scope);
   });
   if (filter.order === 'name') shown.sort((a,b) => a.name.localeCompare(b.name));
@@ -93,7 +119,7 @@ export function Roster({ characters, favorites, selected, choose, open, portrait
       <button aria-pressed={category === 'all'} onClick={() => setCategory('all')}>All characters</button>
       {(Object.entries(CHARACTER_CATEGORIES) as [CharacterCategory,string][]).map(([id,label]) =>
         <button key={id} aria-pressed={category === id} onClick={() => setCategory(id)}>{label}</button>)}
-      {characters.some(c => !c.category) && <button aria-pressed={category === 'unclassified'} onClick={() => setCategory('unclassified')}>Unclassified</button>}
+      {(category==='unclassified'||characters.some(c => !c.category)||restricted.some(c=>!c.category)) && <button aria-pressed={category === 'unclassified'} onClick={() => setCategory('unclassified')}>Unclassified</button>}
     </nav>
     <RosterFolders layout={layout} scope={scope} choose={chooseFolder} ready={roster.ready && !pending}
       error={folderError || roster.error} change={move} characterIds={new Set(characters.map(c => c.id))} accountFolders={accountFolders}/>
@@ -108,7 +134,7 @@ export function Roster({ characters, favorites, selected, choose, open, portrait
       <button aria-pressed={filter.favorites} onClick={() => change({ favorites: !filter.favorites })}><Star size={15}/> Favorites</button>
     </div>
     <div className="desk-tools roster-meta">
-      <span aria-live="polite">{shown.length} of {characters.length} characters</span>
+      <span aria-live="polite">{shown.length+limited.length} of {characters.length+restricted.length} characters</span>
       {filter.tags.map(t => <button key={t} onClick={() => change({ tags: filter.tags.filter(other => other !== t) })}>{t}<X size={13}/></button>)}
       {(query || criteria.length || filter.mine || filter.favorites) ? <button onClick={clear}>Clear filters</button> : null}
       <select aria-label="Sort roster" value={filter.order} onChange={e => change({ order: e.target.value })}>
@@ -117,7 +143,15 @@ export function Roster({ characters, favorites, selected, choose, open, portrait
       <button aria-label="Portrait grid" aria-pressed={!filter.compact} onClick={() => change({ compact: false })}><LayoutGrid size={15}/></button>
       <button aria-label="Compact list" aria-pressed={filter.compact} onClick={() => change({ compact: true })}><List size={16}/></button>
     </div>
-    {!focus ? <div className="desk-empty"><Search/><h3>{characters.length ? 'No matching characters' : 'Your roster is empty'}</h3>
+    {rosterError&&<p role="alert">Sistem kategori listesi yüklenemedi.</p>}
+    {limited.length>0&&<details className="roster-limited" open>
+      <summary>Private characters · Category only ({limited.length})</summary>
+      {limited.map(c=><div className="cs-between" key={c.id}>
+        <strong>{c.name}</strong>
+        <CategorySelect label={'Category for '+c.name} value={c.category} save={value=>classify(c,value)}/>
+      </div>)}
+    </details>}
+    {!focus ? limited.length ? null : <div className="desk-empty"><Search/><h3>{characters.length ? 'No matching characters' : 'Your roster is empty'}</h3>
       {characters.length > 0 && <button onClick={reset}>Show all characters</button>}</div>
       : <div className="roster-split">
         <div className={'roster-tiles' + (filter.compact ? ' compact' : '')}>
@@ -145,8 +179,9 @@ export function Roster({ characters, favorites, selected, choose, open, portrait
               <span><HeartPulse size={15}/>{focus.statuses?.filter(s => s.active !== false).length || 0} active</span>
               <span>{focus.visibility === 'public' ? 'Public' : 'Private'}</span>
             </div>
-            {(focus.category || focus.level) && <p className="roster-classification">{[
-              focus.category && CHARACTER_CATEGORIES[focus.category], focus.level && 'Level ' + focus.level,
+            {canClassify(focus)&&<CategorySelect label="Global category" value={focus.category} save={value=>classify(focus,value)}/>}
+            {((!canClassify(focus)&&focus.category) || focus.level) && <p className="roster-classification">{[
+              !canClassify(focus) && focus.category && CHARACTER_CATEGORIES[focus.category], focus.level && 'Level ' + focus.level,
             ].filter(Boolean).join(' · ')}</p>}
             {roster.ready && <label className="roster-move">Move character to folder
               <select aria-label={'Move ' + focus.name + ' to folder'} disabled={pending} value={getFolder(focus.id) || ''}

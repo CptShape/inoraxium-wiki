@@ -144,5 +144,6 @@ export function useLiveSheet(props:Options) {
     state.observe(props.draft);
   });
   useEffect(()=>{if(props.embedded) live.current?.receive(props.embedded)},[props.embedded,props.selected]);
-  return {status,retry:()=>live.current?.flush()};
+  return {status,retry:()=>live.current?.flush(),
+    receiveCategory:(data:CharacterData)=>live.current?.receive(data,['category'])};
 }

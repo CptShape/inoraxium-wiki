@@ -5,6 +5,7 @@ import {
   CampaignData,
   CampaignMember,
   CharacterData,
+  CharacterCategory,
   CharacterEntryFolder,
   CharacterGeneralItem,
   CharacterGalleryImage,
@@ -1079,6 +1080,22 @@ export const loadCharacters = async (userId: string | null, includeAll = false):
   }
 };
 
+export type CategoryRow = { id: string; name: string; systemId: string; category?: CharacterCategory };
+
+function categoryFields(c: Pick<CharacterData, 'name' | 'category' | 'systemId'>) {
+  return { name: c.name, systemId: c.systemId, category: c.category ?? null };
+}
+
+// A DM may classify a sheet without reading, cloning or subscribing to the sheet itself.
+export async function setSystemCategory(row: CategoryRow, category?: CharacterCategory) {
+  const fs = await getFirestore();
+  if (!fs) throw Error('Firestore bağlantısı kurulamadı.');
+  const batch = fs.writeBatch(fs.db);
+  batch.update(fs.doc(fs.db,'characters',row.id), {category:category ?? fs.deleteField()});
+  batch.set(fs.doc(fs.db,'characterCategories',row.id),categoryFields({...row,category}));
+  await batch.commit();
+}
+
 export const saveCharacter = async (character: CharacterData): Promise<CharacterSaveResult> => {
   const localData: CharacterData[] = getLocalCharacters();
   const existIdx = localData.findIndex(c => c.id === character.id);
@@ -1098,7 +1115,10 @@ export const saveCharacter = async (character: CharacterData): Promise<Character
   if (!fs) return { localSaved: true, remoteSaved: false, remoteSkipped: true };
 
   try {
-    await fs.setDoc(fs.doc(fs.db, 'characters', character.id), stripUndefinedDeep(normalized));
+    const batch = fs.writeBatch(fs.db);
+    batch.set(fs.doc(fs.db, 'characters', character.id), stripUndefinedDeep(normalized));
+    if (character.systemId) batch.set(fs.doc(fs.db,'characterCategories',character.id),categoryFields(character));
+    await batch.commit();
     return { localSaved: true, remoteSaved: true, remoteSkipped: false };
   } catch (err) {
     console.error('Failed to save to Firestore:', err);
@@ -1153,7 +1173,10 @@ export const deleteCharacterFromDB = async (characterId: string): Promise<void> 
   if (!fs) return;
 
   try {
-    await fs.deleteDoc(fs.doc(fs.db, 'characters', characterId));
+    const batch = fs.writeBatch(fs.db);
+    batch.delete(fs.doc(fs.db, 'characters', characterId));
+    batch.delete(fs.doc(fs.db, 'characterCategories', characterId));
+    await batch.commit();
   } catch (err) {
     console.error('Failed to delete from Firestore:', err);
   }
@@ -1807,6 +1830,11 @@ export async function commitSheetEdit(character: CharacterData, uid: string | nu
       const patch = Object.fromEntries((Object.keys(edit.after) as (keyof CharacterData)[])
         .map(key=>[key,merged[key] === undefined ? fs.deleteField() : stripUndefinedDeep(merged[key])]));
       tx.update(ref,patch);
+      if (['name','category','systemId'].some(key=>key in patch)) {
+        const row = fs.doc(fs.db,'characterCategories',character.id);
+        if (merged.systemId) tx.set(row,categoryFields(merged));
+        else if (current.systemId) tx.delete(row);
+      }
       return {...merged,id:character.id};
     });
   }

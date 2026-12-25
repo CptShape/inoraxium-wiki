@@ -91,8 +91,29 @@ service cloud.firestore {
         || exists(/databases/$(database)/documents/adminUsers/$(uid));
     }
 
-    // System DMs administer only the rules assigned to them. They do not inherit
-    // global character management or read access to other players' private sheets.
+    // A system assignment never grants access to the contents of a private sheet.
+    function systemDm(id) {
+      return signedIn() && id is string && id.size() > 0
+        && request.auth.uid in get(/databases/$(database)/documents/characterSystems/$(id)).data.dmIds;
+    }
+
+    // Minimal roster for system DMs. Keep the projection tied to the sheet in the same commit.
+    match /characterCategories/{characterId} {
+      function validRow() {
+        let sheet = getAfter(/databases/$(database)/documents/characters/$(characterId)).data;
+        let row = request.resource.data;
+        return row.keys().hasOnly(['systemId','name','category'])
+          && row.systemId == sheet.systemId && row.name == sheet.name
+          && row.category == sheet.get('category', null)
+          && (mayLink(sheet,request.auth.uid) || systemDm(sheet.systemId));
+      }
+      allow read: if systemDm(resource.data.systemId) || managesCharacters();
+      allow create, update: if signedIn() && validRow();
+      allow delete: if signedIn()
+        && (!existsAfter(/databases/$(database)/documents/characters/$(characterId))
+          || getAfter(/databases/$(database)/documents/characters/$(characterId)).data.get('systemId', '') == '');
+    }
+
     match /characterSystems/{systemId} {
       function valid(data) {
         return data.keys().hasOnly(['id','name','dmIds','revision','rules','races','classes','startLevel','startPoints','pointsPerLevel','statusRules','talentLibrary','sessions','equipmentSlots','spellSchools'])
@@ -177,6 +198,11 @@ service cloud.firestore {
       allow update: if managesCharacters()
         || ownsExistingCharacter()
         || controllerSafeUpdate();
+
+      allow update: if signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['category'])
+        && (!('category' in request.resource.data) || request.resource.data.category in ['player','npc','monster'])
+        && systemDm(resource.data.get('systemId',''));
 
       allow delete: if managesCharacters()
         || ownsExistingCharacter()

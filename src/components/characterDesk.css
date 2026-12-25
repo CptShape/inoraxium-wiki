@@ -57,6 +57,12 @@
 .roster-move,.quick-category,.character-template { display:grid; gap:6px; min-width:0; }
 .roster-move select,.quick-category select,.character-template select { width:100%; }
 .roster-classification { color:var(--gold); }
+.roster-limited { border:1px solid var(--edge,#344358); border-radius:10px; padding:12px 16px; margin-bottom:14px; }
+.roster-limited summary { cursor:pointer; color:var(--gold); font-weight:600; }
+.roster-limited > div { display:flex; align-items:center; flex-wrap:wrap; gap:10px; justify-content:space-between; margin-top:10px; padding-top:10px; border-top:1px solid var(--edge,#344358); }
+.roster-limited strong { overflow-wrap:anywhere; }
+.roster-limited label { display:flex; align-items:center; gap:10px; color:var(--muted); font-size:13px; flex-wrap:wrap; }
+.roster-limited select { width:auto; max-width:100%; }
 .roster-select small { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; margin-top:2px; }
 .roster-tiles article[draggable=true] { cursor:grab; }
 .character-template { margin-bottom:12px; }

@@ -1,3 +1,5 @@
+import {useCategoryRoster} from '../lib/useCategoryRoster';
+import {setSystemCategory} from '../lib/firestore';
 import {sourceRarity} from '../lib/rarity';
 import {LooseDamage} from './DamageFields';
 import {renameRoll,damageMacro,inferStat,isDamageRoll,damageAP} from '../lib/damage';
@@ -869,6 +871,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
   const [folder, setFolder] = useState<FolderScope>(ALL_FOLDERS);
   const systems=useSystems();
   const managed=systems.filter(s=>isAdmin||!!userId&&s.dmIds.includes(userId));
+  const categoryRoster=useCategoryRoster(userId,manageAll||embeddedMode||providedSheet?[]:managed.map(s=>s.id));
   const [rulesPanel,setRulesPanel]=useState(false);
   const [picker,setPicker]=useState<'new'|'copy'|'import'>();
   const [importSystem,chooseImport]=useState<CharacterSystem>();
@@ -11171,7 +11174,22 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
       }}/>}
       {characterImport && userId && userId !== 'guest' &&
         <CharacterImport characters={characters} close={() => setCharacterImport(false)} system={importSystem} create={(c,b,a)=>createFromTemplate(c,b,a,importSystem)}/>}
-      <Roster key={userId || 'guest'} characters={characters.map(c=>withRules(c))} favorites={favoriteIds} selected={selectedCharacter} choose={setSelectedCharacter}
+      <Roster canClassify={c=>manageAll||canOwnCharacter(c)||canControlCharacter(c)||managed.some(s=>s.id===c.systemId)}
+        restricted={categoryRoster.rows.filter(row=>!characters.some(c=>c.id===row.id))} rosterError={categoryRoster.error}
+        classify={async (row,category)=>{
+          const c=characters.find(item=>item.id===row.id);
+          if(c&&(manageAll||canOwnCharacter(c)||canControlCharacter(c))){
+            await commitSheetEdit(c,userId,{before:{category:c.category},after:{category}});
+          }else{
+            if(!row.systemId||!managed.some(s=>s.id===row.systemId))throw Error('Yetki yok');
+            await setSystemCategory({id:row.id,name:row.name,systemId:row.systemId},category);
+          }
+          if(c){
+            live.receiveCategory({...c,category});
+            setCharacters(list=>list.map(item=>item.id===c.id?{...item,category}:item));
+          }
+        }}
+        key={userId || 'guest'} characters={characters.map(c=>withRules(c))} favorites={favoriteIds} selected={selectedCharacter} choose={setSelectedCharacter}
         open={character => {setActiveSheetTab('bio');setActiveBioSubTab('main');setActiveAttributeSubTab('main'); setSelectedCharacter(character); setIsViewingSheet(true); }}
         portrait={getCharacterPortraitDisplayUrl} canDelete={c => manageAll || canOwnCharacter(c) || canControlCharacter(c)}
         owned={canOwnCharacter} isAdmin={manageAll} favorite={handleToggleFav} remove={handleDelete} battle={handleAddToBattleTracker}
@@ -11197,13 +11215,6 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
                   <input value={editClass} onChange={(e) => setEditClass(e.target.value)} disabled={!isCharacterOwner} className="w-full bg-stone-900 border border-stone-700 rounded-lg px-3 py-2 text-sm text-amber-100 focus:outline-none focus:border-amber-500/50 disabled:opacity-60" placeholder="Vanguard, Arcanist..." />
                 </div>
                 </>}
-                <label className="quick-category">Global category
-                  <select value={editCategory} disabled={!isCharacterOwner}
-                    onChange={e => setEditCategory(e.target.value as CharacterCategory | '')}>
-                    <option value="">Unclassified</option>
-                    {Object.entries(CHARACTER_CATEGORIES).map(([id,label]) => <option key={id} value={id}>{label}</option>)}
-                  </select>
-                </label>
                 {/* Visibility Dropdown */}
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-amber-600 mb-1">Visibility</label>

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { newSystem } from '../../src/lib/characterSystems';
 import { deleteApp, initializeApp } from 'firebase/app';
 import { collection, connectFirestoreEmulator, doc, getDocFromServer, getDocs, getFirestore, query, serverTimestamp, setDoc, updateDoc, where } from 'firebase/firestore';
 
@@ -69,6 +70,34 @@ async function useEmulator(page: Page, uid: string, name: string, viewOwner = ui
   await expect(page.getByRole('heading',{name:'Battle Tracker',exact:true}),diagnostics.join('\n')).toBeVisible({timeout:10000})
     .catch(error => { throw Error(error.message + '\n' + diagnostics.join('\n')); });
 }
+
+test('roster changes categories without granting the system DM a private sheet', async ({page,request})=>{
+  const key=crypto.randomUUID(), uid='category-dm-'+key, owner='category-owner-'+key;
+  const projectId='demo-tracked-battles';
+  const seed=await request.patch('http://127.0.0.1:8087/v1/projects/'+projectId+'/databases/(default)/documents/adminUsers/'+owner,
+    {headers:{Authorization:'Bearer owner'},data:{fields:{}}});
+  expect(seed.ok()).toBe(true);
+  const app=initializeApp({projectId},owner), db=getFirestore(app);
+  connectFirestoreEmulator(db,'127.0.0.1',8087,{mockUserToken:{sub:owner}});
+  try {
+    const sheet=doc(db,'characters',key), summary=doc(db,'characterCategories',key);
+    await setDoc(doc(db,'characterSystems',key),{...newSystem(key,'Realm'),dmIds:[uid]});
+    await setDoc(sheet,{userId:owner,systemId:key,name:'Hidden archer',visibility:'private',notes:'Private sheet notes'});
+    await setDoc(summary,{systemId:key,name:'Hidden archer',category:null});
+    await useEmulator(page,uid,'DM');
+    await page.goto('#tools/characters');
+    await page.getByRole('combobox',{name:'Category for Hidden archer'}).selectOption('npc');
+    await expect.poll(async()=>(await getDocFromServer(sheet)).data()?.category).toBe('npc');
+    await expect(page.locator('.roster-select').filter({hasText:'Hidden archer'})).toHaveCount(0);
+    expect((await getDocFromServer(summary)).data()).toEqual({name:'Hidden archer',category:'npc',systemId:key});
+    await page.locator('.roster-select').filter({hasText:'Elara Vane'}).click();
+    await page.getByRole('combobox',{name:'Global category'}).selectOption('player');
+    await expect.poll(async()=>(await getDocFromServer(doc(db,'characters',uid+'-elara'))).data()?.category).toBe('player');
+    await page.getByRole('button',{name:'NPC',exact:true}).click();
+    await expect(page.getByRole('combobox',{name:'Category for Hidden archer'})).toHaveValue('npc');
+    await expect(page.locator('.roster-select')).toHaveCount(0);
+  } finally {await deleteApp(app)}
+});
 
 test('public lobby, private additions, initiative and live DM transfer', async ({browser},info)=>{
   const owner=await browser.newPage({viewport:{width:1440,height:960}});
