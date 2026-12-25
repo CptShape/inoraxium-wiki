@@ -19,7 +19,7 @@ export function checkSheet(sheet:Sheet,choices:Target[],values:Record<string,num
     ids.add(id);
     for(const [i,option] of (a.options||[]).entries()){
       if(!isAutomation(a.automation))continue;
-      const prepared=prepareAction(a,choices,i);
+      const prepared=prepareAction(a,choices,i,undefined,undefined,entry);
       const error=validatePlan(prepared.automation!,choices,false,true);
       if(error)issue(option.label+' · '+error);
       if(option.battleEvent&&!validTemplate(option.battleEvent,prepared.macros?.length||0))issue(option.label+' · Hedef bağlantısı hatalı');

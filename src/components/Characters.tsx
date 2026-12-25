@@ -1,3 +1,4 @@
+import {sourceRarity} from '../lib/rarity';
 import {LooseDamage} from './DamageFields';
 import {renameRoll,damageMacro,inferStat,isDamageRoll,damageAP} from '../lib/damage';
 import {practice,advancePractice,simulate,type Practice} from '../lib/playTest';
@@ -2482,7 +2483,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
       const context = getCharacterContext();
       const movementAP=manualMovement(macro,context);
       if(movementAP===null)return;
-      macro=damageMacro(macro,damageAP(action),{rules:system?.rules,values:context,movementAP,units:action.spend?.min});
+      macro=damageMacro(macro,damageAP(action),{rarity:sourceRarity(status),rules:system?.rules,values:context,movementAP,units:action.spend?.min});
       const localContext = await getLocalVariableContextWithInputs(status.localVariables, context, macro.formula, `${status.name || 'Status'} Input Values`);
       if (!localContext) return;
       const ids = getCharacterReferenceIds();
@@ -2515,7 +2516,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
       const context = getCharacterContext();
       const movementAP=manualMovement(macro,context);
       if(movementAP===null)return;
-      macro=damageMacro(macro,damageAP(action),{rules:system?.rules,values:context,movementAP,units:action.spend?.min});
+      macro=damageMacro(macro,damageAP(action),{rarity:sourceRarity(item),rules:system?.rules,values:context,movementAP,units:action.spend?.min});
       const localContext = await getLocalVariableContextWithInputs(item.localVariables, context, macro.formula, `${item.name || 'Item'} Input Values`);
       if (!localContext) return;
       const ids = getCharacterReferenceIds();
@@ -4511,7 +4512,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
       const context = getCharacterContext();
       const movementAP=manualMovement(macro,context);
       if(movementAP===null)return;
-      macro=damageMacro(macro,damageAP(action),{rules:system?.rules,values:context,movementAP,units:action.spend?.min});
+      macro=damageMacro(macro,damageAP(action),{rarity:sourceRarity(item),rules:system?.rules,values:context,movementAP,units:action.spend?.min});
       const localContext = await getLocalVariableContextWithInputs(item.localVariables, context, macro.formula, `${item.name || 'Item'} Input Values`);
       if (!localContext) return;
       const ids = getCharacterReferenceIds();
@@ -4728,7 +4729,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
       const context = getCharacterContext();
       const movementAP=manualMovement(macro,context);
       if(movementAP===null)return;
-      macro=damageMacro(macro,damageAP(action),{rules:system?.rules,values:context,movementAP,units:action.spend?.min});
+      macro=damageMacro(macro,damageAP(action),{rarity:sourceRarity(spell),rules:system?.rules,values:context,movementAP,units:action.spend?.min});
       const localContext = await getLocalVariableContextWithInputs(spell.localVariables, context, macro.formula, `${spell.name || 'Spell'} Input Values`);
       if (!localContext) return;
       const ids = getCharacterReferenceIds();
@@ -4858,7 +4859,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
       const context = getCharacterContext();
       const movementAP=manualMovement(macro,context);
       if(movementAP===null)return;
-      macro=damageMacro(macro,2,{rules:system?.rules,values:context,movementAP});
+      macro=damageMacro(macro,2,{rarity:sourceRarity(item),rules:system?.rules,values:context,movementAP});
       const localContext = await getLocalVariableContextWithInputs(item.localVariables, context, macro.formula, `${item.name || 'Item'} Input Values`);
       if (!localContext) return;
       const ids = getCharacterReferenceIds();
@@ -4887,7 +4888,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
       const context = getCharacterContext();
       const movementAP=manualMovement(macro,context);
       if(movementAP===null)return;
-      macro=damageMacro(macro,2,{rules:system?.rules,values:context,movementAP});
+      macro=damageMacro(macro,2,{rarity:sourceRarity(spell),rules:system?.rules,values:context,movementAP});
       const localContext = await getLocalVariableContextWithInputs(spell.localVariables, context, macro.formula, `${spell.name || 'Spell'} Input Values`);
       if (!localContext) return;
       const ids = getCharacterReferenceIds();
@@ -7770,7 +7771,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
                       placeholder="Action description"
                       className="w-full bg-stone-900 border border-stone-800 rounded px-4 py-3 text-base text-amber-100 focus:outline-none resize-none disabled:opacity-60"
                     />
-                    <BattleSettingsEditor damageConfig={{ctx:{rules:system?.rules,values:finalContext},ap:damageAP(action),stat:inferStat(action.macros)}} action={action} bars={bars} disabled={!canEdit} onImportStatus={importStatusApplyEffect} onChange={(battleSettings, effects) => updateStatusAction(status.id, action.id, current => ({ ...current, battleSettings, ...(effects ? { effects } : {}) }))} />
+                    <BattleSettingsEditor damageConfig={{ctx:{rarity:sourceRarity(status),rules:system?.rules,values:finalContext},ap:damageAP(action),stat:inferStat(action.macros)}} action={action} bars={bars} disabled={!canEdit} onImportStatus={importStatusApplyEffect} onChange={(battleSettings, effects) => updateStatusAction(status.id, action.id, current => ({ ...current, battleSettings, ...(effects ? { effects } : {}) }))} />
                     <button onClick={() => toggleStatusActionDescription(status.id, action.id)} className="mt-2 text-base text-amber-300 hover:text-amber-200 cursor-pointer">
                       {isExpanded ? 'Show More' : 'Hide'}
                     </button>
@@ -10515,7 +10516,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
                   className="bg-stone-900 border border-stone-800 rounded px-2 py-1.5 text-sm text-amber-100 focus:outline-none disabled:opacity-60"
                   placeholder="Attack Roll"
                 />
-                {canEditInventory&&(macro.damage||/damage|hasar/i.test(macro.name))?<LooseDamage key={macro.id} macro={macro} ctx={{rules:system?.rules,values:finalContext}} change={next=>updateInventoryMacro(item.id,macro.id,()=>next)}/>:<input
+                {canEditInventory&&(macro.damage||/damage|hasar/i.test(macro.name))?<LooseDamage key={macro.id} macro={macro} ctx={{rarity:sourceRarity(item),rules:system?.rules,values:finalContext}} change={next=>updateInventoryMacro(item.id,macro.id,()=>next)}/>:<input
                   type="text"
                   value={macro.formula}
                   onChange={(e) => updateInventoryMacro(item.id, macro.id, current => ({ ...current, formula: e.target.value }))}
@@ -10614,7 +10615,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
                     placeholder="Action description"
                     className="w-full bg-stone-900 border border-stone-800 rounded px-4 py-3 text-base text-amber-100 focus:outline-none resize-none disabled:opacity-60"
                   />
-                  <BattleSettingsEditor damageConfig={{ctx:{rules:system?.rules,values:finalContext},ap:damageAP(action),stat:inferStat(action.macros)}} action={action} bars={bars} disabled={!canEditInventory} onImportStatus={importStatusApplyEffect} onChange={(battleSettings, effects) => updateInventoryAction(item.id, action.id, current => ({ ...current, battleSettings, ...(effects ? { effects } : {}) }))} />
+                  <BattleSettingsEditor damageConfig={{ctx:{rarity:sourceRarity(item),rules:system?.rules,values:finalContext},ap:damageAP(action),stat:inferStat(action.macros)}} action={action} bars={bars} disabled={!canEditInventory} onImportStatus={importStatusApplyEffect} onChange={(battleSettings, effects) => updateInventoryAction(item.id, action.id, current => ({ ...current, battleSettings, ...(effects ? { effects } : {}) }))} />
                   <button
                     onClick={() => toggleInventoryActionDescription(action.id)}
                     className="mt-2 text-base text-amber-300 hover:text-amber-200 cursor-pointer"
@@ -10913,7 +10914,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
                 className="bg-stone-900 border border-stone-800 rounded px-2 py-1.5 text-sm text-amber-100 focus:outline-none disabled:opacity-60"
                 placeholder="Spell macro name"
               />
-              {isCharacterOwner&&(macro.damage||/damage|hasar/i.test(macro.name))?<LooseDamage key={macro.id} macro={macro} ctx={{rules:system?.rules,values:finalContext}} change={next=>updateSpellMacro(spell.id,macro.id,()=>next)}/>:<input
+              {isCharacterOwner&&(macro.damage||/damage|hasar/i.test(macro.name))?<LooseDamage key={macro.id} macro={macro} ctx={{rarity:sourceRarity(spell),rules:system?.rules,values:finalContext}} change={next=>updateSpellMacro(spell.id,macro.id,()=>next)}/>:<input
                 type="text"
                 value={macro.formula}
                 onChange={(e) => updateSpellMacro(spell.id, macro.id, current => ({ ...current, formula: e.target.value }))}
@@ -11032,7 +11033,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
                   placeholder="Action description"
                   className="w-full bg-stone-900 border border-stone-800 rounded px-4 py-3 text-base text-amber-100 focus:outline-none resize-none disabled:opacity-60"
                 />
-                <BattleSettingsEditor damageConfig={{ctx:{rules:system?.rules,values:finalContext},ap:damageAP(action),stat:inferStat(action.macros)}} action={action} bars={bars} disabled={!isCharacterOwner} onImportStatus={importStatusApplyEffect} onChange={(battleSettings, effects) => updateSpellAction(spell.id, action.id, current => ({ ...current, battleSettings, ...(effects ? { effects } : {}) }))} />
+                <BattleSettingsEditor damageConfig={{ctx:{rarity:sourceRarity(spell),rules:system?.rules,values:finalContext},ap:damageAP(action),stat:inferStat(action.macros)}} action={action} bars={bars} disabled={!isCharacterOwner} onImportStatus={importStatusApplyEffect} onChange={(battleSettings, effects) => updateSpellAction(spell.id, action.id, current => ({ ...current, battleSettings, ...(effects ? { effects } : {}) }))} />
                 <button
                   onClick={() => toggleSpellActionDescription(action.id)}
                   className="mt-2 text-base text-amber-300 hover:text-amber-200 cursor-pointer"

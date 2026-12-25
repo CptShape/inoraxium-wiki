@@ -1,3 +1,4 @@
+import { rarities, rarityDefaults, rarityMultiplier, type Rarity } from './rarity';
 import {validateTalents,syncTalents} from './talents';
 import {checkPolicies,type StatusPolicy} from './statusCatalog';
 import type {CharacterData, CharacterBar, CustomAttribute} from '../types/character';
@@ -16,7 +17,7 @@ export const damageDefaults = {
   base_damage:'max(0, @ap * @per_ap - @effect)',
   final_damage:'@base * (1 + 2 * @level_mod + @stat_mod)',
 };
-export type DamageRules=typeof damageDefaults;
+export type DamageRules=typeof damageDefaults & {rarityMultipliers?: Partial<Record<Rarity, number>>};
 const damageRefs={
   damage_per_ap:[],
   base_damage:['ap','per_ap','effect'],
@@ -53,7 +54,7 @@ export function newSystem(id:string,name:string):CharacterSystem {
   const hp:Record<string,number|'custom'>={Custom:'custom',Human:100,Goliath:200,Orc:150,'Dark Elf':80,'High Elf':70,
     Treemen:350,Minotaur:275,Ogre:250,Dwarf:150,Centaur:125,'Wood Elf':90,Hobbit:80,Tabaxi:60,Goblin:40,Kobold:40,Demon:100,Patron:'custom'};
   const classes=['Artificer','Barbarian','Bard','Cleric','Druid','Fighter','Monk','Paladin','Ranger','Rogue','Sorcerer','Warlock','Wizard'];
-  return {id,name,dmIds:[],revision:1,startLevel:1,startPoints:9,pointsPerLevel:3,rules:{...defaults,...damageDefaults},
+  return {id,name,dmIds:[],revision:1,startLevel:1,startPoints:9,pointsPerLevel:3,rules:{...defaults,...damageDefaults,rarityMultipliers:{...rarityDefaults}},
     races:Object.entries(hp).map(([name,hp])=>({id:key(name),name,hp})),
     classes:classes.map(name=>({id:key(name),name,multiplier:1}))};
 }
@@ -144,8 +145,12 @@ export function validateSystem(s:CharacterSystem){
   const damage={...damageDefaults,...s.rules};
   const per_ap=parseRule('damage_per_ap',damage.damage_per_ap).value;
   if(!(per_ap>0)||per_ap>100000)throw Error('DMG / AP pozitif ve en çok 100000 olmalı.');
-  for(const ap of [0,1,2,3,4,5,6]){
-    const base=parseRule('base_damage',damage.base_damage,{ap,per_ap,effect:0}).value;
+  const overrides=damage.rarityMultipliers;
+  if(overrides!==undefined&&(!overrides||typeof overrides!=='object'||Array.isArray(overrides)
+    ||Object.keys(overrides).some(k=>!rarities.includes(k as Rarity)||!Number.isFinite(overrides[k as Rarity]))))
+    throw Error('Geçersiz rarity çarpanı.');
+  for(const rarity of [undefined,...rarities])for(const ap of [0,1,2,3,4,5,6]){
+    const base=parseRule('base_damage',damage.base_damage,{ap,per_ap:per_ap*rarityMultiplier(rarity,overrides),effect:0}).value;
     if(base<0||base>1000000)throw Error('Base DMG 0 ile 1.000.000 arasında olmalı.');
     for(const level of [1,5,20,50]){
       const level_mod=parseRule('level_mod',s.rules.level_mod,{level}).value;

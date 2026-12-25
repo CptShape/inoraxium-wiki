@@ -69,6 +69,7 @@ export interface Sheet extends Book {
 import {lastHit,writeHit,type Hit} from './polymorph';
 import {scales,scaleSin,sinCleansing} from './sinomorph';
 export type Target = {
+  infectionSpell?: CharacterSpell;
   damageValues?:Record<string,number>;
   discipline?:number;credit?:number;sessionId?:string;claimed?:boolean;
   systemId?:string; riskThresholds?:[number,string][]; bloodDown?:boolean;
@@ -118,7 +119,7 @@ export function targets(sheet: Sheet): Target[] {
       kind: 'bar' as const, id: bar.id, name: bar.name,
       ...(bar.id==='bar_blood'&&sheet.core?.blood?{riskThresholds:thresholdsFor(sheet.core.blood),bloodDown:collapsed(sheet)}:{}),
       sessionId:sheet.sessionId,claimed:!!sheet.sessionId&&sheet.talentState?.claims?.includes(sheet.sessionId),
-      ...(bar.id==='bar_hp'||!barIndex?{systemId:sheet.systemId,damageValues:sheet.values}:{}),
+      ...(bar.id==='bar_hp'||!barIndex?{systemId:sheet.systemId,damageValues:sheet.values,infectionSpell:sheet.spells?.find(s=>s.actions?.some(a=>a.damageEffects?.infection))}:{}),
       base: (sheet.values.bar_exhaustion_current>0||blood?.ap||blood?.movement) && 'level_mod' in sheet.values &&
         (['bar_cap','bar_map'].includes(bar.id)||bar.id==='bar_rap'&&sheet.values.bar_exhaustion_current>1)
         ? Math.min(numberValue(bar.currentValue),sheet.values[bar.id+'_reset']??Infinity) : numberValue(bar.currentValue),
@@ -378,12 +379,12 @@ export function expireFollowUps(items: CharacterInventoryItem[]) {
 }
 
 // Resolve transient choices into a fresh action. Never persist the selection over its template.
-export function prepareAction(base:CharacterAction,choices:Target[],index=0,units=base.spend?.min??0,movementInput?:number):CharacterAction {
+export function prepareAction(base:CharacterAction,choices:Target[],index=0,units=base.spend?.min??0,movementInput?:number,entry?:object):CharacterAction {
   const map=movementBudget(base,choices,index);
   const movementAP=map?.separate?(movementInput??map.min):units;
   if(map&&(!Number.isSafeInteger(movementAP)||movementAP<map.min||movementAP>map.max))
     return {...base,damageError:'Movement AP için '+map.min+'–'+map.max+' arasında bir tam sayı gir.'};
-  const ctx={...damageContext(choices),units,movementAP};
+  const ctx={...damageContext(choices,entry),units,movementAP};
   if(!isAutomation(base.automation)){
     try{return resolveDamage(base,damageAP(base),ctx)}
     catch{return {...base,damageError:'Geçersiz hasar formülü'}}
@@ -591,13 +592,13 @@ export function previewAction(entry: Entry, action: CharacterAction, choices: Ta
     return blocked('Exhaustion • Baygınken eylem kullanılamaz.');
   if(isAutomation(action.automation)&&(action.craftType&&!action.materialCredit&&choices.some(c=>c.discipline)||action.mechanic==='reload'||action.options?.length||action.spend||action.automation?.costs?.some?.(r=>r?.scale)||action.automation?.gains?.some?.(r=>r?.scale))){
     if(action.options?.length){
-      const modes=action.options.map((_,i)=>previewAction(entry,prepareAction(action,choices,i),choices,inCombat,count));
+      const modes=action.options.map((_,i)=>previewAction(entry,prepareAction(action,choices,i,undefined,undefined,entry),choices,inCombat,count));
       return modes.find(m=>!m.reason)??modes[0];
     }
-    action=prepareAction(action,choices);
+    action=prepareAction(action,choices,0,undefined,undefined,entry);
   }
-  if(!action.freeStrike&&choices.some(t=>t.opportunity)&&'equipped' in entry)action=prepareAction(action,choices);
-  if(!action.speech&&choices.some(t=>t.speech))action=prepareAction(action,choices);
+  if(!action.freeStrike&&choices.some(t=>t.opportunity)&&'equipped' in entry)action=prepareAction(action,choices,0,undefined,undefined,entry);
+  if(!action.speech&&choices.some(t=>t.speech))action=prepareAction(action,choices,0,undefined,undefined,entry);
   if(action.battleEvent?.length&&!validTemplate(action.battleEvent,action.rollResolution ? 1 : action.macros?.length??0))return blocked('Geçersiz hedef veya zar bağlantısı');
   if('loveHurts' in entry&&entry.loveHurts){
     if(!choices.some(t=>t.id===entry.id&&t.gear))return blocked('Kılıcı Equipment klasörüne taşı.');
@@ -738,7 +739,7 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
   if(base.mechanic==='loveAttack'&&units!==undefined&&(!Number.isSafeInteger(units)||units<0))throw Error('Mesafe indirimini kontrol et.');
   const map=movementBudget(base,targets(sheet),index);
   if(map&&(map.separate?movementInput:units)===undefined)throw Error('Harcanacak Movement AP miktarını gir.');
-  const action = prepareAction(base,targets(sheet),index,units,movementInput);
+  const action = prepareAction(base,targets(sheet),index,units,movementInput,entry);
   if(action.damageError)throw Error(action.damageError);
   if (!entry || !action?.automation) throw Error('Action is unavailable.');
   action.automation=itemPlan(entry,action,targets(sheet))!;
@@ -749,7 +750,7 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
     const description=ingredients.map(i=>effects[i]).join(' · ');
     action.resultText=description;
     if(base.mechanic==='infection'){
-      const ctx={...damageContext(targets(sheet)),movementAP:map?.separate?movementInput:units};
+      const ctx={...damageContext(targets(sheet),entry),movementAP:map?.separate?movementInput:units};
       const ap=damageAP(base);
       action.battleEvent=infectionEvent(ingredients,sheet.values.level,{
         instant:damagePlan(action.damageEffects?.infection??{stat:'int',base:'@recommended / 2'},ap,ctx).value,

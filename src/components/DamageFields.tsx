@@ -1,3 +1,5 @@
+import { rarityNames, rarityDefaults, rarities, recommendedRarity, type Rarity } from '../lib/rarity';
+import type { CharacterSpell } from '../types/character';
 import { useState } from 'react';
 import { damageDefaults, parseRule, ruleRefs, type CharacterSystem } from '../lib/characterSystems';
 import type { CharacterDiceMacro } from '../types/character';
@@ -6,6 +8,21 @@ import './damageFields.css';
 
 const labels = { damage_per_ap: '1 AP başına DMG', base_damage: 'Önerilen Base DMG', final_damage: 'Final DMG' };
 const number = (n: number) => Math.round(n * 1000) / 1000;
+export function SpellRarity({ spell, change }: {
+  spell: CharacterSpell;
+  change: (value?: Rarity) => void;
+}) {
+  return (
+    <label className="ae-field">
+      Spell rarity
+      <select value={spell.rarity ?? ''} onChange={(e) => change((e.target.value || undefined) as Rarity | undefined)}>
+        <option value="">Otomatik · {rarityNames[recommendedRarity(spell.level)]}</option>
+        {rarities.map((r) => <option key={r} value={r}>{rarityNames[r]}</option>)}
+      </select>
+    </label>
+  );
+}
+
 export function DamageRulesPanel({
   system,
   change,
@@ -16,12 +33,21 @@ export function DamageRulesPanel({
   const [level, setLevel] = useState(20),
     [mod, setMod] = useState(4),
     [effect, setEffect] = useState(0);
+  const [rarity, setRarity] = useState<Rarity>('common');
   const rules = { ...damageDefaults, ...system.rules };
+  const multipliers = { ...rarityDefaults, ...rules.rarityMultipliers };
+  const rate = (tier: Rarity) => {
+    try {
+      return number(damagePlan({ stat: 'str' }, 1, { rules, rarity: tier }).per_ap) + ' DMG / AP';
+    } catch {
+      return 'Değeri kontrol et';
+    }
+  };
   const totals = () => {
     try {
       const results = [1, 2, 3, 4, 5, 6].map((ap) =>
         damagePlan({ stat: 'str', effect }, ap, {
-          rules,
+          rules, rarity,
           values: {
             level,
             level_mod: parseRule('level_mod', system.rules.level_mod, { level }).value,
@@ -77,8 +103,35 @@ export function DamageRulesPanel({
         @effect ek etkilere ayrılan bütçedir. @base seçilen Base DMG değeridir. Sonuç en az 0 olur ve aşağı
         yuvarlanır.
       </p>
+      <div className="cs-between">
+        <h4>Rarity çarpanları</h4>
+        <button type="button" onClick={() => change({ ...system.rules, rarityMultipliers: { ...rarityDefaults } })}>
+          Çarpanları sıfırla
+        </button>
+      </div>
+      <p>@per_ap, temel DMG / AP ile kaynak rarity çarpanının çarpımıdır. Efekt bedeli daha sonra düşülür.
+        Silah ve mühimmat birlikte kullanılırsa yalnızca silahın rarity değeri geçerlidir.</p>
+      <div className="dmg-grid dmg-rarities">
+        {rarities.map((r) => (
+          <div key={r}>
+            <label>{rarityNames[r]}
+              <input type="number" min="0" step="any" required aria-label={rarityNames[r] + ' çarpanı'}
+                value={multipliers[r] || ''} onChange={(e) => change({
+                  ...system.rules, rarityMultipliers: { ...multipliers, [r]: Number(e.target.value) },
+                })} />
+            </label>
+            <small>{rate(r)}</small>
+          </div>
+        ))}
+      </div>
       <h4>Hasar önizlemesi · Base → Final</h4>
       <div className="dmg-inputs">
+        <label>
+          Rarity
+          <select value={rarity} onChange={(e) => setRarity(e.target.value as Rarity)}>
+            {rarities.map((r) => <option key={r} value={r}>{rarityNames[r]}</option>)}
+          </select>
+        </label>
         <label>
           Level
           <input type="number" min="1" value={level} onChange={(e) => setLevel(+e.target.value)} />
@@ -137,6 +190,7 @@ export function DamageFields({
             </div>
           </div>
           <small>
+            {ctx.rarity && rarityNames[ctx.rarity] + ' ×' + p.multiplier + ' · '}
             {p.ap} AP · {p.per_ap} DMG/AP · {p.formula}
           </small>
         </>

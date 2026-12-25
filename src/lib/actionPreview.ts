@@ -7,7 +7,7 @@ const fixed = (value: number): Range => [value, value];
 const round = (value: number) => Math.round(value * 100) / 100;
 
 // Each dice occurrence is independent. Evaluate interval endpoints without rolling or executing sheet code.
-export function formulaRange(formula: string, values: Record<string, number>, local: Record<string, number>, modifier = 0): Range | null {
+export function formulaRange(formula: string, values: Record<string, number>, local: Record<string, number>, modifier = 0, keepFraction = false): Range | null {
   if (!formula || formula.length > 4000) return null;
   const operands = new Map<string, Range>();
   let rolled = false;
@@ -67,7 +67,7 @@ export function formulaRange(formula: string, values: Record<string, number>, lo
     }
     const [lo, hi] = visit(jsep(source));
     const offset = rolled ? modifier : 0;
-    const range: Range = [Math.floor(lo + offset), Math.floor(hi + offset)];
+    const range: Range = keepFraction ? [lo + offset, hi + offset] : [Math.floor(lo + offset), Math.floor(hi + offset)];
     return range.every(Number.isFinite) ? range : null;
   } catch {
     return null;
@@ -78,14 +78,19 @@ function display([lo, hi]: Range) {
   return lo === hi ? String(lo) : lo + '–' + hi;
 }
 
-export function actionPreview(entry: Entry, action: CharacterAction, values: Record<string, number>, modifier: number, bonus = false, maximum?:CharacterAction) {
-  const effects: string[] = [];
+export function previewLocals(entry: Pick<Entry, "localVariables">, values: Record<string, number>) {
   const local: Record<string, number> = {};
   for (const variable of entry.localVariables || []) {
     if (variable.kind === 'input') continue;
-    const range = formulaRange(variable.value, values, local);
+    const range = formulaRange(variable.value, values, local, 0, true);
     if (range && range[0] === range[1]) local[variable.id] = range[0];
   }
+  return local;
+}
+
+export function actionPreview(entry: Entry, action: CharacterAction, values: Record<string, number>, modifier: number, bonus = false, maximum?:CharacterAction) {
+  const effects: string[] = [];
+  const local = previewLocals(entry, values);
   const resolution = action.rollResolution;
   if (resolution) {
     const range = formulaRange('1d20 + @' + resolution.modifierId, values, local, modifier);

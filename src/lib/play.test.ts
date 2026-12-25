@@ -49,7 +49,29 @@ function movementFixture() {
     executeAction(sheet, row.source, row.entry.id, row.action.id, 1, 0, units, [], '', movement);
   return { sheet, row, cast };
 }
+it('applies the weapon tier and fractional barrel bonus once in the compact preview', () => {
+  const {sheet,row}=build();
+  sheet.values={level_mod:3,dex_mod:10};
+  sheet.generalItems[0].rarity='epic';
+  row.entry.localVariables=[{id:'local_damage_mult',value:'1.25',description:'Barrel'}];
+  row.action.macros=[{id:'d',name:'Damage',formula:'0',damage:{stat:'dex',adjust:'local'}}];
+  const check=inspectPlay(row.entry,row.action,targets(sheet),true);
+  expect(actionPreview(row.entry,check.action,sheet.values,0)).toEqual(['Hasar 1062']);
+});
+
 describe('Movement AP damage', () => {
+  it('uses the same weapon rarity in the closed preview and actual attack without changing MAP cost', () => {
+    const { sheet, row, cast } = movementFixture();
+    sheet.generalItems[0].rarity = 'epic';
+    row.action.spend = { bar: 'bar_map', min: 0, label: 'Movement AP' };
+    const ts = targets(sheet);
+    const check = inspectPlay(row.entry, row.action, ts, true);
+    const [low, high] = spendPreview(check, ts)!;
+    expect(actionPreview(row.entry, low, sheet.values, 0, false, high)).toEqual(['Saldırı 9–28', 'Hasar 350–800']);
+    const paid = cast(4);
+    expect(actionPreview(row.entry, paid.resolvedAction, sheet.values, 0)).toEqual(['Saldırı 9–28', 'Hasar 550']);
+    expect(paid.bars[2].currentValue).toBe('5');
+  });
   it('uses the current balance, leaves attack on DEX and clears stale values instead of overdrawing', () => {
     const { sheet, row, cast } = movementFixture();
     row.action.spend = { bar: 'bar_map', min: 0, label: 'Harcanacak Movement AP' };

@@ -1,3 +1,4 @@
+import { sourceRarity } from '../rarity';
 import {damageMacro,damageAP} from '../damage';
 import {systemFor} from '../characterSystems';
 import type { CharacterData } from '../../types/character';
@@ -45,7 +46,8 @@ export function getActions(actor: Combatant): GameAction[] {
     ...(actor.character.statuses || []).filter(e => e.active !== false).map(entry => ({ kind: 'status' as const, entry })),
   ];
   for (const { kind, entry } of sources) {
-    const base = { sourceName: entry.name, sourceId: entry.id, sourceKind: kind, locals: entry.localVariables || [], costLabel: 'resourceCost' in entry ? entry.resourceCost : '', remaining: 'usageRemaining' in entry && entry.totalUsage ? entry.usageRemaining : undefined };
+    const rarity = sourceRarity(entry);
+    const base = { rarity, sourceName: entry.name, sourceId: entry.id, sourceKind: kind, locals: entry.localVariables || [], costLabel: 'resourceCost' in entry ? entry.resourceCost : '', remaining: 'usageRemaining' in entry && entry.totalUsage ? entry.usageRemaining : undefined };
     for (const [index, effect] of ('effects' in entry ? entry.effects || [] : []).entries()) {
       if (!effect.effectType || effect.effectType === 'attribute' || effect.active === false) continue;
       // Equipment-owned statuses are auto-applied by the sheet; do not create a
@@ -53,14 +55,14 @@ export function getActions(actor: Combatant): GameAction[] {
       if (effect.effectType === 'status' && (kind === 'inventory-item' || kind === 'general-item')) continue;
       result.push({ ...base, id: `${kind}/${entry.id}/effect/${effect.id || index}`, name: effect.statusName || effect.barUpdateDescription || `Update ${effect.targetLabel || effect.targetId || 'item'}`, formula: '', effects: [effect] });
     }
-    for (const macro of ('macros' in entry ? entry.macros || [] : [])) result.push({ ...base, id: `${kind}/${entry.id}/macro/${macro.id}`, name: macro.name, formula: damageMacro(macro,2,{rules:systemFor(actor.character)?.rules}).formula, effects: [] });
+    for (const macro of ('macros' in entry ? entry.macros || [] : [])) result.push({ ...base, id: `${kind}/${entry.id}/macro/${macro.id}`, name: macro.name, formula: damageMacro(macro,2,{rarity,rules:systemFor(actor.character)?.rules}).formula, effects: [] });
     for (const action of entry.actions || []) {
       const actionBase = { ...base, actionId: action.id, costLabel: action.cost, remaining: action.maxUsage ? action.usageRemaining : undefined };
       if (action.battleSettings?.enabled) {
         result.push({ ...actionBase, id: `${kind}/${entry.id}/${action.id}/battle`, name: action.name, formula: '', effects: action.effects || [], battleSettings: action.battleSettings });
         continue;
       }
-      for (const macro of action.macros || []) result.push({ ...actionBase, id: `${kind}/${entry.id}/${action.id}/macro/${macro.id}`, name: `${action.name}: ${macro.name}`, formula: damageMacro(macro,damageAP(action),{values:characterContext(actor.character),rules:systemFor(actor.character)?.rules}).formula, effects: [] });
+      for (const macro of action.macros || []) result.push({ ...actionBase, id: `${kind}/${entry.id}/${action.id}/macro/${macro.id}`, name: `${action.name}: ${macro.name}`, formula: damageMacro(macro,damageAP(action),{rarity,values:characterContext(actor.character),rules:systemFor(actor.character)?.rules}).formula, effects: [] });
       if (action.effects?.some(e => e.effectType && e.effectType !== 'attribute')) result.push({ ...actionBase, id: `${kind}/${entry.id}/${action.id}/effects`, name: action.name, formula: '', effects: action.effects.filter(e => e.effectType && e.effectType !== 'attribute' && e.active !== false) });
     }
   }

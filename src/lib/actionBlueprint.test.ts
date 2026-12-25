@@ -266,8 +266,8 @@ it('produces a direct targeted infection and spends exactly one production right
   expect(result.statuses).toEqual([]);
   expect(result.resolvedAction.battleEvent?.[0]).toMatchObject({limit:1,effects:[
     {kind:'status',status:{tags:['Infection','Reduced Movement','Debuff']}},
-    {kind:'status',status:{turnDamage:7,rounds:2}},
-    {kind:'damage',type:'Poison',amount:15},
+    {kind:'status',status:{turnDamage:22,rounds:2}},
+    {kind:'damage',type:'Poison',amount:45},
   ]});
   expect(()=>executeAction({...sheet,spells:[{...sheet.spells[0],usageRemaining:'0'}]},'spells',id,action.id,1,0,0,[0,2,6])).toThrow(/uses left/);
 });

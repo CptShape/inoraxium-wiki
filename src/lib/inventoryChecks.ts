@@ -36,7 +36,7 @@ export function actionHealth(item:Item|CharacterSpell,a:Action,choices:Target[],
   if(issue)return bad(issue);
   if(a.battleEvent&&!validTemplate(a.battleEvent,a.macros?.length||0))return bad('Invalid target or roll');
   for(const [index,o] of (a.options||[]).entries()){
-   const prepared=prepareAction(a,choices,index);
+   const prepared=prepareAction(a,choices,index,undefined,undefined,item);
    const issue=validatePlan(prepared.automation!,choices,false,true);
    if(issue)return bad(o.label+' · '+issue);
    if(o.battleEvent&&!validTemplate(o.battleEvent,prepared.macros?.length||0))return bad(o.label+' · Invalid target');

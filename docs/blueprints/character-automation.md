@@ -38,10 +38,14 @@ V1 ayrıştırıcısı izin verilen alanları denetler. Aşağıdaki karakter mo
 
 Character Rules → Hasar, her sistemin `damage_per_ap`, `base_damage` ve `final_damage` kurallarını yönetir. Varsayılanlar 5, `max(0, @ap * @per_ap - @effect)` ve `@base * (1 + 2 * @level_mod + @stat_mod)`. Sonuç sıfırla sınırlanır ve aşağı yuvarlanır.
 
+- `rules.rarityMultipliers` varsayılanları Common 1, Uncommon 1,6, Rare 3, Epic 5, Legendary 8 ve Mythic 10. Mythic için mevcut `mythical` anahtarını kullan. `@per_ap` kaynak çarpanını içerir. Bu nedenle `@recommended` kullanan formüllere ikinci çarpan ekleme. Sabit özel tabanlar, rarity kapsamı dışındaki Unique, kaynaksız statüler ve talent hasarları kendi bütçesini korur.
+- Aksiyonu hazırlarken kaynak kaydı geçir. Silah atışında yalnız silahın rarity değeri kullanılır. Mühimmat veya enstrüman çarpanını tekrar ekleme. Gecikmeli ve pasif etkilerde kaynak büyünün veya eşyanın rarity değerini kullan.
+- Spells → Properties veya Play → Edit → Formüller içinden büyünün rarity değerini seç. Otomatik modda Cantrip, bilinmeyen seviye ve seviye 1 Common, 2 Uncommon, 3 Rare, 4 Epic, 5 Legendary, 6 ve üstü Mythic olur. Elle seçilen değer seviyeden bağımsızdır. Aksiyon v1 sözleşmesi değişmez.
+
 - Kaydedilmiş karakter modelinde hasar makrosuna veya sabit hedef etkisine `damage: {stat: 'dex'}` ekle. Önerilen tabanı izlemek için `base` alanını boş bırak. Özel taban için örneğin `base: '@recommended / 4'` kullan. Eski istemciler için saklanan formül, güncel hesap için kaynak değildir. Bu alanlar V1 Import JSON sözleşmesini değiştirmez.
 - Normal Combat ve Reaction AP maliyetini seçeneklerle topla. AP muafiyeti hasarı azaltmaz. AP maliyeti olmayan tetikler varsayılan 1 AP karşılığıdır. Özel `ap` bütçeyi, `effect` ek etkilere ayrılan puanı belirler. Gerçek harcama otomasyondan gelir.
 - `damage.stat: 'movement_ap'` seçilirse `@stat_mod` yerine o kullanım için girilen tam sayı geçer. İsabet zarı kendi statını korur. Mevcut `spend.bar: 'bar_map'` alanını yeniden kullan, başka bir değişken harcama varsa ayrı girdi al. Sabit MAP maliyetlerini ayır. Savaşta MAP'i bir kez düş, savaş dışında AP muafiyetini koru. Manuel zarlar kaynak harcamaz.
-- AA Velocis Spear / Attack için taban sistem önerisidir. Level MOD 3 ve 9 MAP ile kapalı kartta 70–160 görünür. 4 MAP seçilince 110 hasar hesaplanır. Savaştaki sonraki saldırı için 5 MAP ile aralık 70–120 olur.
+- Epic AA Velocis Spear / Attack için taban sistem önerisidir. Level MOD 3 ve 9 MAP ile kapalı kartta 350–800 görünür. 4 MAP seçilince 550 hasar hesaplanır. Savaştaki sonraki saldırı için 5 MAP ile aralık 350–600 olur.
 - İsabet, DC, iyileştirme ve kaynak maliyeti ayrı tutulur. Tek bir saldırının anlık ve dönemsel hasarını bütçeye böl. Tur başına miktarı uygulama anında hesaplayıp statüde sakla. Aktarılan, yansıtılan veya önceki darbeye oranlanan miktarlara seviye çarpanını tekrar uygulama.
 - Özel tetiklerde `damageEffects` veya pasif büyüde `passiveDamage` kullan. Play dışında da aynı sistem ve karakter bağlamını geçir. Kaynağın ve hedefin farklı olduğu koşulları, kurallar değiştikten sonraki sonucu, geri almayı ve test modunu dene.
 
@@ -79,7 +83,7 @@ Formüller eylemin çalıştığı karakterin bağlamını kullanır. `@cha_mod`
 |---|---|
 | Heal | 2 Combat AP, `extraTargetAP: 1`. Makro `30 + 2 * @cha_mod`, `resultFormat: 'percent'`. CHA MOD 12 ve üç hedefte savaşta toplam 4 AP, her hedef maksimum HP’sinin %54’ünü geri kazanır. |
 | Encouriging Speech | 2 Combat AP, `extraTargetAP: 1`, `extraTargetAPType: 'reaction'`. Seçilen 0 veya 2 Reaction AP sırasıyla 1 veya 3 hedef verir. İlk hedef için ayrıca Reaction ödeme. Tam HP alternatifini ilk satırda göster. |
-| Vos Can Magicae | İlk kullanım 3 Combat AP. Alan tetiklemesi ücretsiz. Alan sahibi üzerindeki işaretli hasar makrosu hem elle hem otomatik uygulama için kullanılır. Varsayılan bütçe 3 × 5 − 5 = 10 Base DMG. |
+| Vos Can Magicae | İlk kullanım 3 Combat AP. Alan tetiklemesi ücretsiz. Alan sahibi üzerindeki işaretli hasar makrosu hem elle hem otomatik uygulama için kullanılır. Epic için varsayılan bütçe 3 × 25 − 5 = 70 Base DMG. |
 | Magical Melodies | Her modda `1d20 + @cha_mod` sonucunu WIS DC olarak bildir. Rakip DC’yi geçmeli. Eşitlik başarısızdır. |
 | Revân-ı Hayranân | `rollResolution` ile tek zardan bir dal seç. Artan üst sınırları ve son sınırsız dalı dene. Aynı `curse.key` ile gelen −1 cezaları tek statüde birikir. Reroll eski dalı geri alır. |
 | Tritone | Kalıcı Si, Re ve Fa modlarını 0 hakla başlat. Her Cast üç tur geçerli birer hak, Resonant Casting ikişer hak verir. Sırayla Si → Re → Fa kullanıldığında kombo hasarını seç. Yalnız itme AC’den bağımsızdır. |

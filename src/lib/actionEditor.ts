@@ -40,7 +40,7 @@ function optionRules(option: ActionOption) {
   return { ...emptyAutomation(), conditions: option.conditions ?? [], costs: option.costs ?? [], gains: option.gains ?? [] };
 }
 
-export function actionIssue(action: CharacterAction, locals: CharacterLocalVariable[], choices: Target[]) {
+export function actionIssue(action: CharacterAction, locals: CharacterLocalVariable[], choices: Target[], entry?: object) {
   if (!action.name?.trim()) return 'Genel · Aksiyon adı gerekli.';
   if (locals.some(v => !v.id.trim()) || new Set(locals.map(v => v.id)).size !== locals.length)
     return 'Formüller · Her değişkene benzersiz bir kimlik ver.';
@@ -60,7 +60,7 @@ export function actionIssue(action: CharacterAction, locals: CharacterLocalVaria
     if (battleOperations(action.battleSettings).some(op => op.kind === 'effect' && !action.effects?.some(e => e.id === op.effectId)))
       return 'Hedefler · Battle Settings içinde bağlı etkiyi seç.';
   }
-  const problem=damageIssue(action,choices);
+  const problem=damageIssue(action,choices,entry);
   if(problem)return problem;
   const plan = action.automation;
   if (plan && !isAutomation(plan)) return 'Otomasyon · Hedef başına AP ve kaynak kurallarını kontrol et.';

@@ -23,6 +23,7 @@ export interface GameAction {
   sourceName: string;
   sourceId: string;
   sourceKind: SourceKind;
+  rarity?: import('../rarity').Rarity;
   actionId?: string;
   formula: string;
   effects: StatusEffect[];

@@ -38,7 +38,7 @@ export function inspectPlay(
   const read = (index: number) => {
     const movement = movementBudget(base, choices, index);
     const amount = movement?.separate ? input.movementAP : input.units;
-    const action = prepareAction(base, choices, index, units, input.movementAP);
+    const action = prepareAction(base, choices, index, units, input.movementAP, entry);
     const preview = previewAction(entry, action, choices, combat);
     return { index, action, movement, amount, ...preview };
   };
@@ -116,14 +116,14 @@ export function inspectPlay(
         rule.name,
     };
   });
-  return { ...result, base, units, plan, state, flags, costs, reason: blocked || required || '' };
+  return { ...result, entry, base, units, plan, state, flags, costs, reason: blocked || required || '' };
 }
 export type PlayCheck = ReturnType<typeof inspectPlay>;
 // Always start from the untouched action. Prepared rolls have already substituted the spend.
 export function spendPreview(check: PlayCheck, choices: Target[]) {
-  const { base, index, movement, units } = check;
+  const { entry, base, index, movement, units } = check;
   if (movement) {
-    const at = (n: number) => prepareAction(base, choices, index, movement.separate ? units : n, n);
+    const at = (n: number) => prepareAction(base, choices, index, movement.separate ? units : n, n, entry);
     return [at(movement.min), at(movement.max)] as const;
   }
   const variable = base.spend;
@@ -144,8 +144,8 @@ export function spendPreview(check: PlayCheck, choices: Target[]) {
   const maximum = Math.floor(bar.base - fixed);
   if (maximum < variable.min) return;
   return [
-    prepareAction(base, choices, index, variable.min),
-    prepareAction(base, choices, index, maximum),
+    prepareAction(base, choices, index, variable.min, undefined, entry),
+    prepareAction(base, choices, index, maximum, undefined, entry),
   ] as const;
 }
 

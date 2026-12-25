@@ -220,6 +220,7 @@ export interface CharacterGalleryImage {
 }
 
 export interface CharacterSpell {
+  rarity?: import('../lib/rarity').Rarity;
   spellType?: 'Active'|'Passive'|'Reaction'|'Conditional';
   special?:boolean;
   spellTags?:string[];

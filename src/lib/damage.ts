@@ -1,3 +1,4 @@
+import { rarityMultiplier, sourceRarity, type Rarity } from './rarity';
 import type { CharacterAction, CharacterData, CharacterDiceMacro, ActionOption } from '../types/character';
 import { damageDefaults, parseRule, systemFor, type DamageRules } from './characterSystems';
 import type { Target } from './actionBlueprint';
@@ -19,14 +20,17 @@ export type DamageEffects = Partial<
   >
 >;
 export type DamageContext = {
+  rarity?: Rarity;
   rules?: Partial<DamageRules>;
   values?: Record<string, number>;
   units?: number;
   movementAP?: number;
+  localMultiplier?: number;
 };
-export const damageContext = (choices: Target[]) => {
+export const damageContext = (choices: Target[], entry?: object) => {
   const hp = choices.find((t) => t.damageValues || t.systemId);
-  return { rules: systemFor({ systemId: hp?.systemId })?.rules, values: hp?.damageValues };
+  const prepared = entry && 'tags' in entry && Array.isArray(entry.tags) && entry.tags.includes('Infection Preparation');
+  return { rarity: sourceRarity(prepared ? hp?.infectionSpell : entry), rules: systemFor({ systemId: hp?.systemId })?.rules, values: hp?.damageValues };
 };
 // Use the selected mode only. A pressure/distance input must never count as movement.
 export function usesMovementDamage(a: CharacterAction, option?: ActionOption) {
@@ -79,7 +83,8 @@ export function damagePlan(spec: DamageSpec, points: number, ctx: DamageContext 
     effect = spec.effect ?? 0;
   if (!damageStats.includes(stat) || ![ap, effect].every((x) => Number.isFinite(x) && x >= 0))
     throw Error('Hasar statı, AP ve efekt bütçesini kontrol et.');
-  const per_ap = parseRule('damage_per_ap', rules.damage_per_ap).value;
+  const multiplier = rarityMultiplier(ctx.rarity, rules.rarityMultipliers);
+  const per_ap = parseRule('damage_per_ap', rules.damage_per_ap).value * multiplier;
   if (per_ap <= 0) throw Error('DMG / AP pozitif olmalı.');
   const recommended = parseRule('base_damage', rules.base_damage, { per_ap, ap, effect }).value;
   const v = ctx.values || {},
@@ -115,9 +120,12 @@ export function damagePlan(spec: DamageSpec, points: number, ctx: DamageContext 
         ? ' - ' + Math.max(0, units)
         : '';
   const formula = 'rounddown(max(0, (' + raw + ')' + suffix + '))';
-  const value = Math.max(0, Math.floor(result.value - (spec.adjust === 'distance' ? units : 0)));
+  // Formulas keep the live local reference. The editor also needs the adjusted numeric preview.
+  const adjusted = spec.adjust === 'local' ? result.value * (ctx.localMultiplier ?? 1)
+    : spec.adjust === 'distance' ? result.value - units : result.value;
+  const value = Math.max(0, Math.floor(adjusted));
   if (!Number.isSafeInteger(value)) throw Error('Final DMG geçersiz.');
-  return { per_ap, ap, effect, recommended, base, formula, value };
+  return { multiplier, per_ap, ap, effect, recommended, base, formula, value };
 }
 
 export function inferStat(macros: CharacterDiceMacro[] = [], fallback: DamageSpec['stat'] = 'str') {
@@ -176,15 +184,15 @@ export function resolveDamage(action: CharacterAction, ap: number, ctx: DamageCo
       : {}),
   };
 }
-export function damageIssue(a: CharacterAction, choices: Target[]) {
+export function damageIssue(a: CharacterAction, choices: Target[], entry?: object) {
   try {
     const bs = a.battleSettings;
     if (bs)
       for (const op of [...bs.landed, ...bs.resisted, ...(bs.afterChecks || [])])
-        if (op.damage) damagePlan(op.damage, bs.cost || 1, damageContext(choices));
+        if (op.damage) damagePlan(op.damage, bs.cost || 1, damageContext(choices, entry));
     for (const mode of [undefined, ...(a.options || [])]) {
       const ap = damageAP(a, mode),
-        ctx = damageContext(choices);
+        ctx = damageContext(choices, entry);
       const item = mode || a;
       for (const m of item.macros || []) if (m.damage) damagePlan(m.damage, ap, ctx);
       for (const g of item.battleEvent || [])
@@ -201,8 +209,9 @@ export function sourceDamage(
   values: Record<string, number>,
   spec: DamageSpec,
   ap: number,
+  source?: object,
 ) {
-  return damagePlan(spec, ap, { rules: systemFor(c)?.rules, values }).value;
+  return damagePlan(spec, ap, { rarity: sourceRarity(source), rules: systemFor(c)?.rules, values }).value;
 }
 export function linkedDamage(
   c: Partial<CharacterData>,
@@ -214,11 +223,12 @@ export function linkedDamage(
 ) {
   const sources = [
     ...(c.inventory || []),
+    ...(c.generalItems || []),
     ...(c.spells || []),
     ...(c.statuses || []),
     ...(c.features || []),
   ].filter((e) => e.actions?.some((a) => a.damageEffects?.[key]));
   const source = sources.find((e) => title?.includes(e.name)) ?? sources[0];
   const action = source?.actions?.find((a) => a.damageEffects?.[key]);
-  return sourceDamage(c, values, action?.damageEffects?.[key] ?? { stat }, action ? damageAP(action) : points);
+  return sourceDamage(c, values, action?.damageEffects?.[key] ?? { stat }, action ? damageAP(action) : points, source);
 }

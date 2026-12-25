@@ -352,7 +352,7 @@ export function ActionButtons({ refillSpell, reroll, instrument, values, modifie
       <input type="search" placeholder="Search options" value={query} onChange={e=>searchModes(e.target.value)}/>
       {base.options?.map((o,i)=>{
         if(!fold(o.label+' '+(o.description||'')).includes(fold(query)))return null;
-        const mode=prepareAction(base,choices,i);
+        const mode=prepareAction(base,choices,i,undefined,undefined,entry);
         const preview=actionPreview(entry,mode,values,modifier,instrument.bonus);
         const cost=mode.automation?castPlan(mode.automation,choices,inCombat).costs.map(r=>r.amount+' '+(resolve(r,choices)?.name||r.name)):[];
         const issue=previewAction(entry,mode,choices,inCombat).reason;
@@ -361,7 +361,7 @@ export function ActionButtons({ refillSpell, reroll, instrument, values, modifie
     </div></SpellOptions>}</div>:!!base.options?.length&&<label className="cast-choice">Seçenek
       <select value={index} onChange={e=>pick(Number(e.target.value))}>{base.options.map((o,i)=>{
         const item=(base.mechanic==='craftAmmo'?o.gains:o.costs)?.find(r=>r.kind==='item');
-        const preview=base.mechanic==='stab'?actionPreview(entry,prepareAction(base,choices,i),values,modifier,false).join(' · '):'';
+        const preview=base.mechanic==='stab'?actionPreview(entry,prepareAction(base,choices,i,undefined,undefined,entry),values,modifier,false).join(' · '):'';
         return <option key={i} value={i}>{o.label}{preview&&' · '+preview}{pool&&o.doseId?' · '+(pool.loaded[o.doseId]??0)+' doz':''}{item?' · Stok '+(resolve(item,choices)?.base??'—'):''}</option>;
       })}</select>
       <small>{base.options[index]?.description}</small></label>}

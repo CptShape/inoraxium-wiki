@@ -43,6 +43,7 @@ export function placement(group: string | null): Partial<Spell> {
 }
 export function spellFields(s: Partial<Spell>) {
   const {
+    rarity,
     spellType,
     special,
     spellTags,
@@ -58,6 +59,7 @@ export function spellFields(s: Partial<Spell>) {
     trigger,
   } = s;
   return {
+    rarity,
     spellType,
     special,
     spellTags,

@@ -1,4 +1,5 @@
-import {AutoDamageFields} from './DamageFields';
+import { rarityNames, sourceRarity } from '../lib/rarity';
+import {SpellRarity, AutoDamageFields} from './DamageFields';
 import {damageContext,type DamageContext} from '../lib/damage';
 import { useState, type ReactNode } from 'react';
 import {
@@ -171,7 +172,7 @@ export function SpellDesk(p: Props) {
         s.name,
         s.description,
         path(s),
-        s.magicSchool,
+        s.magicSchool, rarityNames[sourceRarity(s) ?? "common"],
         ...(s.spellTags || []),
         ...actions.flatMap((a) => [a.name, a.description, ...(a.options?.map((o) => o.label) || [])]),
       ].join(' '),
@@ -481,7 +482,7 @@ export function SpellDesk(p: Props) {
                   </strong>
                   <small>
                     {[
-                      valueLevel(s),
+                      valueLevel(s), rarityNames[sourceRarity(s) ?? "common"],
                       !path(s).split(' / ').includes(s.magicSchool) && s.magicSchool,
                       path(s),
                       s.special && 'Special',
@@ -726,7 +727,7 @@ export function SpellDesk(p: Props) {
                   ))}
                 </nav>
                 <small>{s.name} · Changes save automatically</small>
-                <SpellForm damage={{...damageContext(p.choices),values:p.values}}
+                <SpellForm damage={{...damageContext(p.choices,s),values:p.values}}
                   s={s}
                   patch={(x) => change(s, x)}
                   tab={tab}
@@ -889,6 +890,7 @@ function SpellForm({damage,
             {opts([...levels, 'Custom'])}
           </select>
         </label>
+        <SpellRarity spell={s} change={(rarity) => patch({ rarity })} />
         {!levels.includes(valueLevel(s)) && fields('Custom level', 'level')}
         <label>
           Magic school

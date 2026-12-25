@@ -517,7 +517,8 @@ const result=applySheetEdit(character,edit);
               }
               applied.push(visible?data.name:'Gizli hedef');continue;
             }
-            ops=[{kind:'damage',type:'Psychic',amount:sourceDamage(actor.next,actorStats,actor.next.spells?.find(s=>!s.locked&&s.passive==='schizophrenicPlague')?.passiveDamage??{stat:'wis'},1)}];
+            const plague=actor.next.spells?.find(s=>!s.locked&&s.passive==='schizophrenicPlague');
+            ops=[{kind:'damage',type:'Psychic',amount:sourceDamage(actor.next,actorStats,plague?.passiveDamage??{stat:'wis'},1,plague)}];
           }
           if(mechanic==='concentrationCheck'){
             if(!fixed)throw Error('Bağlı büyü sahibi eksik.');
@@ -673,8 +674,9 @@ const result=applySheetEdit(character,edit);
             const field=actorStatus.find(s=>tagged(s,'Anti Magic')&&s.battleId===id);
             const caster=field?.sourceRow?await load(field.sourceRow,true):undefined;
             if(!caster||caster.data.createdAt!==field?.sourceStamp)throw Error('Alan bağlantısı sona erdi. Alan hasarını kaynak karakterden uygula.');
-            const fieldDamage=caster.next.spells?.flatMap(s=>s.actions||[]).flatMap(a=>a.macros||[]).find(m=>m.damage?.field)?.damage;
-            const base=sourceDamage(caster.next,buildCharacterFormulaContext(caster.next),fieldDamage??{stat:'int',ap:3,effect:5},3);
+            const fieldSpell=caster.next.spells?.find(s=>s.actions?.some(a=>a.macros?.some(m=>m.damage?.field)));
+            const fieldDamage=fieldSpell?.actions?.flatMap(a=>a.macros||[]).find(m=>m.damage?.field)?.damage;
+            const base=sourceDamage(caster.next,buildCharacterFormulaContext(caster.next),fieldDamage??{stat:'int',ap:3,effect:5},3,fieldSpell);
             const sound=instrumentEffects((caster.next.inventory||[]).filter(i=>!gearDisabled(i,caster.next.statuses))).bonus?Math.floor(base/2):0;
             Object.assign(ops[0],{amount:base+sound,soundBonus:sound,type:'Magic'});
           }

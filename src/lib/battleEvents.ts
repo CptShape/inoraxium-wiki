@@ -528,9 +528,10 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
         usedMixture=legacyMixture.id;
         const owner=origin.actorSheet??sheet;
         const stats=origin.actorValues??{level:origin.actorLevel??1,int_mod:origin.actorMod??0};
+        const infection=owner.spells?.find(s=>s.actions?.some(a=>a.damageEffects?.infection));
         queue.push(...infectionEvent(legacyMixture.mixtureParts!,stats.level,{
-          instant:sourceDamage(owner,stats,{stat:'int',base:'@recommended / 2'},2),
-          tick:sourceDamage(owner,stats,{stat:'int',base:'@recommended / 4'},2)
+          instant:sourceDamage(owner,stats,{stat:'int',base:'@recommended / 2'},2,infection),
+          tick:sourceDamage(owner,stats,{stat:'int',base:'@recommended / 4'},2,infection)
         })[0].effects);
       }
       if(protector&&!op.redirect&&(base+extra)>1){

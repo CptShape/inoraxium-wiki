@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { damagePlan, damageAP, damageIssue, resolveDamage } from './damage';
+import { recommendedRarity, rarities, sourceRarity } from './rarity';
+import { linkedDamage, damagePlan, damageAP, damageIssue, resolveDamage } from './damage';
 import { newSystem, setSystems, validateSystem } from './characterSystems';
 import { prepareAction, type Target } from './actionBlueprint';
 import { formulaRange } from './actionPreview';
@@ -36,6 +37,37 @@ const attack: CharacterAction = {
 };
 afterEach(() => setSystems([]));
 describe('system damage', () => {
+  it('seeds spell tiers and respects explicit rarity independently of level', () => {
+    expect(['Cantrip','Unknown','1','Level 2','3','Level 4','5','6','9'].map(recommendedRarity))
+      .toEqual(['common','common',...rarities,'mythical']);
+    expect(sourceRarity({level:'Level 3', magicSchool:'Bard',rarity:'common'})).toBe('common');
+    expect(sourceRarity({rarity:'mythic'})).toBe('mythical');
+    expect(rarities.map(rarity=>damagePlan({stat:'str'},1,{rarity}).base)).toEqual([5,8,15,25,40,50]);
+  });
+  it('scales AP before effects and pressure, including triggers and custom recommendations', () => {
+    const rules = newSystem('test','Test').rules;
+    expect(damagePlan({stat:'int', effect:2, base:'@recommended + max(0, @pressure - 14)'},2,{
+      rules, rarity:'epic', values:{level:17,int_mod:7,bar_pressure_current:18}
+    })).toMatchObject({recommended:48,base:52,value:728});
+    expect(damagePlan({stat:'dex',base:'@per_ap * @units'},1,{rarity:'epic',units:18,values:{level:17,dex_mod:2}}).value).toBe(4050);
+    expect(damagePlan({stat:'dex',base:'7'},2,{rarity:'epic'}).base).toBe(7);
+    const item = {id:'test',name:'Launcher',description:'',quantity:1,rarity:'rare' as const,status:'unequipped' as const,macros:[],
+      actions:[{...attack,damageEffects:{pull:{stat:'dex' as const}}}]};
+    expect(linkedDamage({generalItems:[item]},values,'pull','dex',2)).toBe(390);
+  });
+  it('uses each system’s overrides for macros and turn damage and rejects invalid multipliers', () => {
+    const system = newSystem('test','Test');
+    system.rules.rarityMultipliers = {rare:4};
+    setSystems([validateSystem(system)]);
+    const a=prepareAction(attack,choices,0,0,undefined,{magicSchool:'Bard',level:'3'});
+    expect(formulaRange(a.macros![1].formula,values,{})).toEqual([520,520]);
+    expect(a.battleEvent![0].effects[1].status!.turnDamage).toBe(120);
+    expect(a.battleEvent![0].effects[2]).toEqual({kind:'heal',amount:20});
+    for(const rare of [0,-1,NaN,Infinity,1e12]){
+      system.rules.rarityMultipliers={rare};
+      expect(()=>validateSystem(system)).toThrow();
+    }
+  });
   it('uses the recommended budget and independent damage stat, retaining attack rolls and healing', () => {
     const a = prepareAction(attack, choices);
     expect(a.macros![0]).toEqual(attack.macros![0]);

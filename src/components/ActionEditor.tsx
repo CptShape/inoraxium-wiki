@@ -1,10 +1,10 @@
-import {DamageFields} from './DamageFields';
+import {SpellRarity,DamageFields} from './DamageFields';
 import {damageAP,damageContext,damageMacro,inferStat,isDamageRoll,type DamageEffects} from '../lib/damage';
 import { useState, type ReactNode } from 'react';
 import { Check, Crosshair, Dices, FileText, Layers, ListPlus, Plus, Settings2, SlidersHorizontal, TimerReset, Trash2, X } from 'lucide-react';
 import { actionIssue, bindAction, removeMacro } from '../lib/actionEditor';
 import { emptyAutomation, freshId, isAutomation, type Entry, type Target } from '../lib/actionBlueprint';
-import { actionPreview } from '../lib/actionPreview';
+import { actionPreview, previewLocals } from '../lib/actionPreview';
 import { sourceLabels, type ActionRef } from '../lib/actionCombos';
 import { mergeEdit } from '../lib/sheetEdit';
 import type { ActionOption, CharacterAction, CharacterBar, CharacterLocalVariable, CharacterSpell } from '../types/character';
@@ -51,9 +51,9 @@ export function ActionEditor({ entry, target, choices, bars, values, modifier, b
     patch({options: options.map((o,i) => i === index ? updated : o)});
   };
   const draft = { ...action, automation: enabled ? plan : undefined };
-  const ctx={...damageContext(choices),values,units:action.spend?.min??0};
+  const ctx={...damageContext(choices,spell??entry),values,localMultiplier:previewLocals({localVariables:locals},values).local_damage_mult,units:action.spend?.min??0};
   const stat=inferStat(action.macros,target.source==='spells'?'int':'str');
-  const issue = actionIssue(draft, locals ?? [], choices) || (spell?.totalUsage && Number(spell.usageRemaining) > Number(spell.totalUsage)
+  const issue = actionIssue(draft, locals ?? [], choices,spell??entry) || (spell?.totalUsage && Number(spell.usageRemaining) > Number(spell.totalUsage)
     ? 'Kullanım · Büyünün kalan hakkı üst sınırı aşıyor.' : '');
   const commit = () => {
     if (issue) return;
@@ -98,6 +98,7 @@ export function ActionEditor({ entry, target, choices, bars, values, modifier, b
       </nav>
       <div className="studio-scroll ae-panel" key={panel}>
         {panel === 'formulas' && <>
+          {spell && <SpellRarity spell={spell} change={rarity=>setSpell({...spell,rarity})}/>}
           <div className="studio-line"><strong>Zar ve hasar formülleri</strong>
             {!action.rollResolution && <>
             <button onClick={()=>updateMacros([...macros,{id:freshId(),name:'Attack',formula:'1d20 + @'+inferStat(macros,stat)+'_mod'}])}><Plus size={15}/>Zar ekle</button>
