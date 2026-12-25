@@ -103,7 +103,9 @@ export function DamageFields({
   ap,
   ctx,
   title,
+  allowMovement = true,
 }: {
+  allowMovement?: boolean;
   spec: DamageSpec;
   change: (d: DamageSpec) => void;
   ap: number;
@@ -126,7 +128,12 @@ export function DamageFields({
             </div>
             <div>
               <small>Final DMG</small>
-              <b>{p.value}</b>
+              <b>
+                {p.value}
+                {spec.stat === 'movement_ap' &&
+                  !!ctx.values?.bar_map_current &&
+                  '–' + damagePlan(spec, ap, { ...ctx, movementAP: Math.floor(ctx.values.bar_map_current) }).value}
+              </b>
             </div>
           </div>
           <small>
@@ -147,11 +154,13 @@ export function DamageFields({
         <label>
           Hasar statı
           <select value={spec.stat} onChange={(e) => update({ stat: e.target.value as DamageSpec['stat'] })}>
-            {damageStats.map((k) => (
-              <option value={k} key={k}>
-                {k.toUpperCase()}
-              </option>
-            ))}
+            {damageStats
+              .filter((k) => k !== 'movement_ap' || allowMovement)
+              .map((k) => (
+                <option value={k} key={k}>
+                  {k === 'movement_ap' ? 'Movement AP' : k.toUpperCase()}
+                </option>
+              ))}
           </select>
         </label>
         <label>
@@ -185,6 +194,9 @@ export function DamageFields({
           <input spellCheck={false} value={base} onChange={(e) => update({ base: e.target.value })} />
           <small>Sayı veya ifade · @recommended, @ap, @per_ap, @effect, @units, @pressure</small>
         </label>
+      )}
+      {spec.stat === 'movement_ap' && (
+        <small>Her kullanımda harcanacak Movement AP sorulur. Her puan, hasar çarpanına 1 ekler.</small>
       )}
       {result()}
       <details open={customAP !== undefined || undefined}>
@@ -224,7 +236,7 @@ export function AutoDamageFields(props: Parameters<typeof DamageFields>[0]) {
     setPending(undefined);
     props.change(next);
   };
-  return <DamageFields {...props} spec={pending ?? props.spec} change={update} />;
+  return <DamageFields allowMovement={false} {...props} spec={pending ?? props.spec} change={update} />;
 }
 export function LooseDamage({
   macro,

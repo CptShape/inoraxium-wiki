@@ -1,4 +1,4 @@
-import {inspectPlay,rowKey,type PlayInput} from '../lib/play';
+import {inspectPlay,spendPreview,rowKey,type PlayInput} from '../lib/play';
 import {PlayConditions,PassiveList,LastAction,type PlayReceipt,type StatusControl} from './PlayPanels';
 import {assignedCategory} from '../lib/statusCategories';
 import {systemFor} from '../lib/characterSystems';
@@ -249,7 +249,7 @@ const RowContext=React.createContext<{expanded:boolean;toggle:()=>void;editTools
 export function ActionButtons({ refillSpell, reroll, instrument, values, modifier, inCombat, action:base, entry, source, choices, editable, edit, cast, report, resend, busy }: {
   refillSpell?:()=>void; reroll?: React.ReactNode; instrument: ReturnType<typeof instrumentEffects>; values: Record<string, number>; modifier: number;
   inCombat: boolean; action: CharacterAction; entry: Entry; source: Source; choices: Target[]; editable: boolean;
-  edit?: (ref: ActionRef & { option?:number }) => void; cast: (ref: ActionRef, count: number,index:number,units:number,ingredients:number[],text?:string) => void;
+  edit?: (ref: ActionRef & { option?:number }) => void; cast: (ref: ActionRef, count: number,index:number,units:number,ingredients:number[],text?:string,movementAP?:number) => void;
   report?: CastReport | null; resend: () => void; busy: boolean;
 }) {
   const row=React.useContext(RowContext);
@@ -263,7 +263,17 @@ export function ActionButtons({ refillSpell, reroll, instrument, values, modifie
   const change=(value:string)=>patch({units:value===''?NaN:Number(value)});
   const customText=data.text||'',ingredients=data.ingredients||[];
   const inspection=row?.inspection??inspectPlay(entry,base,choices,inCombat,data);
-  const {action,index,units,reason,plan,changes}=inspection;
+  const {action,index,units,reason,plan,changes,movement}=inspection;
+  const mapAmount=inspection.amount;
+  const setMap=(value:string)=>{
+    const n=value===''?undefined:Number(value);
+    patch(movement?.separate?{movementAP:n}:{units:n});
+  };
+  const lastReport=React.useRef(report?.id);
+  React.useEffect(()=>{
+    if(report?.id!==lastReport.current&&report?.key===actionKey({source,entryId:entry.id,actionId:base.id})&&movement)setMap('');
+    lastReport.current=report?.id;
+  },[report?.id]);
   base=inspection.base;
   const pool='magazine' in entry?entry.magazine:undefined;
   const amount=Number.isNaN(units)?'':String(units);
@@ -271,32 +281,43 @@ export function ActionButtons({ refillSpell, reroll, instrument, values, modifie
   React.useEffect(()=>{if(rayCharges!==undefined&&units>rayCharges)change('0')},[rayCharges]);
   const ref = { source, entryId: entry.id, actionId: action.id };
   const sprint=choices.some(t=>t.sprint);
-  const display=sprint?{...action,macros:action.macros?.map(m=>/@int_mod\b/i.test(m.formula)&&/d20/i.test(m.formula)?
+  const adjustedRolls=(action:CharacterAction)=>sprint?{...action,macros:action.macros?.map(m=>/@int_mod\b/i.test(m.formula)&&/d20/i.test(m.formula)?
     {...m,formula:m.formula.replace(/@int_mod\b/ig,'(@int_mod + '+(inCombat&&/^(attack|saldırı)/i.test(m.name)?3:5)+')')}:m)}:action;
-  const effects = actionPreview(entry, display, values, ['naturalCheck','focusDie','evolution','staminaCheck'].includes(action.mechanic||'')?0:modifier, instrument.bonus);
-  if (instrument.resonance && canResonate(entry,action)) effects.unshift('Resonant Casting · ×2');
+  const display=adjustedRolls(action);
+  const bounds=row?spendPreview(inspection,choices):undefined;
+  const rollModifier=['naturalCheck','focusDie','evolution','staminaCheck'].includes(action.mechanic||'')?0:modifier;
+  const summaryEffects=bounds?actionPreview(entry,adjustedRolls(bounds[0]),values,rollModifier,instrument.bonus,adjustedRolls(bounds[1])):undefined;
+  const effects = actionPreview(entry, display, values, rollModifier, instrument.bonus);
+  if (instrument.resonance && canResonate(entry,action)) {
+    effects.unshift('Resonant Casting · ×2');
+    summaryEffects?.unshift('Resonant Casting · ×2');
+  }
+  const brief=summaryEffects??effects;
+  const hasAP=inspection.costs.some(c=>['CAP','MAP','RAP'].includes(c.name));
   const [browsing,browse]=useState(false),[query,searchModes]=useState('');
   const [selecting, setSelecting] = useState(false);
   const mixture=base.mixture;
   const adjusted=row?.sheet.bars.map(b=>changes.has('bar:'+b.id)?{...b,currentValue:String(changes.get('bar:'+b.id))}:b);
   const alerts=row&&adjusted?warning(row.sheet.bars,adjusted,row.sheet.core?.blood?thresholdsFor(row.sheet.core.blood):undefined):[];
-  const gated=!!(base.options?.length||base.spend||base.mixture||base.detailPrompt||['mending','blightForge','loveAttack','temptingRay'].includes(base.mechanic||''));
+  const gated=!!(movement||base.options?.length||base.spend||base.mixture||base.detailPrompt||['mending','blightForge','loveAttack','temptingRay'].includes(base.mechanic||''));
   const invoke=()=>{if(!plan)return;if(plan.extraTargetAP){setSelecting(true);return}
    if(base.mechanic==='sessionIncome'&&!window.confirm('Bu oturumun gelirini al? '+base.description)||base.mechanic==='freeBlade'&&!window.confirm(action.name+' · Koşul gerçekleşti mi?'))return;
-   cast(ref,1,index,units,ingredients,customText);
+   cast(ref,1,index,units,ingredients,customText,data.movementAP);
   };
   const useLabel=action.instrumentAction==='bonus-damage'?'Hesapla':source==='spells'&&action.isSpellCast!==false?'Cast':'Use';
   return <div className="action-controls">
   {row&&<div className="pp-brief"><div className="pp-info">
-    {inspection.costs.map((c,i)=><span key={i} className="pp-cost">{c.amount} {c.name}</span>)}
-    {base.options?.length?<small>{base.options[index].label}</small>:effects.length>0&&<small>{effects.slice(0,3).join(' · ')}</small>}
-    {reason&&plan&&<small className="pp-blocked">{reason}</small>}
+    {plan&&!hasAP&&<span className="pp-cost">0 AP</span>}
+    {inspection.costs.map((c,i)=><span key={i} className="pp-cost">{Number.isFinite(c.amount)?c.amount:'?'} {c.name}</span>)}
+    {base.options?.length?<span className="pp-effect pp-mode">{base.options[index].label}</span>:null}
+    {brief.map((text,i)=><span key={i} className="pp-effect">{text}</span>)}
+    {reason&&plan&&!row.expanded&&(!movement||mapAmount!==undefined||inspection.state!=='Input Required')&&<small className="pp-blocked">{reason}</small>}
     </div>
     {editable&&plan&&!row.expanded&&<button className={gated?'pp-select':'hero-btn'} disabled={busy||!gated&&!!reason} onClick={gated?row.toggle:invoke}>{gated?'Select':useLabel}</button>}
     <details className="pp-more" onClick={e=>{if((e.target as HTMLElement).closest('button'))e.currentTarget.open=false}}><summary aria-label={'Manage '+action.name}>•••</summary><div>{editable&&edit&&<button onClick={()=>edit({...ref,option:index})}>Edit</button>}{row.editTools}</div></details>
   </div>}
   <div className="pp-full" hidden={!!row&&!row.expanded}>
-  {row&&<><div className="pp-line"><small>{inspection.flags.join(' · ')}</small>{action.macros?.map(m=><code key={m.id}>{m.name} · {m.formula}</code>)}</div>
+  {row&&<><div className="pp-line"><small>{inspection.flags.join(' · ')}</small>{action.macros?.filter(m=>!action.damageError&&!(m.damage?.stat==='movement_ap'&&mapAmount===undefined)).map(m=><code key={m.id}>{m.name} · {m.formula}</code>)}</div>
   {action.battleEvent?.map((g,i)=><small key={i}>{g.label} · {g.limit||'∞'} · {g.effects.map(e=>e.status?.name||e.type||e.kind).join(', ')}</small>)}
   {alerts.map(x=><strong className="pp-blocked" key={x}>{x}</strong>)}</>}
     {choices.filter(b=>thresholds[b.id]&&([...(action.automation?.costs||[]),...(action.automation?.gains||[])].some(r=>r.targetId===b.id)||base.mechanic==='gas'&&b.id==='bar_oxygen'||base.mechanic==='blood'&&b.id==='bar_blood')).map(b=><ResourceTrack key={b.id} bar={b}/>)}
@@ -348,7 +369,10 @@ export function ActionButtons({ refillSpell, reroll, instrument, values, modifie
       <select value={amount} onChange={e=>change(e.target.value)}>{Array.from({length:entry.loveHurts.charges+1},(_,n)=><option key={n} value={n}>{n} · +{30*n} Psychic · Kalan {entry.loveHurts!.charges-n}</option>)}</select></label>}
     {base.mechanic==='loveAttack'&&<label className="cast-choice">Daria’ya uzaklık · DM’in düşeceği hasar
       <input type="number" min={0} value={amount} onChange={e=>change(e.target.value)}/></label>}
-    {base.spend&&!(base.spend.bar==='bar_mutagen'&&index>0)&&<label className="cast-choice">{base.spend.label}<input type="number" min={base.spend.min} max={base.magazine==='load'?pool?.capacity:undefined} value={amount} onChange={e=>change(e.target.value)}/></label>}
+    {movement&&plan&&<label className="cast-choice">Harcanacak Movement AP ({movement.min}–{movement.max})
+      <input aria-label="Harcanacak Movement AP" type="number" min={movement.min} max={movement.max} step={1} required
+       value={mapAmount??''} placeholder={movement.min+'–'+movement.max} onChange={e=>setMap(e.target.value)}/></label>}
+    {base.spend&&!movement?.reuse&&!(base.spend.bar==='bar_mutagen'&&index>0)&&<label className="cast-choice">{base.spend.label}<input type="number" min={base.spend.min} max={base.magazine==='load'?pool?.capacity:undefined} value={amount} onChange={e=>change(e.target.value)}/></label>}
     <div className="action-summary">
       {plan ? <>
         {plan.conditions.map((r,i) => <span key={'c'+i}>{resolve(r,choices)?.name || r.name} {r.operator} {r.amount}</span>)}
@@ -367,7 +391,7 @@ export function ActionButtons({ refillSpell, reroll, instrument, values, modifie
         })}
         {plan.statuses.map((s,i) => <span key={i} className="gain">{s.name} · {s.duration} {s.unit}{s.duration > 1 && ['minute','round','battle'].includes(s.unit) ? 's' : ''}</span>)}
       </> : action.cost && <span>{action.cost}</span>}
-      {effects.map((text,i) => <span className="gain" key={'effect'+i}>{text}</span>)}
+      {(movement&&mapAmount===undefined?brief:effects).map((text,i) => <span className="gain" key={'effect'+i}>{text}</span>)}
       {'totalUsage' in entry&&entry.totalUsage&&<span>{entry.usageRemaining || '0'} / {entry.totalUsage} uses</span>}
       {(action.maxUsage || action.usageRemaining) && <span>{action.usageRemaining || '0'}{action.maxUsage && ' / ' + action.maxUsage} uses</span>}
       {plan && action.requiresSpellSchool && action.followUpReady && !reason &&
@@ -382,7 +406,7 @@ export function ActionButtons({ refillSpell, reroll, instrument, values, modifie
     {editable&&base.mechanic==='infection'&&refillSpell&&'totalUsage' in entry&&entry.totalUsage&&<button type="button" disabled={busy||Number(entry.usageRemaining)>=Number(entry.totalUsage)} onClick={refillSpell}>Üretim hakkı +1</button>}
     </div>
     {selecting && editable && plan?.extraTargetAP && <TargetDialog effects={effects} entry={entry} action={action} choices={choices} inCombat={inCombat}
-      cancel={() => setSelecting(false)} confirm={count => { setSelecting(false); cast(ref, count,index,units,ingredients,customText); }}/>}
+      cancel={() => setSelecting(false)} confirm={count => { setSelecting(false); cast(ref, count,index,units,ingredients,customText,data.movementAP); }}/>}
     {(!row||row.expanded)&&report?.key === actionKey(ref) && <div className="cast-result" role="status">
       <strong>{report.summary}</strong>
       {report.instructions && <p>{report.instructions}</p>}

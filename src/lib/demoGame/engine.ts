@@ -63,6 +63,17 @@ function sourceEntry(actor: Combatant, action: GameAction) {
 }
 
 function effectFormula(effect: StatusEffect) { return effect.effectType === 'status' ? '' : effect.value; }
+function needsMovement(action:GameAction){
+  return action.battleSettings
+    ? battleOperations(action.battleSettings).some(op=>op.kind==='damage'&&op.recipient==='target'&&op.damage?.stat==='movement_ap')
+    : action.formula.includes('@harcanan_movement_ap');
+}
+function movementInput(action:GameAction,inputs:Record<string,number>){
+  if(!needsMovement(action))return 0;
+  const amount=inputs.local_map;
+  if(!Number.isSafeInteger(amount)||amount<0)throw Error('Harcanacak Movement AP miktarını gir.');
+  return amount;
+}
 export function inputVariables(action: GameAction, extension: ActionExtension) {
   const wanted = new Set<string>();
   const scan = (text: string) => {
@@ -75,7 +86,10 @@ export function inputVariables(action: GameAction, extension: ActionExtension) {
   };
   const referenced = action.battleSettings ? new Set(battleOperations(action.battleSettings).filter(op => op.kind === 'effect').map(op => op.effectId)) : null;
   [action.formula, extension.damageFormula, ...(action.battleSettings ? battleFormulas(action.battleSettings) : []), ...action.effects.filter(e => !referenced || referenced.has(e.id || '')).map(effectFormula)].forEach(scan);
-  return action.locals.filter(v => v.kind === 'input' && wanted.has(v.id));
+  const fields=action.locals.filter(v => v.kind === 'input' && wanted.has(v.id));
+  if(needsMovement(action)&&!fields.some(v=>v.id==='local_map'))
+    fields.push({kind:'input',id:'local_map',description:'Harcanacak Movement AP',value:'0'});
+  return fields;
 }
 
 function applyActionEffect(target: Combatant, action: GameAction, effect: StatusEffect, context: Record<string, number>, values: Record<string, number>, details: string[], itemId?: string) {
@@ -178,6 +192,8 @@ function executeBattleAction(world: GameWorld, actor: Combatant, action: GameAct
   for (const resolution of resolutions) Object.assign(resolution.context, counters);
   details.push(`Targets: ${plan.targets.length} / Affected: ${counters['action.target.affected']} / Resisted: ${counters['action.target.resisted']}`, `Shared amount: ${shared['roll.amount']}`);
   const costs = new Map<string, number>();
+  const movementAP=movementInput(action,inputs);
+  if(movementAP)costs.set(actor.bindings.movement,movementAP);
   for (const cost of battleCosts(s)) {
     const amount = evaluate(cost.formula, shared).value;
     if (amount < 0) throw new Error('Cost formulas must return a non-negative number.');
@@ -200,6 +216,8 @@ function executeBattleAction(world: GameWorld, actor: Combatant, action: GameAct
     if (!landed && target.id !== actor.id) animations.push({ actorId: target.id, animation: 'dodge', delay: 350 });
     details.push(`${target.character.name}: ${landed ? 'Effect lands' : 'Effect resisted'}${s.check === 'none' ? '' : ` (${context['roll.actor']} vs ${context['roll.target']})`}`);
     for (const { op, branch } of [...(landed ? s.landed : s.resisted).map(op => ({ op, branch: landed ? 'landed' : 'resisted' })), ...(s.afterChecks || []).map(op => ({ op, branch: 'afterChecks' }))]) {
+      // Older Velocis entries already spent MAP on both outcome branches. The upfront cost covers either outcome.
+      if(needsMovement(action)&&op.kind==='bar'&&op.recipient==='actor'&&op.barId===actor.bindings.movement&&op.formula.replace(/\s/g,'')==='-@@local_map')continue;
       const recipient = op.recipient === 'actor' ? actor : target;
       const operationKey = `${branch}/${op.id}`;
       if (op.frequency === 'once' && once.has(operationKey)) continue;
@@ -234,7 +252,7 @@ function executeBattleAction(world: GameWorld, actor: Combatant, action: GameAct
         details.push(`${recipient.character.name} / ${op.kind}: (${before.x}, ${before.y}) -> (${recipient.position.x}, ${recipient.position.y})`);
       } else {
         const amount = op.kind==='damage'&&op.damage&&op.recipient==='target'
-          ? damagePlan(op.damage,(costs.get(actor.bindings.combat)??0)+(costs.get(actor.bindings.reaction)??0)||1,{rules:systemFor(actor.character)?.rules,values:casterContext,units:inputs.local_map??0}).value
+          ? damagePlan(op.damage,(costs.get(actor.bindings.combat)??0)+(costs.get(actor.bindings.reaction)??0)||1,{rules:systemFor(actor.character)?.rules,values:casterContext,units:inputs.local_map??0,movementAP}).value
           : evaluate(op.formula, stepContext).value;
         const delta = op.kind === 'damage' ? -Math.max(0, amount) : op.kind === 'healing' ? Math.max(0, amount) : amount;
         details.push(`${recipient.character.name} / ${changeBar(recipient, op.kind === 'bar' ? op.barId : recipient.bindings.hp, delta, false, op.kind === 'damage' || op.canOverflow)}`);
@@ -250,7 +268,9 @@ function executeAction(world: GameWorld, actor: Combatant, target: Combatant, ac
   if (extension.target === 'self' && actor.id !== target.id) throw new Error('This action targets its owner.');
   if (world.mode === 'battle' && distance(actor.position, target.position) > extension.range) throw new Error('Target is out of range.');
   if (world.mode === 'battle' && extension.requiresLOS && !hasLineOfSight(world, actor.position, target.position)) throw new Error('Line of sight is blocked.');
-  const context = targetContext(actor, target, world);
+  const movementAP=movementInput(action,inputs);
+  const context = {...targetContext(actor, target, world),harcanan_movement_ap:movementAP};
+  if(movementAP)spend(actor,'movement',movementAP,details);
   const locals = resolveLocals(action.locals, context, inputs);
   const formulas = [action.formula, extension.damageFormula, ...action.effects.map(effectFormula)];
   for (const formula of formulas) for (const ref of formula.matchAll(/@@([a-zA-Z0-9_-]+)/g)) locals.resolve(ref[1]);

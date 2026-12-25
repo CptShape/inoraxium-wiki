@@ -33,6 +33,18 @@ function areaFixture() {
 }
 
 describe('advanced battle settings', () => {
+  it('requests movement for damage and pays once across all targets and legacy branches',()=>{
+    const {session,actor,action,battleAction,command}=areaFixture();
+    const settings=action.battleSettings!;
+    settings.landed[0].damage={stat:'movement_ap'};
+    const legacy={...newBattleOperation('bar'),recipient:'actor' as const,barId:'bar_map',formula:'-@@local_map'};
+    settings.landed.push(legacy);
+    expect(inputVariables(battleAction,extensionFor(actor,battleAction)).filter(v=>v.id==='local_map')).toHaveLength(1);
+    expect(()=>run(session,command)).toThrow(/Movement AP/);
+    expect(()=>run(session,{...command,inputs:{healing:20,local_map:7}})).toThrow(/Not enough/);
+    const after=run(session,{...command,inputs:{healing:20,local_map:2}});
+    expect(resourceValue(after.world.actors[0],'movement')).toBe(4);
+  });
   it('selects only requested targets, enforces count, deduplicates and checks eligibility', () => {
     const { session, action, actor, low, high, command } = areaFixture();
     const s = action.battleSettings!;

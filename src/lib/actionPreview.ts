@@ -78,7 +78,7 @@ function display([lo, hi]: Range) {
   return lo === hi ? String(lo) : lo + '–' + hi;
 }
 
-export function actionPreview(entry: Entry, action: CharacterAction, values: Record<string, number>, modifier: number, bonus = false) {
+export function actionPreview(entry: Entry, action: CharacterAction, values: Record<string, number>, modifier: number, bonus = false, maximum?:CharacterAction) {
   const effects: string[] = [];
   const local: Record<string, number> = {};
   for (const variable of entry.localVariables || []) {
@@ -90,8 +90,13 @@ export function actionPreview(entry: Entry, action: CharacterAction, values: Rec
   if (resolution) {
     const range = formulaRange('1d20 + @' + resolution.modifierId, values, local, modifier);
     if (range) effects.push('Zar ' + display(range));
-  } else for (const macro of action.macros || []) {
-    const range = formulaRange(macro.formula, values, local, modifier);
+  } else for (const [index,macro] of (action.macros || []).entries()) {
+    let range = formulaRange(macro.formula, values, local, modifier);
+    const high=maximum?.macros?.[index];
+    if(range&&high&&high.formula!==macro.formula){
+      const other=formulaRange(high.formula,values,local,modifier);
+      if(other)range=[Math.min(range[0],other[0]),Math.max(range[1],other[1])];
+    }
     if (!range) {
       if (bonus && isBardDamage(entry,macro)) effects.push('+%50 ses hasarı');
       else if (!action.previewText) effects.push(macro.name + (macro.formula.includes('@@') ? ' · Girdi gerekli' : ' · ' + macro.formula));
@@ -105,6 +110,19 @@ export function actionPreview(entry: Entry, action: CharacterAction, values: Rec
     } else {
       const label = macro.name.replace(/^Damage\+/i,'Kombo').replace(/^Damage/i,'Hasar').replace(/^Attack$/i,'Saldırı');
       effects.push(label + ' ' + (macro.resultFormat === 'percent' ? '%' : '') + display(range));
+    }
+  }
+  for(const [i,g] of (action.battleEvent??[]).entries()){
+    for(const [j,op] of g.effects.entries()){
+      if(op.amountRoll!==undefined)continue;
+      const high=maximum?.battleEvent?.[i]?.effects[j];
+      const tick=op.kind==='status';
+      const n=tick?op.status?.turnDamage:['bleed','damage'].includes(op.kind)?op.amount:undefined;
+      const end=(tick?high?.status?.turnDamage:high?.amount)??n;
+      if(n!==undefined&&end!==undefined){
+        const label=tick||op.kind==='bleed'?'Tur hasarı ':'Hasar ';
+        effects.push(label+display([Math.min(n,end),Math.max(n,end)]));
+      }
     }
   }
   if (action.previewText) effects.unshift(action.previewText);

@@ -190,12 +190,30 @@
 .pp-board .pp-blocked {
   color: var(--pp-rose) !important;
 }
+.pp-board .pp-effect,
 .pp-board .pp-cost {
-  background: #392923;
-  padding: 4px 7px;
-  font-size: 12px;
-  color: #ffc196;
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-height: 27px;
+  padding: 4px 8px;
   border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.pp-board .pp-effect {
+  background: #1b3534;
+  color: #b3f2de;
+}
+.pp-board .pp-effect.pp-mode {
+  background: #253345;
+  color: #cadff9;
+}
+.pp-board .pp-cost {
+  background: #392f28;
+  color: #ffcf9d;
 }
 .play-desk.pp-board .play-action {
   margin: 0 0 8px;

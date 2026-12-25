@@ -117,7 +117,7 @@ export function ActionEditor({ entry, target, choices, bars, values, modifier, b
           {action.rollResolution ? <ResolutionFields value={action.rollResolution} change={rollResolution => patch({rollResolution})}/> : <>
             <p>Attack isabet zarını belirler. Damage ve Damage+ için sistemin önerdiği tabanı ya da özel bir Base DMG formülü kullan. Önizleme en düşük harcamayı kullanır.</p>
             {triggers&&(Object.keys(triggers) as (keyof DamageEffects)[]).map(key=><section className="ae-box" key={key}>
-             <DamageFields spec={triggers[key]!} ap={ap} ctx={ctx} title={labels[key]} change={spec=>(current?.damageEffects?editOption:patch)({damageEffects:{...triggers,[key]:spec}})}/>
+             <DamageFields allowMovement={['flight','syringe','infection','poison'].includes(key)} spec={triggers[key]!} ap={ap} ctx={ctx} title={labels[key]} change={spec=>(current?.damageEffects?editOption:patch)({damageEffects:{...triggers,[key]:spec}})}/>
             </section>)}
             {!macros.length && <p className="ae-box">Henüz zar yok. Sabit hasar ve hedefe uygulanacak diğer etkiler için <button onClick={() => setPanel('targets')}>Hedefler</button></p>}
             {macros.map((macro,i) => {

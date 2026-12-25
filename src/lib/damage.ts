@@ -3,7 +3,7 @@ import { damageDefaults, parseRule, systemFor, type DamageRules } from './charac
 import type { Target } from './actionBlueprint';
 import type { TemplateOp } from './battleEventSchema';
 
-export const damageStats = ['str', 'dex', 'con', 'int', 'wis', 'cha'] as const;
+export const damageStats = ['str', 'dex', 'con', 'int', 'wis', 'cha', 'movement_ap'] as const;
 export type DamageSpec = {
   stat: (typeof damageStats)[number];
   base?: string; // Omitted means follow the system recommendation.
@@ -18,11 +18,47 @@ export type DamageEffects = Partial<
     DamageSpec
   >
 >;
-export type DamageContext = { rules?: Partial<DamageRules>; values?: Record<string, number>; units?: number };
+export type DamageContext = {
+  rules?: Partial<DamageRules>;
+  values?: Record<string, number>;
+  units?: number;
+  movementAP?: number;
+};
 export const damageContext = (choices: Target[]) => {
   const hp = choices.find((t) => t.damageValues || t.systemId);
   return { rules: systemFor({ systemId: hp?.systemId })?.rules, values: hp?.damageValues };
 };
+// Use the selected mode only. A pressure/distance input must never count as movement.
+export function usesMovementDamage(a: CharacterAction, option?: ActionOption) {
+  const movement = (d?: DamageSpec) => d?.stat === 'movement_ap';
+  const triggers = option?.damageEffects ?? a.damageEffects;
+  return !!(
+    (option?.macros ?? a.macros)?.some((m) => movement(m.damage)) ||
+    (option?.battleEvent ?? a.battleEvent)?.some((g) =>
+      [...g.effects, ...(g.combo ?? [])].some((o) => movement(o.damage)),
+    ) ||
+    movement(triggers?.flight) ||
+    movement(triggers?.syringe) ||
+    movement(triggers?.infection) ||
+    movement(triggers?.poison)
+  );
+}
+
+export function movementBudget(a: CharacterAction, choices: Target[], index = 0) {
+  const option = a.options?.[index];
+  if (!usesMovementDamage(a, option)) return;
+  const bar = choices.find((t) => t.kind === 'bar' && t.id === 'bar_map');
+  const reserved = [...(a.automation?.costs ?? []), ...(option?.costs ?? [])]
+    .filter(
+      (r) => r.kind === 'bar' && (r.targetId === 'bar_map' || (!r.targetId && /^movement ap$/i.test(r.name))),
+    )
+    .reduce((n, r) => n + r.amount, 0);
+  const reuse = a.spend?.bar === 'bar_map' && !a.spend.gain;
+  const separate = !reuse && (!!a.spend || ['loveAttack', 'temptingRay'].includes(a.mechanic || ''));
+  const available =
+    bar && Number.isFinite(bar.base) && Number.isFinite(bar.value) ? Math.min(bar.base, bar.value) : 0;
+  return { min: reuse ? a.spend!.min : 0, max: Math.max(0, Math.floor(available - reserved)), separate, reuse };
+}
 export function damageAP(a: CharacterAction, option?: ActionOption) {
   const costs = [...(a.automation?.costs || []), ...(option?.costs || [])];
   const points = costs
@@ -61,12 +97,17 @@ export function damagePlan(spec: DamageSpec, points: number, ctx: DamageContext 
         }).value;
   if (!Number.isFinite(base) || base < 0 || base > 1000000)
     throw Error('Base DMG 0 ile 1.000.000 arasında olmalı.');
-  const key = stat + '_mod',
+  const movement = stat === 'movement_ap';
+  const key = movement ? 'harcanan_movement_ap' : stat + '_mod',
     level = v.level ?? 1,
     level_mod = v.level_mod ?? Math.floor(level / 5),
-    stat_mod = v[key] ?? 0;
+    stat_mod = movement ? (ctx.movementAP ?? 0) : (v[key] ?? 0);
+  if (movement && (!Number.isSafeInteger(stat_mod) || stat_mod < 0))
+    throw Error('Movement AP için negatif olmayan bir tam sayı gir.');
   const result = parseRule('final_damage', rules.final_damage, { base, level, level_mod, stat_mod });
-  const raw = result.text.replace(/@base\b/g, '(' + String(base) + ')').replace(/@stat_mod\b/g, '@' + key);
+  const raw = result.text
+    .replace(/@base\b/g, '(' + String(base) + ')')
+    .replace(/@stat_mod\b/g, movement && ctx.movementAP !== undefined ? String(stat_mod) : '@' + key);
   const suffix =
     spec.adjust === 'local'
       ? ' * @@local_damage_mult'

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { readBlueprint, targets, type Sheet } from './actionBlueprint';
+import { actionPreview } from './actionPreview';
+import { spendPreview } from './play';
+import { readBlueprint, targets, executeAction, type Sheet } from './actionBlueprint';
 import { copyLayouts, newStep, type ActionRow } from './actionCombos';
 import { inspectPlay, planCombo } from './play';
 import { practice, simulate, defaults, advancePractice } from './playTest';
@@ -34,6 +36,75 @@ function build() {
   const row: ActionRow = { source: 'generalItems', entry: sheet.generalItems[0], action: actions[0] };
   return { sheet, row };
 }
+
+function movementFixture() {
+  const { sheet, row } = build();
+  sheet.bars.push({ id: 'bar_map', name: 'Movement AP', currentValue: '9', maxValue: '12' });
+  sheet.values = { bar_map_current: 9, level: 17, level_mod: 3, dex_mod: 8 };
+  row.action.macros = [
+    { id: 'a', name: 'Attack', formula: '1d20 + @dex_mod' },
+    { id: 'd', name: 'Damage', formula: '1000', damage: { stat: 'movement_ap' } },
+  ];
+  const cast = (units?: number, movement?: number) =>
+    executeAction(sheet, row.source, row.entry.id, row.action.id, 1, 0, units, [], '', movement);
+  return { sheet, row, cast };
+}
+describe('Movement AP damage', () => {
+  it('uses the current balance, leaves attack on DEX and clears stale values instead of overdrawing', () => {
+    const { sheet, row, cast } = movementFixture();
+    row.action.spend = { bar: 'bar_map', min: 0, label: 'Harcanacak Movement AP' };
+    const read = () => {
+      const ts = targets(sheet),
+        check = inspectPlay(row.entry, row.action, ts, true);
+      const [low, high] = spendPreview(check, ts)!;
+      expect(check.state).toBe('Input Required');
+      return actionPreview(row.entry, low, sheet.values, 0, false, high);
+    };
+    expect(read()).toEqual(['Saldırı 9–28', 'Hasar 70–160']);
+    expect(() => cast()).toThrow(/Movement AP/);
+    for (const v of [-1, 1.5, NaN, 10]) expect(() => cast(v)).toThrow(/Movement AP/);
+    const paid = cast(4);
+    expect(actionPreview(row.entry, paid.resolvedAction, sheet.values, 0)).toEqual(['Saldırı 9–28', 'Hasar 110']);
+    expect(paid.bars[0].currentValue).toBe('1');
+    expect(paid.bars[2].currentValue).toBe('5');
+    expect(sheet.bars[2].currentValue).toBe('9');
+    sheet.bars[2].currentValue = '5';
+    sheet.values.bar_map_current = 5;
+    expect(read()[1]).toBe('Hasar 70–120');
+    expect(() => cast(9)).toThrow(/Movement AP/);
+    sheet.bars[2].currentValue = '0';
+    sheet.values.bar_map_current = 0;
+    expect(read()[1]).toBe('Hasar 70');
+    expect(cast(0).bars[2].currentValue).toBe('0');
+  });
+  it('adds one implicit MAP cost for a new action and respects AP waivers', () => {
+    const { sheet, row, cast } = movementFixture();
+    expect(cast(9).bars[2].currentValue).toBe('0');
+    sheet.inCombat = false;
+    expect(cast(9).bars[2].currentValue).toBe('9');
+    expect(() => cast(10)).toThrow(/Movement AP/);
+    expect(inspectPlay(row.entry, row.action, targets(sheet), false).costs).toEqual([]);
+  });
+  it('keeps a separate amount for other resources, and only charges movement on the selected option', () => {
+    const { sheet, row, cast } = movementFixture();
+    row.action.macros = [];
+    row.action.options = [
+      {
+        label: 'Attack',
+        battleEvent: [
+          { label: 'Hedef', effects: [{ kind: 'damage', amount: 5, damage: { stat: 'movement_ap' } }] },
+        ],
+      },
+      { label: 'Other', macros: [] },
+    ];
+    row.action.spend = { bar: 'bar_rap', min: 0, label: 'Reaction AP' };
+    sheet.bars[1].currentValue = '1';
+    expect(inspectPlay(row.entry, row.action, targets(sheet), true, { index: 1 }).movement).toBeUndefined();
+    const paid = cast(1, 3);
+    expect(paid.resolvedAction.battleEvent![0].effects[0].amount).toBe(100);
+    expect(paid.bars.map((b) => b.currentValue)).toEqual(['1', '0', '6']);
+  });
+});
 
 describe('Play readiness and simulation', () => {
   it('chooses an affordable payment unless the player has chosen a specific option', () => {

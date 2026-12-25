@@ -2466,11 +2466,23 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     if (discordErr) setDiceError(`Discord: ${discordErr}`);
   };
 
+  const manualMovement=(macro:CharacterDiceMacro,values:Record<string,number>)=>{
+    if(macro.damage?.stat!=='movement_ap')return undefined;
+    const max=Math.max(0,Math.floor(values.bar_map_current??0));
+    const input=window.prompt('Bu zar için harcanan Movement AP (0–'+max+'). Manuel zar, barı değiştirmez.');
+    if(input===null)return null;
+    const n=Number(input);
+    if(!input.trim()||!Number.isSafeInteger(n)||n<0||n>max)throw Error('Movement AP için 0–'+max+' arasında tam sayı gir.');
+    return n;
+  };
+
   const rollStatusActionMacro = async (status: CharacterStatus, action: CharacterAction, macro: CharacterDiceMacro) => {
     setDiceError(null);
     try {
       const context = getCharacterContext();
-      macro=damageMacro(macro,damageAP(action),{rules:system?.rules,values:context,units:action.spend?.min});
+      const movementAP=manualMovement(macro,context);
+      if(movementAP===null)return;
+      macro=damageMacro(macro,damageAP(action),{rules:system?.rules,values:context,movementAP,units:action.spend?.min});
       const localContext = await getLocalVariableContextWithInputs(status.localVariables, context, macro.formula, `${status.name || 'Status'} Input Values`);
       if (!localContext) return;
       const ids = getCharacterReferenceIds();
@@ -2501,7 +2513,9 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     setDiceError(null);
     try {
       const context = getCharacterContext();
-      macro=damageMacro(macro,damageAP(action),{rules:system?.rules,values:context,units:action.spend?.min});
+      const movementAP=manualMovement(macro,context);
+      if(movementAP===null)return;
+      macro=damageMacro(macro,damageAP(action),{rules:system?.rules,values:context,movementAP,units:action.spend?.min});
       const localContext = await getLocalVariableContextWithInputs(item.localVariables, context, macro.formula, `${item.name || 'Item'} Input Values`);
       if (!localContext) return;
       const ids = getCharacterReferenceIds();
@@ -4495,7 +4509,9 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     setDiceError(null);
     try {
       const context = getCharacterContext();
-      macro=damageMacro(macro,damageAP(action),{rules:system?.rules,values:context,units:action.spend?.min});
+      const movementAP=manualMovement(macro,context);
+      if(movementAP===null)return;
+      macro=damageMacro(macro,damageAP(action),{rules:system?.rules,values:context,movementAP,units:action.spend?.min});
       const localContext = await getLocalVariableContextWithInputs(item.localVariables, context, macro.formula, `${item.name || 'Item'} Input Values`);
       if (!localContext) return;
       const ids = getCharacterReferenceIds();
@@ -4710,7 +4726,9 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     setDiceError(null);
     try {
       const context = getCharacterContext();
-      macro=damageMacro(macro,damageAP(action),{rules:system?.rules,values:context,units:action.spend?.min});
+      const movementAP=manualMovement(macro,context);
+      if(movementAP===null)return;
+      macro=damageMacro(macro,damageAP(action),{rules:system?.rules,values:context,movementAP,units:action.spend?.min});
       const localContext = await getLocalVariableContextWithInputs(spell.localVariables, context, macro.formula, `${spell.name || 'Spell'} Input Values`);
       if (!localContext) return;
       const ids = getCharacterReferenceIds();
@@ -4838,7 +4856,9 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     setDiceError(null);
     try {
       const context = getCharacterContext();
-      macro=damageMacro(macro,2,{rules:system?.rules,values:context});
+      const movementAP=manualMovement(macro,context);
+      if(movementAP===null)return;
+      macro=damageMacro(macro,2,{rules:system?.rules,values:context,movementAP});
       const localContext = await getLocalVariableContextWithInputs(item.localVariables, context, macro.formula, `${item.name || 'Item'} Input Values`);
       if (!localContext) return;
       const ids = getCharacterReferenceIds();
@@ -4865,7 +4885,9 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     setDiceError(null);
     try {
       const context = getCharacterContext();
-      macro=damageMacro(macro,2,{rules:system?.rules,values:context});
+      const movementAP=manualMovement(macro,context);
+      if(movementAP===null)return;
+      macro=damageMacro(macro,2,{rules:system?.rules,values:context,movementAP});
       const localContext = await getLocalVariableContextWithInputs(spell.localVariables, context, macro.formula, `${spell.name || 'Spell'} Input Values`);
       if (!localContext) return;
       const ids = getCharacterReferenceIds();
@@ -6600,13 +6622,13 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
           ...current, discord: error ? 'Discord: ' + error : 'Sent to Discord',
         } : current);
       };
-      const cast = async (ref: ActionRef, count: number, stepId?:string,option=0,units?:number,ingredients?:number[],customText?:string) => {
+      const cast = async (ref: ActionRef, count: number, stepId?:string,option=0,units?:number,ingredients?:number[],customText?:string,movementAP?:number) => {
         const { source, entryId, actionId } = ref;
         if (!isCharacterOwner || pendingCast.current) return;
         pendingCast.current = true;
         setCastBusy(true);
         try {
-          const paid = executeAction(testing ? structuredClone(sheet) : sheet, source, entryId, actionId, count,option,units,ingredients,customText);
+          const paid = executeAction(testing ? structuredClone(sheet) : sheet, source, entryId, actionId, count,option,units,ingredients,customText,movementAP);
           const warnings=warning(sheet.bars,paid.bars,core?.blood?thresholdsFor(core.blood):undefined);
           if(!testing&&warnings.length&&!window.confirm(warnings.join('\n')+'\nDevam edilsin mi?'))return;
           const entry = sheet[source]!.find(e => e.id === entryId)!;
@@ -6922,7 +6944,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
       const actionButtons = (entry: Entry, action: CharacterAction, source: Source, stepId?:string) => (
         <ActionButtons refillSpell={source==='spells'&&!testing&&action.mechanic==='infection'?()=>updateSpell(entry.id,current=>({...current,usageRemaining:String(Math.min(Number(current.totalUsage)||3,(Number(current.usageRemaining)||0)+1))})):undefined} instrument={instrument} values={finalContext} modifier={testing?sumRollModifiers(sheet.statuses):rollModifier} inCombat={inCombat} entry={entry} action={action} source={source} choices={choices} editable={isCharacterOwner}
           reroll={lastRoll?.reportId === castReport?.id && castReport ? rerollButton : null}
-          edit={testing?undefined:setStudio} cast={(ref, count,index,units,ingredients,text) => void cast(ref, count, stepId,index,units,ingredients,text)} report={!stepId || castReport?.stepId===stepId ? castReport : null} busy={castBusy}
+          edit={testing?undefined:setStudio} cast={(ref, count,index,units,ingredients,text,movementAP) => void cast(ref, count, stepId,index,units,ingredients,text,movementAP)} report={!stepId || castReport?.stepId===stepId ? castReport : null} busy={castBusy}
           resend={() => { if (castReport) void publishCast(castReport); }}/>
       );
 

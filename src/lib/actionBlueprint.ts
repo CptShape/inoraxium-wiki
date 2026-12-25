@@ -5,7 +5,7 @@ import {collapsed,thresholdsFor,bloodState} from './personalRules';
 import {isPotionFolder} from './inventoryFolders';
 import {hasCore} from './engineer';
 import {boundSword,makeBlightGear,spellTransitions,swordUpdate} from './gearActions';
-import {damageAP,damageContext,damagePlan,resolveDamage} from './damage';
+import {damageAP,damageContext,damagePlan,resolveDamage,movementBudget} from './damage';
 import {infectionEvent} from './infection';
 import {has,infer,movementPenalty,spellLevel} from './combatRules';
 import {validTemplate,type EventTemplate} from './battleEventSchema';
@@ -378,9 +378,14 @@ export function expireFollowUps(items: CharacterInventoryItem[]) {
 }
 
 // Resolve transient choices into a fresh action. Never persist the selection over its template.
-export function prepareAction(base:CharacterAction,choices:Target[],index=0,units=base.spend?.min??0):CharacterAction {
+export function prepareAction(base:CharacterAction,choices:Target[],index=0,units=base.spend?.min??0,movementInput?:number):CharacterAction {
+  const map=movementBudget(base,choices,index);
+  const movementAP=map?.separate?(movementInput??map.min):units;
+  if(map&&(!Number.isSafeInteger(movementAP)||movementAP<map.min||movementAP>map.max))
+    return {...base,damageError:'Movement AP için '+map.min+'–'+map.max+' arasında bir tam sayı gir.'};
+  const ctx={...damageContext(choices),units,movementAP};
   if(!isAutomation(base.automation)){
-    try{return resolveDamage(base,damageAP(base),{...damageContext(choices),units})}
+    try{return resolveDamage(base,damageAP(base),ctx)}
     catch{return {...base,damageError:'Geçersiz hasar formülü'}}
   }
   const option=base.options?.[index];
@@ -403,7 +408,6 @@ export function prepareAction(base:CharacterAction,choices:Target[],index=0,unit
   let picked:CharacterAction={...base,...patch,effects:statusEffects??base.effects,
     dose:doseId?{id:doseId,quantity:loading?units:-1}:undefined,name:label?base.name+' · '+label:base.name,options:undefined,spend:undefined,
     automation:{...plan,conditions:[...plan.conditions,...conditions],costs:paid,gains:[...plan.gains,...gains,...extra].map(scale)}};
-  const ctx={...damageContext(choices),units};
   const ap=damageAP(base,option);
   try{
     picked=resolveDamage(picked,ap,ctx);
@@ -553,6 +557,8 @@ export function prepareAction(base:CharacterAction,choices:Target[],index=0,unit
     picked.previewText='Wrath · İlk silah saldırısı ücretsiz';
     picked.freeStrike=true;
   }
+  if(map&&movementAP&&!map.reuse)
+    picked.automation!.costs.push({kind:'bar',targetId:'bar_map',name:'Movement AP',amount:movementAP});
   return picked;
 }
 
@@ -724,13 +730,16 @@ export function previewAction(entry: Entry, action: CharacterAction, choices: Ta
   return { reason: '', changes };
 }
 
-export function executeAction(sheet: Sheet, source: Source, entryId: string, actionId: string, count = 1, index=0, units?:number, ingredients:number[]=[],customText='') {
+export function executeAction(sheet: Sheet, source: Source, entryId: string, actionId: string, count = 1, index=0, units?:number, ingredients:number[]=[],customText='',movementInput?:number) {
   const entry = sheet[source]?.find(e => e.id === entryId);
   const raw = entry?.actions?.find(a => a.id === actionId);
   const base = raw&&weaponChoices(raw,targets(sheet));
   if(!base || (base.options?.length && !base.options[index]))throw Error('Seçenek bulunamadı.');
   if(base.mechanic==='loveAttack'&&units!==undefined&&(!Number.isSafeInteger(units)||units<0))throw Error('Mesafe indirimini kontrol et.');
-  const action = prepareAction(base,targets(sheet),index,units);
+  const map=movementBudget(base,targets(sheet),index);
+  if(map&&(map.separate?movementInput:units)===undefined)throw Error('Harcanacak Movement AP miktarını gir.');
+  const action = prepareAction(base,targets(sheet),index,units,movementInput);
+  if(action.damageError)throw Error(action.damageError);
   if (!entry || !action?.automation) throw Error('Action is unavailable.');
   action.automation=itemPlan(entry,action,targets(sheet))!;
   if(base.mixture){
@@ -740,7 +749,7 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
     const description=ingredients.map(i=>effects[i]).join(' · ');
     action.resultText=description;
     if(base.mechanic==='infection'){
-      const ctx=damageContext(targets(sheet));
+      const ctx={...damageContext(targets(sheet)),movementAP:map?.separate?movementInput:units};
       const ap=damageAP(base);
       action.battleEvent=infectionEvent(ingredients,sheet.values.level,{
         instant:damagePlan(action.damageEffects?.infection??{stat:'int',base:'@recommended / 2'},ap,ctx).value,

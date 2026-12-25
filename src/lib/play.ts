@@ -1,3 +1,4 @@
+import { movementBudget } from './damage';
 import { actionKey, fold, grantedSteps, type ActionCombo, type ActionRow } from './actionCombos';
 import {
   castPlan,
@@ -18,7 +19,13 @@ import { buildCharacterFormulaContext } from './characterContext';
 
 export const rowKey = (r: ActionRow) =>
   actionKey({ source: r.source, entryId: r.entry.id, actionId: r.action.id });
-export type PlayInput = { index?: number; units?: number; text?: string; ingredients?: number[] };
+export type PlayInput = {
+  index?: number;
+  units?: number;
+  movementAP?: number;
+  text?: string;
+  ingredients?: number[];
+};
 export function inspectPlay(
   entry: Entry,
   raw: CharacterAction,
@@ -29,9 +36,11 @@ export function inspectPlay(
   const base = weaponChoices(raw, choices);
   const units = input.units ?? base.spend?.min ?? 0;
   const read = (index: number) => {
-    const action = prepareAction(base, choices, index, units);
+    const movement = movementBudget(base, choices, index);
+    const amount = movement?.separate ? input.movementAP : input.units;
+    const action = prepareAction(base, choices, index, units, input.movementAP);
     const preview = previewAction(entry, action, choices, combat);
-    return { index, action, ...preview };
+    return { index, action, movement, amount, ...preview };
   };
   let result = read(input.index !== undefined && base.options?.[input.index] ? input.index : 0);
   if (input.index === undefined && result.reason && base.options?.length) {
@@ -49,6 +58,7 @@ export function inspectPlay(
     : undefined;
   const text = input.text?.trim() || '';
   const required =
+    (result.movement && result.amount === undefined ? 'Harcanacak Movement AP miktarını gir.' : '') ||
     (action.detailPrompt && (!text || text.length > 100) ? action.detailPrompt : '') ||
     (base.mechanic === 'mending' &&
       (!text || text.length > 100
@@ -109,6 +119,36 @@ export function inspectPlay(
   return { ...result, base, units, plan, state, flags, costs, reason: blocked || required || '' };
 }
 export type PlayCheck = ReturnType<typeof inspectPlay>;
+// Always start from the untouched action. Prepared rolls have already substituted the spend.
+export function spendPreview(check: PlayCheck, choices: Target[]) {
+  const { base, index, movement, units } = check;
+  if (movement) {
+    const at = (n: number) => prepareAction(base, choices, index, movement.separate ? units : n, n);
+    return [at(movement.min), at(movement.max)] as const;
+  }
+  const variable = base.spend;
+  if (
+    !variable ||
+    variable.gain ||
+    base.magazine ||
+    !(base.options?.[index]?.macros ?? base.macros)?.some(
+      (m) => m.damage?.base?.includes('@units') || m.formula.includes('$units'),
+    )
+  )
+    return;
+  const bar = choices.find((t) => t.kind === 'bar' && t.id === variable.bar);
+  if (!bar || !Number.isFinite(bar.base)) return;
+  const fixed = [...(base.automation?.costs ?? []), ...(base.options?.[index]?.costs ?? [])]
+    .filter((c) => c.targetId === bar.id)
+    .reduce((n, c) => n + c.amount, 0);
+  const maximum = Math.floor(bar.base - fixed);
+  if (maximum < variable.min) return;
+  return [
+    prepareAction(base, choices, index, variable.min),
+    prepareAction(base, choices, index, maximum),
+  ] as const;
+}
+
 export function nextSheet(sheet: Sheet, paid: ReturnType<typeof executeAction>, character?: CharacterData): Sheet {
   const attributes = sheet.attributes.map((a) =>
     paid.attributeChanges.has('attribute:' + a.id)
@@ -171,6 +211,7 @@ export function planCombo(
           check.units,
           input?.ingredients,
           input?.text,
+          input?.movementAP,
         );
         sheet = nextSheet(sheet, paid);
       } catch (e) {
