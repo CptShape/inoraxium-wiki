@@ -1,4 +1,4 @@
-import type { CharacterAction, CharacterData } from '../types/character';
+import type { CharacterAction, CharacterData, CharacterInventoryItem } from '../types/character';
 import type { Entry, Source } from './actionBlueprint';
 
 export type ActionRef = { source: Source; entryId: string; actionId: string };
@@ -9,6 +9,21 @@ export const sources: Source[] = ['spells', 'inventory', 'generalItems', 'featur
 export const sourceLabels = { spells: 'Spell', inventory: 'Equipment', generalItems: 'Item', features:'Talent', statuses: 'Status' };
 export const fold = (s:string) => s.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/ı/g, 'i').trim();
 export const actionKey = ({ source, entryId, actionId }: ActionRef) => JSON.stringify([source, entryId, actionId]);
+
+// Only the immediately preceding successful cast can enable an equipment follow-up.
+export function updateFollowUps(item: CharacterInventoryItem, school = ''): CharacterInventoryItem {
+  if (!item.actions?.some(a => a.requiresSpellSchool || a.followUpReady)) return item;
+  return { ...item, actions: item.actions.map(action => {
+    if (!action.requiresSpellSchool && !action.followUpReady) return action;
+    const ready = !!school && !!item.equipped && item.quantity > 0 &&
+      fold(action.requiresSpellSchool || '') === fold(school);
+    return { ...action, followUpReady: ready };
+  }) };
+}
+
+export function expireFollowUps(items: CharacterInventoryItem[]) {
+  return items.map(item => updateFollowUps(item));
+}
 
 export function actionTitle(entry: Entry, action: CharacterAction) {
   const name = action.name?.trim();

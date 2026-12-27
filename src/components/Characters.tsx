@@ -45,6 +45,7 @@ import { Roster, defaultFilter, PlayDesk, Portrait, ActionButtons, actionTitle, 
 import { BattleStartDialog, RollCounters } from './BattleStartDialog';
 import {sinSleep} from '../lib/sinomorph';
 import {focusExpires,potionRules} from '../lib/polymorph';
+import {produceHourly} from '../lib/characterTime';
 import {hasCore,resetDay,equipmentFailure,rewardStock,endEngineerBattle,hookDamage,movementSpend} from '../lib/engineer';
 import {upgradeSheet} from '../lib/sheetUpgrade';
 import {applyEffects} from '../lib/battleEvents';
@@ -2084,7 +2085,10 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     if(timed.inventory&&timed.inventory!==charInventory)setCharInventory(timed.inventory);
     if(timed.bars&&timed.bars!==bars)setBars(timed.bars);
     if(timed.spells&&timed.spells!==charSpells)setCharSpells(timed.spells);
-    if(minutes>0)setBars(b=>focusExpires(b,charStatuses,minutes));
+    if(minutes>0){
+      setBars(b=>focusExpires(b,charStatuses,minutes));
+      setCharInventory(items=>produceHourly(items,minutes));
+    }
     if(notices.length)setActionNotice(notices.map(n=>n.title+' · '+n.text).join(' / '));
     for(const note of notices)onBattleResult?.(note);
   };
@@ -6576,6 +6580,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
         return homebrewSearch.trim().toLowerCase().split(/\s+/).every(word=>text.includes(word));
       };
       const liveBook: Sheet = {
+        restContext:{mainAttributes:mainAttrs,secondaryAttributes:secondaryAttrs,otherAttributes:otherAttrs,skills,resistances,modifierFormula:modFormula,scripts:charScripts,level:selectedCharacter.level},
         sessionId:sessionFor(system,selectedCharacter.id)?.id,talentState,
         tags:charTags,curseImmune,core,systemId:selectedCharacter.systemId,
         inCombat,bars,values:liveContext,attributes:core?[...attrs,{id:'gold',name:'Gold',value:String(gold)}]:attrs,

@@ -98,7 +98,7 @@ export function bleedParams(rounds:number|undefined,amount:number,policy?:Status
  return {rounds:rounds??policy?.rounds??2,amount:policy?.damage??amount,stack:policy?.stack||'separate'};
 }
 export function statusMerge(list:CharacterStatus[],entry:CharacterStatus,policy?:StatusPolicy){
- const mode=policy?.stack||'separate';
+ const mode=policy?.stack||(entry.tags?.includes('Refresh Dose')?'refresh':'separate');
  const id=policyFor(entry).id;
  const matches=mode==='separate'||entry.active===false?[]:list.filter(s=>s.active!==false&&policyFor(s).id===id);
  const old=matches[0];

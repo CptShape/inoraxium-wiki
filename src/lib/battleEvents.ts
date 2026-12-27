@@ -249,9 +249,18 @@ export interface Receipt {
   statuses:string[];
 }
 
+function isFallImpact(op:Operation) {
+  const impact=/^(fall|falling|fall damage|fall impact|ground impact|push impact|knockback impact|dusme|dusus|dusme hasari|yere carpma|itilerek yere carpma|itilme carpmasi)$/;
+  if(op.kind==='damage'||op.kind==='currentHpDamage')return impact.test(fold(op.type||''));
+  if(op.kind==='status'&&op.status)return [op.status.name,...tagsOf(op.status)].some(t=>impact.test(fold(t)));
+  return false;
+}
+
 function damageResistance(sheet:CharacterData,type?:string) {
   if (!type) return 0;
   const aliases=[type,damageLabel(type)||''].map(fold);
+  if(aliases.some(t=>t==='fire'||t==='ates'))aliases.push('fire','ates');
+  if(aliases.some(t=>t==='poison'||t==='zehir'))aliases.push('poison','zehir');
   if(aliases.includes('psychic')) aliases.push('psisik','psisik hasar','psychic damage');
   if(aliases.includes('ses')) aliases.push('ses hasari','sound damage','sound');
   const attr=sheet.resistances?.find(a=>aliases.includes(fold(a.name))||aliases.includes(fold(a.id.replace(/^resistance_/,''))));
@@ -378,6 +387,10 @@ export function applyEffects(original:CharacterData,ops:Operation[],die=()=>Math
     const op={...raw};
     if(op.kind==='status'&&op.status)op.status=targetParams(op.status,policies);
     if(op.onHit&&!landed)continue;
+    if(has(sheet.statuses,'Mastercrafted Featherfall')&&isFallImpact(op)){
+      messages.push('Featherfall · Düşme veya yere çarpma etkisi önlendi');
+      continue;
+    }
     if(op.kind==='damage'&&/^(fall|falling|düşme)$/i.test(op.type||'')){
       const kiss=gearPower(sheet,'emergencyKiss');
       if(kiss&&Number(kiss.usageRemaining)>0){

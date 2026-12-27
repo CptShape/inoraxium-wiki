@@ -362,6 +362,13 @@ Koşullu rakamsal bonusları doğrudan eşyanın `effects` listesine ekle. Conta
 
 ## Talent sayfası ve mühendis ekipmanı
 
+### Yol malzemeleri
+
+- Yüzdelik can iksirinde `injection.kind = healPercent` kullan. `drink` eyleminin kendi statüleri hem içildiğinde hem S.I.M. enjeksiyonunda uygulanır. `Superior Vitality` bir CON MOD ekler. `Refresh Dose` aynı statünün süresini yeniler. Sistemin açık tekrar kuralı varsa o kural geçerlidir.
+- `onConsume` yalnızca birim stok ödendiğinde çalışır. `wakeAndRest` uyku etkilerini kaldırıp süre geçirmeden Long Rest uygular. `satiety` açlığı kaldırır. Tam doygunluğu kullanım eylemine statü olarak ekle.
+- `Cricket Jump` zıplama mesafesine 30 m ekler. `Mastercrafted Featherfall` için düşme veya itilerek yere çarpma hasarını ve statüsünü `Fall`, `Ground Impact` veya `Push Impact` olarak belirt. Sıradan itme, sersemleme ve fiziksel hasar korunur.
+- `hourlyProduction.resourceId` eşyanın bir `resource` değişkenini gösterir. Her 60 oyun dakikasında `amount × adet` kadar üretir. Kalan dakika eşyada tutulur. Sheet, Quick Tools ve savaş takibi aynı oyun süresini kullanır.
+
 Kalıcı sınıf, meslek ve ekonomi kurallarını karakterin `features` dizisine koy. Geçici etkiler `statuses` içinde, kuşanma bonusları doğrudan envanter öğesinin `effects` alanında kalır. Kalıcı bir bonusu aynı zamanda bir aksiyonun içine kopyalama. Özelliğe sabit bir kimlik, ad, açıklama, grup, etkiler ve gerekiyorsa aksiyonlar ver. Inventory ve Spells yanındaki Talent sekmesi kalıcı yeteneklerin düzenlendiği yerdir. Play → Talent pasifleri ve aksiyonları gösterir. Arama, Combo, Favorites, Test Mode, kopyalama ve Version History bu kaynağı destekler. Yeni kaynak bir karakter sheet alanı. Aksiyon JSON içe aktarımına yeni bir üst düzey alan eklemez.
 
 - Karttaki kalemle ad, grup, açıklama, etkinlik, kalıcı bonus, deney reroll hakkı, savaş ödülleri, yerel değişkenler, zarlar ve kullanım yenilenmesi düzenlenir. Aksiyonun kalemiyle maliyet ve hedef otomasyonunu bağla. Kalan, üst sınır, yenileme zamanı ve her yenilemede kazanılan hak sayısını doldur. Sınırsız kullanım için bu alanları boş bırak.

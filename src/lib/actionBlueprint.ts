@@ -8,6 +8,7 @@ import {boundSword,makeBlightGear,spellTransitions,swordUpdate} from './gearActi
 import {damageAP,damageContext,damagePlan,resolveDamage,movementBudget} from './damage';
 import {infectionEvent} from './infection';
 import {has,infer,movementPenalty,spellLevel} from './combatRules';
+import {applyCharacterTimeProgression} from './characterTime';
 import {validTemplate,type EventTemplate} from './battleEventSchema';
 import type {
   CharacterAction, CharacterDiceMacro, CharacterBar, CharacterGeneralItem, CharacterInventoryItem, CharacterSpell,
@@ -55,6 +56,7 @@ export type Book = {
 export type Source = keyof Book;
 export type Entry = NonNullable<Book[Source]>[number];
 export interface Sheet extends Book {
+  restContext?: Pick<import('../types/character').CharacterData, 'mainAttributes'|'secondaryAttributes'|'otherAttributes'|'skills'|'resistances'|'modifierFormula'|'scripts'|'level'>;
   sessionId?:string;talentState?:import('./talents').TalentState;
   core?:import('./characterSystems').CoreProfile;
   systemId?:string;
@@ -69,6 +71,8 @@ export interface Sheet extends Book {
 import {lastHit,writeHit,type Hit} from './polymorph';
 import {scales,scaleSin,sinCleansing} from './sinomorph';
 export type Target = {
+  jumpBonus?:number;
+  featherfall?:boolean;
   infectionSpell?: CharacterSpell;
   damageValues?:Record<string,number>;
   discipline?:number;credit?:number;sessionId?:string;claimed?:boolean;
@@ -127,6 +131,7 @@ export function targets(sheet: Sheet): Target[] {
       max: movementPenalty(sheet.statuses)&&bar.id==='bar_map'?sheet.values[bar.id+'_max']??sheet.values[bar.id+'_reset']:(bar.mode === 'resource' || !bar.maxValue ? undefined : sheet.values[bar.id + '_max'] ?? numberValue(bar.maxValue)),
     })),
     ...sheet.attributes.map(attr => ({
+      ...(attr.id==='ap_movement'?{jumpBonus:has(sheet.statuses,'Cricket Jump')?30:0,featherfall:has(sheet.statuses,'Mastercrafted Featherfall')}:{}),
       kind: 'attribute' as const, id: attr.id, name: attr.name, base: numberValue(attr.value),
       value: sheet.values[attr.id] ?? numberValue(attr.value),
     })),
@@ -363,20 +368,8 @@ export function clearResonance(item: CharacterInventoryItem): CharacterInventory
   return { ...item, actions: item.actions.map(a => a.resonanceReady ? { ...a, resonanceReady: false } : a) };
 }
 
-// Only the immediately preceding successful cast can enable an equipment follow-up.
-export function updateFollowUps(item: CharacterInventoryItem, school = ''): CharacterInventoryItem {
-  if (!item.actions?.some(a => a.requiresSpellSchool || a.followUpReady)) return item;
-  return { ...item, actions: item.actions.map(action => {
-    if (!action.requiresSpellSchool && !action.followUpReady) return action;
-    const ready = !!school && !!item.equipped && item.quantity > 0 &&
-      fold(action.requiresSpellSchool || '') === fold(school);
-    return { ...action, followUpReady: ready };
-  }) };
-}
-
-export function expireFollowUps(items: CharacterInventoryItem[]) {
-  return items.map(item => updateFollowUps(item));
-}
+import {updateFollowUps} from './actionCombos';
+export {updateFollowUps,expireFollowUps} from './actionCombos';
 
 // Resolve transient choices into a fresh action. Never persist the selection over its template.
 export function prepareAction(base:CharacterAction,choices:Target[],index=0,units=base.spend?.min??0,movementInput?:number,entry?:object):CharacterAction {
@@ -511,9 +504,10 @@ export function prepareAction(base:CharacterAction,choices:Target[],index=0,unit
     if(hit)picked.previewText=picked.resultText='Geri al · Zırh +'+hit.armor+' · HP +'+hit.hp+' · Ardından '+(hit.armor+hit.hp)+' HP iyileşme';
   }
   if(picked.mechanic==='jump'){
-    const distance=choices.find(t=>t.id==='ap_movement')?.value;
+    const movement=choices.find(t=>t.id==='ap_movement');
     if(choices.some(t=>t.combat))picked.macros=[];
-    if(Number.isFinite(distance))picked.resultText=picked.previewText=distance+' m · Düşme hasarı geçerli';
+    if(movement&&Number.isFinite(movement.value))picked.resultText=picked.previewText=
+      (movement.value+(movement.jumpBonus||0))+' m · '+(movement.featherfall?'Featherfall koruması':'Düşme hasarı geçerli');
   }
   if(picked.mechanic==='evolution'){
     const bar=choices.find(t=>t.id==='bar_mutagen');
@@ -865,6 +859,11 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
   }
   for(const [i,s] of applied.entries()){
     s.tags??=infer(s.name);
+    if(s.tags.includes('Superior Vitality'))
+      s.effects.push({id:freshId(),effectType:'attribute',targetId:'con_mod',value:'1',active:true});
+    if(s.tags.includes('Cricket Jump'))
+      s.actions=[{id:freshId(),name:'Zıplama mesafesi',mechanic:'jump',description:s.description,cost:'',usageRemaining:'',
+        manualOutcome:true,automation:emptyAutomation()}];
     if(originLevel!==undefined)s.spellLevel=originLevel;
     applied[i]=classifyStatus(s,policy);
   }
@@ -875,7 +874,7 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
     action.resultText='Blight Forged üretildi · '+forged.description;
   }
   if(action.creates)generalItems.push({id:freshId(),name:action.creates,quantity:1,macros:[],status:'unequipped',description:entry.name});
-  return {
+  const paid = {
     talentState: action.materialCredit||action.mechanic==='sessionIncome'?{
       ...sheet.talentState,...(action.materialCredit?{credit:{...sheet.talentState?.credit,...action.materialCredit}}:{}),
       ...(action.mechanic==='sessionIncome'&&sheet.sessionId?{claims:[...sheet.talentState?.claims||[],sheet.sessionId]}:{})
@@ -900,6 +899,27 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
     generalItems,spells,features:sheet.features?.map(f=>update(f,'features')),
     statuses: applied.reduce((list,s)=>withStatus(list,{...s,appliedBy:{action:entry.name+' · '+action.name}},policyFor(s,policy).p),previous.filter(s=>!(switchingOff&&has([s],'Sandevistan')||action.mechanic==='guard'&&has([s],'Aerofall Guard')||applied.some(a=>a.tags?.includes('Anti Projectile'))&&has([s],'Anti Projectile')||source==='statuses'&&s.id===entryId&&has([s],'Trapped Projectile'))).filter(s=>!(action.mechanic==='poxVision'&&(has([s],'Pox-Seer')||has([s],'Pox Renewal')))).filter(s=>!(source==='statuses'&&s.id===entryId&&action.mechanic==='infection'&&has([s],'Infection Preparation')&&Number(action.usageRemaining)===1)).filter(s=>s.active===false||!(action.speech&&s.nextAttackSpeech||action.storedBonus&&s.storedDamage)).map(s => action.mechanic==='poxExtend'&&has([s],'Pox-Seer')?{...s,duration:String(Number(s.duration)+1)}:update(s, 'statuses'))),
   };
+  // A prepared S.I.M. dose takes effect only when its stock is actually spent.
+  const consumedId=action.mechanic==='inject'?action.liquidId:entryId;
+  const effect=source==='inventory'&&paid.paidCosts.some(r=>r.kind==='item'&&r.targetId===consumedId&&r.amount>0)
+    ?sheet.inventory.find(item=>item.id===consumedId)?.onConsume:undefined;
+  if(effect==='satiety'){
+    paid.statuses=paid.statuses.filter(s=>!has([s],'Hunger')&&!/^(hunger|açlık)$/i.test(s.name));
+  }
+  if(effect==='wakeAndRest'){
+    const statuses=paid.statuses.filter(s=>!has([s],'Sleep')&&!/^(sleep|asleep|uyku|uyuyor)$/i.test(s.name));
+    const rested=applyCharacterTimeProgression({
+      id:'',name:'',race:'',className:'',...sheet.restContext,...sheet,...paid,statuses,
+    },'long-rest',{minutes:0});
+    paid.bars=rested.bars??paid.bars;
+    paid.statuses=rested.statuses??[];
+    paid.inventory=rested.inventory??paid.inventory;
+    paid.generalItems=rested.generalItems??paid.generalItems;
+    paid.spells=rested.spells??paid.spells;
+    paid.features=rested.features??paid.features;
+    paid.talentState=rested.talentState??paid.talentState;
+  }
+  return paid;
 }
 
 // Build weapon options from the live equipment list so upgrades are reflected immediately.
@@ -922,6 +942,7 @@ export function weaponChoices(base:CharacterAction,choices:Target[]):CharacterAc
    plan.costs=[{kind:'item',name:item.name,targetId:item.id,amount:1}];
    if(dose&&dose.kind!=='status'){
      plan.gains=[{kind:'bar',name:'HP',amount:dose.amount,targetId:'bar_hp',overflow:'clamp',scale:dose.kind==='healPercent'?'percentMax':undefined}];
+     plan.statuses=item.actions?.find(a=>a.mechanic==='drink')?.automation?.statuses??[];
    }else if(!dose&&drink?.automation){
      plan.statuses=drink.automation.statuses;
      plan.gains=drink.automation.gains;

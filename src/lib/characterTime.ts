@@ -6,11 +6,12 @@ import {recover} from './exhaustion';
 import {hasCore,resetDay,rewardStock,endEngineerBattle} from './engineer';
 import {expireNotes,movementPenalty,tagged} from './combatRules';
 import { endBattleBars } from './battleStart';
-import { expireFollowUps } from './actionBlueprint';
+import { expireFollowUps } from './actionCombos';
 import {
   CharacterAction,
   CharacterBar,
   CharacterData,
+  CharacterInventoryItem,
   CharacterLocalVariable,
   CharacterReplenishTrigger,
   CharacterScript,
@@ -464,6 +465,25 @@ const applyScriptTrigger = (
   return nextCharacter;
 };
 
+// Both the sheet and the tracker advance game time, including fractional turns.
+export function produceHourly(items: CharacterInventoryItem[], minutes: number) {
+  if (!Number.isFinite(minutes) || minutes <= 0 || !items.some(i => i.hourlyProduction)) return items;
+  return items.map(item => {
+    const production = item.hourlyProduction;
+    if (!production || item.quantity <= 0 || !(production.amount > 0)) return item;
+    const stock = item.localVariables?.find(v => v.kind === 'resource' && v.id === production.resourceId);
+    if (!stock || !Number.isFinite(Number(stock.value))) return item;
+    const total = Math.round(((production.elapsedMinutes || 0) + minutes) * 1e6) / 1e6;
+    const hours = Math.floor(total / 60);
+    const value = Number(stock.value) + hours * production.amount * item.quantity;
+    if (!Number.isFinite(value)) return item;
+    return {
+      ...item, hourlyProduction: { ...production, elapsedMinutes: total % 60 },
+      localVariables: item.localVariables!.map(v => v === stock ? { ...v, value: String(value) } : v),
+    };
+  });
+}
+
 export const applyCharacterTimeProgression = (
   character: CharacterData,
   action: CharacterTimeAction,
@@ -550,8 +570,10 @@ export const applyCharacterTimeProgression = (
   }
 
   nextCharacter=announceExpiry(nextCharacter,expiredStatuses(character.statuses,nextCharacter.statuses),options);
-  if(['long-rest','short-rest','skip-minute','end-turn'].includes(action)&&nextCharacter.bars){
-    nextCharacter.bars=focusExpires(nextCharacter.bars,character.statuses||[],action==='end-turn'?0.2:action==='short-rest'?60:options.minutes??(action==='skip-minute'?1:480));
+  if(['long-rest','short-rest','skip-minute','end-turn'].includes(action)){
+    const minutes=action==='end-turn'?0.2:action==='short-rest'?60:options.minutes??(action==='skip-minute'?1:480);
+    if(nextCharacter.bars)nextCharacter.bars=focusExpires(nextCharacter.bars,character.statuses||[],minutes);
+    if(nextCharacter.inventory)nextCharacter.inventory=produceHourly(nextCharacter.inventory,minutes);
   }
   if(action==='end-turn'||action==='skip-minute'){
     const expired=(character.statuses||[]).filter(s=>tagged(s,'Speed Potion')

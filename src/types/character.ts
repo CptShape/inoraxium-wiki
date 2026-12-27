@@ -284,6 +284,8 @@ export interface CharacterGeneralItem {
 }
 
 export interface CharacterInventoryItem {
+  onConsume?: 'wakeAndRest' | 'satiety';
+  hourlyProduction?: { resourceId: string; amount: number; elapsedMinutes?: number };
   slot?:string;
   equippable?:boolean;
   requiresEquipped?:boolean;

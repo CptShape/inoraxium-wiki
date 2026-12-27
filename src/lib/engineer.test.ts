@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {emptyAutomation,executeAction,targets,castPlan,type Sheet} from './actionBlueprint';
+import {emptyAutomation,executeAction,prepareAction,targets,castPlan,type Sheet} from './actionBlueprint';
 import {quickCharacter} from './battleEncounter';
 import {buildCharacterFormulaContext} from './characterContext';
 import {applyCharacterTimeProgression} from './characterTime';
@@ -32,6 +32,71 @@ function cast(c:CharacterData,entry:string,action:string,source:'inventory'|'spe
  return {...c,inventory,spells,bars,statuses,resolvedAction};
 }
 const value=(c:CharacterData,id:string)=>Number(c.bars!.find(b=>b.id==='bar_'+id)!.currentValue);
+
+describe('Travel supplies',()=>{
+ it('produces water on complete game hours and keeps the partial hour across rests and turns',()=>{
+   const c=engineer();
+   c.inventory!.push({...gear('heart'),equipped:false,hourlyProduction:{resourceId:'water',amount:2},
+     localVariables:[{id:'water',kind:'resource',description:'tbsp',value:'0'}]});
+   const water=(s:CharacterData)=>s.inventory!.at(-1)!.localVariables![0].value;
+   const before=applyCharacterTimeProgression(c,'skip-minute',{minutes:59.8});
+   expect(water(before)).toBe('0');
+   const after=applyCharacterTimeProgression(before,'end-turn');
+   expect(water(after)).toBe('2');
+   expect(water(applyCharacterTimeProgression(after,'end-battle'))).toBe('2');
+   expect(water(applyCharacterTimeProgression(after,'long-rest',{minutes:120}))).toBe('6');
+ });
+
+ it('uses the same percentage and temporary modifier for drinking and injecting a dose',()=>{
+   const c=engineer(), drink=ability('drink');
+   drink.automation!.statuses.push({name:'Vitality',tags:['Refresh Dose','Superior Vitality'],description:'',duration:1,unit:'round',modifiers:[]});
+   const p=gear('p',[drink]);
+   p.folderId=destination(c.inventoryFolders!,'Potions');
+   p.injection={kind:'healPercent',amount:60};
+   p.quantity=2;
+   c.inventory!.push(gear('sim',[ability('sim'),ability('inject')]),p);
+   c.bars![0].currentValue='50';
+   const ready=cast(c,'sim','sim');
+   expect(ready.inventory.at(-1)!.quantity).toBe(2);
+   for(const result of [cast(ready,'sim','inject'),cast(c,'p','drink')]){
+     expect(value(result,'hp')).toBe(170);
+     expect(result.inventory.at(-1)!.quantity).toBe(1);
+     expect(result.statuses[0].effects).toMatchObject([{targetId:'con_mod',value:'1'}]);
+     const again=cast(result,'p','drink');
+     expect(again.statuses).toHaveLength(1);
+     expect(applyCharacterTimeProgression(again,'end-turn').statuses).toHaveLength(0);
+   }
+ });
+
+ it('wakes the drinker only on consumption, resetting daily uses without spending game hours',()=>{
+   const c=engineer(), drink=ability('use'), daily=ability('daily');
+   daily.usageRemaining='0';daily.maxUsage='3';daily.replenishTrigger='long-rest';daily.replenishAmount='3';
+   drink.automation!.costs.push({kind:'item',targetId:'p',name:'p',amount:1});
+   c.inventory!.push(gear('sim',[ability('sim'),ability('inject'),daily]),{
+     ...gear('p',[drink]),onConsume:'wakeAndRest',folderId:destination(c.inventoryFolders!,'Potions')});
+   c.statuses=['Sleep','Unconscious'].map(name=>({name,id:name,description:'',duration:'1',tags:[name],effects:[],active:true}));
+   const ready=cast(c,'sim','sim');
+   expect(ready.statuses).toHaveLength(2);
+   for(const result of [cast(ready,'sim','inject'),cast(c,'p','use')]){
+     expect(result.statuses.map(s=>s.name)).toEqual(['Unconscious']);
+     expect(result.inventory[1].actions![2].usageRemaining).toBe('3');
+     expect(result.inventory[2].quantity).toBe(0);
+     expect(value(result,'pressure')).toBe(20);
+   }
+ });
+
+ it('boosts jump distance without granting AP and prevents impact only until battle end',()=>{
+   const c=engineer();
+   c.statuses=['Cricket Jump','Mastercrafted Featherfall'].map(name=>({name,id:name,description:'',duration:'1',
+     durationType:'battle',durationEndBehavior:'delete',tags:[name],effects:[],active:true}));
+   expect(prepareAction(ability('jump'),targets(book(c))).resultText).toContain('34 m');
+   const hit=(s:CharacterData,type:string)=>value(applyEffects(s,[{kind:'damage',type,amount:50}]).sheet,'hp');
+   expect(hit(c,'Fall')).toBe(200);
+   expect(hit(c,'Push Impact')).toBe(200);
+   expect(hit(c,'Physical')).toBe(150);
+   expect(hit(applyCharacterTimeProgression(c,'end-battle'),'Fall')).toBe(150);
+ });
+});
 
 describe('Engineer features and equipment',()=>{
  it('pays once on each combat transition and never charges for experiment rerolls',()=>{
