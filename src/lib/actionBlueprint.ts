@@ -429,7 +429,11 @@ export function prepareAction(base:CharacterAction,choices:Target[],index=0,unit
     const multiply=(rule:Rule)=>({...rule,amount:rule.amount*qty});
     picked.automation!.costs=paid.map(multiply);
     picked.automation!.gains=picked.automation!.gains.map(multiply);
-    picked.resultText=base.mechanic==='craftAmmo'?label+' ×'+qty+' üretildi.':'Pressure · '+(paid.length?'−':'+')+qty;
+    if(base.mechanic==='craftAmmo'){
+      const products=picked.automation!.gains.filter(g=>g.kind==='item').map(g=>
+        (resolve(g,choices)?.name||g.name)+' ×'+g.amount);
+      picked.resultText=(products.join(', ')||((label||base.name)+' ×'+qty))+' üretildi.';
+    }else picked.resultText='Pressure · '+(paid.length?'−':'+')+qty;
   }
   if(base.mechanic==='sandevistan'){
     const on=choices.some(t=>t.sprint);
@@ -568,7 +572,12 @@ export function resolvesAction(action: CharacterAction) {
 export function itemPlan(entry:Entry,action:CharacterAction,choices:Target[]){
   const plan=action.automation;
   if(!plan||!('consumable' in entry)||!entry.consumable||plan.costs.some(r=>r.kind==='item'&&resolve(r,choices)?.id===entry.id))return plan;
+  // Producing a consumable from its own card is not a use of the finished item.
+  if(isProduction(action)&&plan.gains.some(r=>r.kind==='item'&&resolve(r,choices)?.id===entry.id))return plan;
   return {...plan,costs:[...plan.costs,{kind:'item' as const,name:entry.name,targetId:entry.id,amount:1}]};
+}
+export function isProduction(action:CharacterAction){
+  return action.craftType!=='repair'&&(action.mechanic==='craftAmmo'||action.craftType==='basic'||action.craftType==='other');
 }
 export function previewAction(entry: Entry, action: CharacterAction, choices: Target[], inCombat = true, count = 1):{reason:string;changes:Map<string,number>} {
   if(action.damageError)return {reason:action.damageError,changes:new Map()};

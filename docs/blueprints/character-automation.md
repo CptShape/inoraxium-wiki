@@ -362,6 +362,12 @@ Koşullu rakamsal bonusları doğrudan eşyanın `effects` listesine ekle. Conta
 
 ## Talent sayfası ve mühendis ekipmanı
 
+### Envanterden üretim
+
+- Inventory → Edit Item → Actions → Add Craft Recipe ile malzemeleri ve tek üretimin çıktısını seç. Malzemeler ve ürün kalıcı kimliklerine bağlanır. Maliyet ve kazanımları sonradan Edit action → Otomasyon üzerinden değiştirebilirsin.
+- Kartlar tarifleri `craftAmmo` ve Basic/Other üretim eylemlerinin stok kazanımlarından bulur. Açıklama metni ve onarım eylemleri tarif sayılmaz. A.E.G.I.S. FRAME gibi ortak bir kaynaktaki seçenekleri ürünlere kopyalama. Birden fazla tarif varsa kullanıcı kaynağı seçer.
+- Craft tek üretim yapar. Yanındaki ok toplu üretimi, gereken malzemeleri ve eldeki miktarı gösterir. Önizleme ve uygulama Play ile aynı eylem ve seçenek kimliklerini kullanır. Tüketilebilir bir eşyayı kendi kartındaki tarifle üretmek, ürünü ayrıca harcamaz.
+
 ### Yol malzemeleri
 
 - Yüzdelik can iksirinde `injection.kind = healPercent` kullan. `drink` eyleminin kendi statüleri hem içildiğinde hem S.I.M. enjeksiyonunda uygulanır. `Superior Vitality` bir CON MOD ekler. `Refresh Dose` aynı statünün süresini yeniler. Sistemin açık tekrar kuralı varsa o kural geçerlidir.

@@ -7,6 +7,7 @@ import {canEquip,coreFolder,pathOf,roots,slots,slotFor,destination} from '../lib
 import {boundSword} from '../lib/gearActions';
 import {copyHomebrewObject} from '../lib/homebrewEntries';
 import {previewAction,weaponChoices,readBlueprint,type Target} from '../lib/actionBlueprint';
+import {buildRecipe,inventoryRecipes,previewCraft,type Recipe} from '../lib/inventoryCraft';
 import './inventory.css';
 type Money=NonNullable<CharacterData['economy']>;
 type Props={
@@ -17,6 +18,7 @@ type Props={
  setFolders:(next:Folder[])=>void;
  load:(raw:string,folder:string,blueprint:boolean)=>Promise<void>;
  play:(item:Item,a:Action)=>ReactNode;
+ craft:(recipe:Recipe,quantity:number)=>Promise<boolean|undefined>;craftBusy:boolean;
  menu:(item:Item)=>ReactNode;tools:(item:Item,tab:string)=>ReactNode;
  library:()=>void;money:Money;pay:(next:Money)=>void;
  testing:boolean;
@@ -78,6 +80,43 @@ function Economy({money,pay,items,edit,change,values}:Props){
  <button className="iv-main" disabled={!allowed} onClick={apply}>Confirm</button></div></Modal>}
  </div>
 }
+function RecipeForm({item,items,add}:{item:Item;items:Item[];add:(action:Action)=>void}){
+ const [open,show]=useState(false),[rows,setRows]=useState([{id:'',amount:'1'}]),[output,setOutput]=useState('1');
+ const [error,fail]=useState('');
+ if(!open)return <button onClick={()=>show(true)}><Hammer size={14}/> Add Craft Recipe</button>;
+ const materials=items.filter(i=>i.id!==item.id&&!i.accountKind);
+ const update=(at:number,patch:Partial<typeof rows[number]>)=>setRows(rows.map((row,i)=>at===i?{...row,...patch}:row));
+ const save=()=>{
+   try{
+     const costs=rows.map(row=>{
+       const material=materials.find(m=>m.id===row.id);
+       if(!material)throw Error('Her satır için bir malzeme seç.');
+       return {item:material,amount:Number(row.amount)};
+     });
+     add(buildRecipe(item,costs,Number(output)));
+     setRows([{id:'',amount:'1'}]);setOutput('1');show(false);fail('');
+   }catch(e){fail((e as Error).message)}
+ };
+ return <div className="iv-box iv-stack">
+   <strong>Craft Recipe</strong>
+   <small>Bir üretim için gereken malzemeler · Tool Discipline otomatik uygulanır.</small>
+   {rows.map((row,j)=><div key={j} className="iv-recipe-row">
+     <select aria-label={'Material '+(j+1)} value={row.id} onChange={e=>update(j,{id:e.target.value})}>
+       <option value="">Malzeme seç</option>
+       {materials.map(m=><option key={m.id} value={m.id} disabled={rows.some(r=>r!==row&&r.id===m.id)}>{m.name} · {m.quantity}</option>)}
+     </select>
+     <input aria-label={'Material quantity '+(j+1)} type="number" min="1" value={row.amount} onChange={e=>update(j,{amount:e.target.value})}/>
+     <button aria-label="Remove material" disabled={rows.length===1} onClick={()=>setRows(rows.filter(r=>r!==row))}><X size={14}/></button>
+   </div>)}
+   <div className="iv-row"><button disabled={rows.length>=materials.length} onClick={()=>setRows([...rows,{id:'',amount:'1'}])}>+ Material</button>
+     <ArrowRightLeft size={14}/><strong>{item.name}</strong>
+     <input className="iv-yield" aria-label="Output quantity" type="number" min="1" value={output} onChange={e=>setOutput(e.target.value)}/>
+   </div>
+   {error&&<small role="alert" className="iv-warn">{error}</small>}
+   <div className="iv-row"><button className="iv-main" onClick={save}>Save Recipe</button><button onClick={()=>{show(false);fail('')}}>Cancel</button></div>
+ </div>;
+}
+
 export function InventoryDesk(p:Props){
  const {items,folders,folder,edit,go,choices}=p;
  const [q,search]=useState(''),[filter,choose]=useState('All'),[sort,order]=useState('Manual'),[level,rank]=useState('');
@@ -87,6 +126,15 @@ export function InventoryDesk(p:Props){
  const [dest,target]=useState(''),[raw,input]=useState(''),[error,fail]=useState(''),[busy,lock]=useState(false);
  const [sub,label]=useState(''),[review,preview]=useState<{name:string;issues:string[];blueprint:boolean}>();
  const [dropping,drop]=useState<string[]>([]);
+ const [batch,setBatch]=useState<{product:string;recipe:string;units:string}>();
+ const [receipt,setReceipt]=useState<{product:string;summary:string}>();
+ useEffect(()=>{
+   if(!receipt)return;
+   const timer=setTimeout(()=>setReceipt(undefined),4500);
+   return ()=>clearTimeout(timer);
+ },[receipt]);
+ useEffect(()=>{setBatch(undefined);setReceipt(undefined)},[folder,p.testing]);
+ const recipes=inventoryRecipes(edit?choices:choices.filter(t=>!t.gear||!t.gear.hidden&&p.visible(t.gear.folderId)));
  const main=roots.map(r=>folders.find(f=>!f.parentId&&f.name===r.name)).filter((f):f is Folder=>!!f);
  const path=(i:Item)=>pathOf(folders,i.folderId);
  const root=pathOf(folders,folder)[0];
@@ -101,7 +149,7 @@ export function InventoryDesk(p:Props){
  const names=(i:Item)=>path(i).map(f=>f.name).join(' / ');
  const filters:Record<string,(i:Item)=>boolean>={
   All:()=>true,Equipped:i=>!!i.equipped,Usable:i=>!!i.actions?.some(a=>{try{return !['inspiration','mist','sibbir','rearArmor'].includes(a.mechanic||'')&&!previewAction(i,weaponChoices(a,choices),choices,p.data.inCombat).reason}catch{return false}}),Passive:i=>!!(i.effects?.length||i.grantedTraits?.length),
-  Magical:i=>!!i.magical,Empty:i=>!i.quantity,Favorites:i=>!!i.favorite
+  Craftable:i=>recipes.has(i.id),Magical:i=>!!i.magical,Empty:i=>!i.quantity,Favorites:i=>!!i.favorite
  };
  const found=inFolder.filter(i=>filters[filter](i)&&(!level||level===i.rarity||level==='common'&&!i.rarity)&&text(q).split(/\s+/).every(word=>text([i.name,i.description,names(i),i.slot,...i.itemTags||[],...i.grantedTraits||[],JSON.stringify([i.effects,i.actions],(k,v)=>/^(id|homebrewImageUrl|homebrewImageThumbUrl)$/.test(k)?undefined:v)].join(' ')).includes(word)));
  if(sort!=='Manual')found.sort((a,b)=>sort==='Rarity'?rarity.indexOf(b.rarity||'common')-rarity.indexOf(a.rarity||'common'):sort==='Quantity'?b.quantity-a.quantity:sort==='Name'?a.name.localeCompare(b.name):names(a).localeCompare(names(b)));
@@ -169,6 +217,20 @@ export function InventoryDesk(p:Props){
    const move=(d:number)=>p.set(old=>{const j=old.indexOf(i),k=old.indexOf(found[index+d]);if(j<0||k<0)return old;const next=[...old];[next[j],next[k]]=[next[k],next[j]];return next});
    const toggle=()=>{expand(expanded?'':i.id);more('')};
    const amount=(n:number)=>change(i,{quantity:n});
+   const routes=recipes.get(i.id)||[];
+   const current=batch?.product===i.id&&routes.some(r=>r.key===batch.recipe)?batch:undefined;
+   const recipe=current?routes.find(r=>r.key===current.recipe):routes[0];
+   const units=current?Number(current.units):Math.max(1,recipe?.action.spend?.min??1);
+   const preview=recipe&&edit?previewCraft(recipe,choices,!!p.data.inCombat,units):undefined;
+   const cost=preview?.costs.map(c=>c.amount+' '+c.name).join(' · ');
+   const chooseRecipe=(r:Recipe)=>setBatch({product:i.id,recipe:r.key,units:String(Math.max(1,r.action.spend?.min??1))});
+   const make=async()=>{
+     if(!recipe||!preview||preview.reason||p.craftBusy||!edit)return;
+     if(await p.craft(recipe,units)){
+       setBatch(undefined);
+       setReceipt({product:i.id,summary:[(p.testing?'Test · ':'')+'+'+preview.output+' '+i.name,...preview.costs.map(c=>'−'+c.amount+' '+c.name)].join(' · ')});
+     }
+   };
    return <article key={i.id} id={'inventory-item-'+i.id} className={'iv-item '+(i.equipped?'iv-on ':'')+(i.rarity||'common')}>
     <div className="iv-card">
      {bulk&&edit&&<input type="checkbox" aria-label={'Select '+i.name} checked={select.includes(i.id)} onChange={e=>mark(e.target.checked?[...select,i.id]:select.filter(x=>x!==i.id))}/>}
@@ -178,6 +240,13 @@ export function InventoryDesk(p:Props){
        <span className="iv-meta"><b>{i.rarity||'common'}</b>{priority&&<span data-state={priority}>{priority}</span>}{locked&&'Bound'}{i.equipped&&slotFor(i,folders)}</span></span>
      </button>
      <div className="iv-controls">
+      {routes.length>0&&<div className="iv-craft">
+       <button aria-label={'Craft '+i.name} disabled={!edit||p.craftBusy||routes.length===1&&!current&&!!preview?.reason}
+         title={!edit?'Karakter düzenleme yetkisi gerekli':current?'Üretim panelini kapat':routes.length>1?'Tarif seç':preview?.reason||cost||'Craft'}
+         onClick={()=>current?setBatch(undefined):routes.length>1?chooseRecipe(routes[0]):void make()}><Hammer size={14}/> Craft</button>
+       {edit&&<button aria-label={'Craft options '+i.name} aria-expanded={!!current} title="Tarif ve toplu üretim"
+         onClick={()=>current?setBatch(undefined):chooseRecipe(routes[0])}><ChevronDown size={14}/></button>}
+      </div>}
       {can&&<button aria-pressed={!!i.equipped} disabled={!edit||locked||!i.quantity&&!i.equipped} onClick={()=>change(i,{equipped:!i.equipped,status:i.equipped?'unequipped':'equipped'})}><Shield size={13}/>{i.equipped?'Equipped':'Equip'}</button>}
       {actions.length>0&&<button onClick={toggle}>{expanded?'Close':actions.some(a=>a.category==='Attack'||/^attack$/i.test(a.name))?'Attack':'Use'}<ChevronDown size={13}/></button>}
       <div className="iv-qty">{edit&&!i.accountKind&&<button aria-label={'Decrease '+i.name} disabled={locked||!i.quantity} onClick={()=>amount(i.quantity-1)}>−</button>}
@@ -188,6 +257,26 @@ export function InventoryDesk(p:Props){
       <button aria-label={'More '+i.name} aria-expanded={menu===i.id} onClick={()=>more(menu===i.id?'':i.id)}><Ellipsis size={16}/></button>
      </div>
     </div>
+    {receipt?.product===i.id&&!current&&<div role="status" className="iv-crafted"><Check size={15}/>{receipt.summary}</div>}
+    {current&&recipe&&preview&&<div className="iv-batch">
+      <div className="iv-row">
+        {routes.length>1?<select aria-label="Craft recipe" value={recipe.key} onChange={e=>chooseRecipe(routes.find(r=>r.key===e.target.value)!)}>
+          {routes.map(r=><option key={r.key} value={r.key}>{r.entry.name} · {r.action.options?.[r.index]?.label||r.action.name}</option>)}
+        </select>:<small>{recipe.entry.name} · {recipe.action.name}</small>}
+        {preview.discount&&<small className="iv-discount">Tool Discipline</small>}
+      </div>
+      <div className="iv-row">
+        {preview.costs.map((c,k)=><span className="iv-material" key={k} title="Gereken / Mevcut stok">{c.name} <b className={c.amount>c.available?'iv-warn':''}>{c.amount} / {c.available}</b></span>)}
+        {!preview.costs.length&&!preview.reason&&<small>Malzeme harcanmayacak</small>}
+      </div>
+      <div className="iv-row">
+        {recipe.action.spend&&<label>Üretim adedi <input className="iv-yield" type="number" min={preview.min} step="1" value={current.units} onFocus={e=>e.target.select()}
+          onChange={e=>setBatch({...current,units:e.target.value})}/></label>}
+        {!preview.reason&&<strong>{recipe.product.quantity} → {recipe.product.quantity+preview.output}</strong>}
+        <button className="iv-main" disabled={p.craftBusy||!!preview.reason} onClick={()=>void make()}><Hammer size={14}/> Craft{!preview.reason&&' ×'+preview.output}</button>
+      </div>
+      {preview.reason&&<small className="iv-warn" role="status">{preview.reason}</small>}
+    </div>}
     {menu===i.id&&<div className="iv-row iv-menu">{p.menu(i)}
      {edit&&<><button disabled={locked||!!i.accountKind} onClick={()=>{const copy=remapItem(copyHomebrewObject(i),i.id);
        for(const [j,a] of (i.actions||[]).entries())if(a.rechargeActionId){
@@ -263,6 +352,7 @@ export function InventoryDesk(p:Props){
  {item.liquidId&&<small>Prepared · {items.find(i=>i.id===item.liquidId)?.name}</small>}
  {item.loveHurts&&<label>Charges<input type="number" min={0} max={10} value={item.loveHurts.charges} onChange={e=>change(item,{loveHurts:{...item.loveHurts!,charges:Math.min(10,num(e.target.value))}})}/></label>}
  </>}
+ {tab==='Actions'&&!item.accountKind&&<RecipeForm item={item} items={items} add={a=>p.change(item.id,old=>({...old,actions:[...old.actions||[],a]}))}/>}
  {p.tools(item,tab)}
  <div className="iv-row"><small>Changes save automatically</small><button className="iv-main" onClick={reset}><Check size={14}/> Done</button></div>
  </div></Modal>}

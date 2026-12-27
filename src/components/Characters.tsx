@@ -6947,6 +6947,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
             if (dice.webhookUrl || dice.autoSend) void publishCast(report);
           };
           await finishCast(false);
+          return true;
         } catch (error) { setActionNotice(error instanceof Error ? error.message : 'Action failed.'); }
         finally { pendingCast.current = false; setCastBusy(false); }
       };
@@ -10425,6 +10426,8 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
                   data={{...selectedCharacter,...sheet,combos,favoriteActions:pins}} config={system?.equipmentSlots}
                   money={{gold,accounts}} pay={v=>{setGold(v.gold);setAccounts(v.accounts)}} testing={testing}
                   choices={choices} values={finalContext} immune={curseImmune} edit={canEditInventory}
+                  craftBusy={castBusy}
+                  craft={({entry,action,index},units)=>cast({source:'inventory',entryId:entry.id,actionId:action.id},1,undefined,index,units)}
                   change={updateInventoryItem} set={setCharInventory} setFolders={setInventoryFolders}
                   visible={id=>isFolderVisible(inventoryFolders,id)}
                   load={async(raw,folder,blueprint)=>{
