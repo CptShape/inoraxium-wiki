@@ -49,8 +49,6 @@ export const categories = {
   Uncategorised: '#00ffff',
 };
 export const events = {
-  'session-start': 'Session Start',
-  'session-end': 'Session End',
   'battle-start': 'Battle Start',
   'battle-end': 'Battle End',
   'turn-start': 'Turn Start',
@@ -78,7 +76,7 @@ export type TalentTrigger = {
   threshold?: number;
   watch?: string;
   limit?: number;
-  reset?: 'battle-start' | 'session-start' | 'long-rest' | 'turn-start';
+  reset?: 'battle-start' | 'long-rest' | 'turn-start';
   cooldown?: number;
   confirm?: boolean;
   silent?: boolean;
@@ -92,17 +90,7 @@ export type TalentTemplate = {
   level: number;
   archived?: boolean;
 };
-export type GameSession = {
-  id: string;
-  number: number;
-  start: string;
-  end?: string;
-  participants: string[];
-  adjustments?: { id: string; character: string; gold: number; items: number }[];
-};
 export type TalentState = {
-  claims?: string[];
-  events?: string[];
   credit?: Record<string, number>;
   level?: number;
 };
@@ -130,12 +118,8 @@ export const blankTalent = (group = 'Uncategorised'): Talent => ({
   effects: [],
   actions: [],
 });
-export function sessionFor(s: CharacterSystem | undefined, id?: string) {
-  return s?.sessions?.find((x) => !x.end && id && x.participants.includes(id));
-}
 export function validateTalents(s: CharacterSystem) {
-  const sessions = s.sessions || [],
-    library = s.talentLibrary || [];
+  const library = s.talentLibrary || [];
   if (
     !Array.isArray(library) ||
     new Set(library.map((t) => t.id)).size !== library.length ||
@@ -149,22 +133,6 @@ export function validateTalents(s: CharacterSystem) {
     )
   )
     throw Error('Talent adı ve minimum seviyesi gerekli.');
-  if (
-    !Array.isArray(sessions) ||
-    new Set(sessions.map((t) => t.id)).size !== sessions.length ||
-    sessions.filter((x) => !x.end).length > 1 ||
-    new Set(sessions.map((x) => x.number)).size !== sessions.length ||
-    sessions.some(
-      (x) =>
-        !x.id ||
-        !x.start ||
-        !Number.isSafeInteger(x.number) ||
-        x.number < 1 ||
-        (x.end && x.end < x.start) ||
-        !Array.isArray(x.participants),
-    )
-  )
-    throw Error('Oturum tarihini ve numarasını kontrol et.');
 }
 export const talentStats = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
 export function lowestStats(c: Partial<CharacterData>, tie: string[] = []) {
@@ -389,67 +357,11 @@ export function runTalents(c: CharacterData, event: TalentEvent | 'long-rest', o
   return changed ? { ...c, features } : c;
 }
 
-export function catchUp(c: CharacterData, s: CharacterSystem, opts: Options = {}) {
-  let result = c;
-  const history = new Set(c.talentState?.events || []);
-  let updated = false;
-  for (const session of s.sessions || []) {
-    if (!session.participants.includes(c.id)) continue;
-    for (const adjustment of session.adjustments || []) {
-      if (adjustment.character !== c.id || history.has(adjustment.id)) continue;
-      const payment = result.features?.flatMap((f) => f.actions || []).find((a) => a.mechanic === 'sessionIncome');
-      const itemId = payment?.automation?.gains.find((g) => g.kind === 'item')?.targetId;
-      const item = result.inventory?.find((i) => i.id === itemId);
-      if (adjustment.items && !item) continue;
-      if ((result.economy?.gold || 0) + adjustment.gold < 0 || (item?.quantity || 0) + adjustment.items < 0)
-        continue;
-      result = {
-        ...result,
-        economy: { ...result.economy, gold: (result.economy?.gold || 0) + adjustment.gold },
-        inventory: result.inventory?.map((i) =>
-          i === item ? { ...i, quantity: i.quantity + adjustment.items } : i,
-        ),
-      };
-      opts.announce?.({
-        title: 'Oturum #' + session.number,
-        text: 'DM düzeltmesi · Gold ' + adjustment.gold + ' · ' + (item?.name || 'Stok') + ' ' + adjustment.items,
-      });
-      history.add(adjustment.id);
-      updated = true;
-    }
-    for (const event of ['session-start', 'session-end'] as const) {
-      const id = session.id + '/' + event;
-      if (history.has(id) || (event === 'session-end' && !session.end)) continue;
-      result = runTalents(result, event, opts);
-      history.add(id);
-      updated = true;
-    }
-  }
+export function syncTalentLevel(c: CharacterData, opts: Options = {}) {
   const level = Number(c.level || 1);
-  if (c.features?.some((f) => f.triggers?.some((t) => t.event === 'level'))) {
-    if (level > (c.talentState?.level ?? level)) result = runTalents(result, 'level', opts);
-    updated ||= c.talentState?.level !== level;
-  }
-  if (!updated) return result;
-  return { ...result, talentState: { ...result.talentState, level, events: [...history] } };
-}
-export function assertClaim(
-  current: CharacterData,
-  before: Partial<CharacterData>,
-  after: Partial<CharacterData>,
-  system?: CharacterSystem,
-) {
-  const claims = after.talentState?.claims?.filter((id) => !before.talentState?.claims?.includes(id)) || [];
-  if (
-    after.talentState?.events?.some(
-      (id) => !before.talentState?.events?.includes(id) && current.talentState?.events?.includes(id),
-    )
-  )
-    throw Error('Oturum tetikleyicisi zaten uygulandı.');
-  if (claims.some((id) => current.talentState?.claims?.includes(id)))
-    throw Error('Bu oturumun geliri zaten alındı.');
-  if (system && claims.some((id) => sessionFor(system, current.id)?.id !== id))
-    throw Error('Oturum değişti. Karakteri yenile.');
+  if (c.talentState?.level === level || !c.features?.some(f => f.triggers?.some(t => t.event === 'level'))) return c;
+  const result = level > (c.talentState?.level ?? level) ? runTalents(c, 'level', opts) : c;
+  return { ...result, talentState: { ...result.talentState, level } };
 }
 export function discountCost(cost: number, percent: number, carry = 0) {
   const saving = cost * percent + carry;
@@ -460,8 +372,6 @@ export function experimentResult(a: CharacterAction | undefined, value?: number)
 }
 export function talentIssues(f: Talent, items: Item[], targets: string[], bars: string[]) {
   const issues: string[] = [];
-  if (f.rule === 'sessionIncome' && !f.actions?.some((a) => a.mechanic === 'sessionIncome'))
-    issues.push('Actions → Edit action → Genel → Oturum geliri seç');
   for (const a of f.actions || [])
     for (const rule of [
       ...(a.automation?.costs || []),

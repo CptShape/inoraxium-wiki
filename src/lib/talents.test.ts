@@ -16,9 +16,8 @@ import {
 import { startRewards } from './engineer';
 import { applyCharacterTimeProgression } from './characterTime';
 import {
-  assertClaim,
   blankTalent,
-  catchUp,
+  syncTalentLevel,
   discountCost,
   experimentResult,
   importTalent,
@@ -26,7 +25,6 @@ import {
   operate,
   retryEligible,
   runTalents,
-  sessionFor,
   syncTalents,
   type TalentTrigger,
 } from './talents';
@@ -93,26 +91,18 @@ function book(c: CharacterData): Sheet {
   };
 }
 describe('Talents', () => {
-  it('renders system management and applies separate corrections once without unlocking the claim', () => {
-    const c = build(),
-      draft = newSystem('s', 'Test');
-    draft.sessions = [
-      {
-        id: 's1',
-        number: 1,
-        start: '2026-01-01',
-        participants: [c.id],
-        adjustments: [{ id: 'fix', character: c.id, gold: 25, items: 0 }],
-      },
-    ];
-    c.talentState = { claims: ['s1'] };
-    const render = (sessions: boolean) =>
-      renderToStaticMarkup(createElement(TalentRules, { assigned: [c], draft, update: () => {}, sessions }));
-    expect(render(false)).toContain('Talent Library');
-    expect(render(true)).toContain('DM correction');
-    const next = catchUp(catchUp(c, draft), draft);
-    expect(next.economy?.gold).toBe(25);
-    expect(next.talentState?.claims).toEqual(['s1']);
+  it('shows the talent library and still awards level increases exactly once', () => {
+    const c = build(), draft = newSystem('s', 'Test');
+    const html = renderToStaticMarkup(createElement(TalentRules, { assigned: [c], draft, update: () => {} }));
+    expect(html).toContain('Talent Library');
+    expect(html).not.toContain('Start session');
+    c.features = [talent({ triggers: [trigger({ event: 'level' })] })];
+    c.talentState = { credit: { kit: 20 } };
+    const before = syncTalentLevel(c);
+    expect(before.inventory![0].quantity).toBe(3);
+    const after = syncTalentLevel({ ...before, level: 3 });
+    expect(syncTalentLevel(after).inventory![0].quantity).toBe(4);
+    expect(after.talentState).toEqual({ credit: { kit: 20 }, level: 3 });
   });
   it('grants once and keeps local overrides across central updates and lost requirements', () => {
     const s = newSystem('s', 'Test'),
@@ -140,27 +130,36 @@ describe('Talents', () => {
     const ended = applyCharacterTimeProgression(started, 'end-battle');
     expect(applyCharacterTimeProgression(ended, 'end-battle').inventory![0].quantity).toBe(6);
   });
-  it('runs only for participants and blocks two clients claiming the same payment', () => {
-    const c = build(),
-      s = newSystem('s', 'Test');
-    s.sessions = [{ id: 's1', number: 1, start: '2026-01-01', participants: [c.id] }];
+  it.each([undefined, 'sessionIncome'])('allows repeated income including legacy actions (%s)', (mechanic) => {
+    const c = build();
     const pay = action({
-      mechanic: 'sessionIncome',
-      automation: { ...emptyAutomation(), gains: [{ name: 'Kit', targetId: 'kit', kind: 'item', amount: 5 }] },
+      mechanic,
+      automation: { ...emptyAutomation(), gains: [
+        { name: 'Kit', targetId: 'kit', kind: 'item', amount: 5 },
+        { name: 'Gold', targetId: 'gold', kind: 'attribute', amount: 2000 },
+      ] },
     });
-    c.features = [talent({ id: 't', triggers: [trigger({ event: 'session-start' })], actions: [pay] })];
-    expect(sessionFor(s, 'outside')).toBeUndefined();
-    const current = catchUp(catchUp(c, s), s);
-    expect(current.inventory![0].quantity).toBe(4);
-    const sheet = book(current);
-    expect(previewAction(c.features[0], pay, targets(sheet)).reason).toBeTruthy();
-    sheet.sessionId = 's1';
-    const next = executeAction(sheet, 'features', 't', 'a');
-    expect(next.inventory[0].quantity).toBe(9);
-    expect(() => executeAction({ ...sheet, talentState: next.talentState }, 'features', 't', 'a')).toThrow();
-    expect(() =>
-      assertClaim({ ...c, talentState: next.talentState }, current, { talentState: next.talentState }, s),
-    ).toThrow();
+    const income = talent({ id: 't', actions: [pay] });
+    c.features = [income];
+    const previous = { claims: ['s1'], events: ['s1/session-start'], credit: { kit: 40 } };
+    const sheet = book(c);
+    sheet.talentState = previous;
+    sheet.attributes = [{ id: 'gold', name: 'Gold', value: '17' }];
+    for (const count of [1, 2]) {
+      expect(previewAction(income, pay, targets(sheet)).reason).toBe('');
+      const next = executeAction(sheet, 'features', 't', 'a');
+      const gold = next.attributeChanges.get('attribute:gold');
+      expect(gold).toBe(17 + count * 2000);
+      expect(next.inventory[0].quantity).toBe(3 + count * 5);
+      expect(next.talentState).toEqual(previous);
+      sheet.attributes[0].value = String(gold);
+      sheet.inventory = next.inventory;
+      sheet.features = next.features;
+      sheet.talentState = next.talentState;
+    }
+    expect(() => executeAction(sheet, 'features', 't', 'a', 2)).toThrow();
+    sheet.features = [{ ...income, active: false }];
+    expect(() => executeAction(sheet, 'features', 't', 'a')).toThrow();
   });
   it('uses raw values and resolves only a boundary tie', () => {
     const c = build();

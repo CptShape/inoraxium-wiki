@@ -7,7 +7,7 @@ import {practice,advancePractice,simulate,type Practice} from '../lib/playTest';
 import {nextSheet} from '../lib/play';
 import {PracticePanel} from './PracticePanel';
 import type {PlayReceipt} from './PlayPanels';
-import {catchUp,runTalents,syncTalents,sessionFor,experimentResult,type TalentState} from '../lib/talents';
+import {syncTalentLevel,runTalents,syncTalents,experimentResult,type TalentState} from '../lib/talents';
 import {sameField} from '../lib/sheetEdit';
 import {runPassives} from '../lib/spellTriggers';
 import {SpellDesk} from './SpellDesk';
@@ -5926,7 +5926,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
     const prev=lastGear.current;
     lastGear.current={id:t.id,items};
     if(!testing){
-      if(system)t=catchUp(t,system,talentOptions);
+      if(system)t=syncTalentLevel(t,talentOptions);
       if(prev?.id===t.id)for(const id of items)if(!prev.items.includes(id))t=runTalents(t,'equip',talentOptions);
     }
     commitTalents(t);
@@ -6581,7 +6581,7 @@ export const Characters: React.FC<CharactersProps> = ({ battleRound,onBattleRero
       };
       const liveBook: Sheet = {
         restContext:{mainAttributes:mainAttrs,secondaryAttributes:secondaryAttrs,otherAttributes:otherAttrs,skills,resistances,modifierFormula:modFormula,scripts:charScripts,level:selectedCharacter.level},
-        sessionId:sessionFor(system,selectedCharacter.id)?.id,talentState,
+        talentState,
         tags:charTags,curseImmune,core,systemId:selectedCharacter.systemId,
         inCombat,bars,values:liveContext,attributes:core?[...attrs,{id:'gold',name:'Gold',value:String(gold)}]:attrs,
         features, inventoryFolders, spells: charSpells, inventory: charInventory, generalItems: charGeneralItems, statuses: charStatuses,

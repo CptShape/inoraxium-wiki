@@ -336,7 +336,7 @@ export function ActionButtons({ refillSpell, reroll, instrument, values, modifie
   const alerts=row&&adjusted?warning(row.sheet.bars,adjusted,row.sheet.core?.blood?thresholdsFor(row.sheet.core.blood):undefined):[];
   const gated=!!(movement||base.options?.length||base.spend||base.mixture||base.detailPrompt||['mending','blightForge','loveAttack','temptingRay'].includes(base.mechanic||''));
   const invoke=()=>{if(!plan)return;if(plan.extraTargetAP){setSelecting(true);return}
-   if(base.mechanic==='sessionIncome'&&!window.confirm('Bu oturumun gelirini al? '+base.description)||base.mechanic==='freeBlade'&&!window.confirm(action.name+' · Koşul gerçekleşti mi?'))return;
+   if(base.mechanic==='freeBlade'&&!window.confirm(action.name+' · Koşul gerçekleşti mi?'))return;
    cast(ref,1,index,units,ingredients,customText,data.movementAP);
   };
   const useLabel=action.instrumentAction==='bonus-damage'?'Hesapla':source==='spells'&&action.isSpellCast!==false?'Cast':'Use';

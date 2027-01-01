@@ -175,7 +175,6 @@ export function TalentFields({
                   'counterweight',
                   'toolDiscipline',
                   'immortal',
-                  'sessionIncome',
                   'salvage',
                   ...(t.rule ? [t.rule] : []),
                 ]),
@@ -390,7 +389,7 @@ export function TalentFields({
                         }
                       >
                         <option value="">Never</option>
-                        {['turn-start', 'battle-start', 'session-start', 'long-rest'].map((k) => (
+                        {['turn-start', 'battle-start', 'long-rest'].map((k) => (
                           <option key={k}>{k}</option>
                         ))}
                       </select>

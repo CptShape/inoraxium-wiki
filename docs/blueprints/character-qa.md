@@ -142,7 +142,7 @@ Gideon Blackwood (NEW) üzerinde çalış. Canlı oyun durumu ve orijinal sheet'
 
 ## Aldric için ek kontroller
 
-1. Talent → Ark Armatech → Scrap Contracts ya da Play → Talent içinde oturum gelirini Test Mode ile dene. 2.000 Gold ve 5 Tinkers Tools tek kaynaktan gelir. Rune Reading yalnız INT +3 verir. IMMORTAL WIS MOD +3 ve Yaşlanmaz sağlar. Savaş başında bir araç, bitiminde bir Material Kit eklenir.
+1. Talent → Ark Armatech → Scrap Contracts ya da Play → Talent içinde Geliri al eylemini Test Mode ile arka arkaya iki kez dene. Her basışta 2.000 Gold ve 5 Tinkers Tools, toplamda 4.000 Gold ve 10 Tinkers Tools eklenir. Rune Reading yalnız INT +3 verir. IMMORTAL WIS MOD +3 ve Yaşlanmaz sağlar. Savaş başında bir araç, bitiminde bir Material Kit eklenir.
 2. Vindicator kaskının 1.080 zırhını bir kez say. Aerofall arka saldırı için iki kez %20 azaltır. Hakkı bitince 2 araçla tamir et. Yüksek Kontrol 1 Reaction karşılığında sonraki saldırıya +4 AC sağlar. Emergency Kiss düşme olayını bir kez engeller. River Lane ile yenile.
 3. Can iksirlerinin yedi nadirliği stok sıfırken hazırlanamaz. Bir adet ekle, 1 AP ile hazırla, ücretsiz enjekte et. Stok bir azalır ve yeniden hazırlamak gerekir. Decay varken iyileşme hasara döner. Hazır can iksiri varken Downed sohbet uyarısını ve elle karar vermeyi kontrol et.
 4. Şok Dalgası 15 Pressure altındayken çalışmaz. Tek atış 2 AP, basınç harcamaz. Sandevistan, ikinci ve üçüncü açılış zarları, Long Rest, Atölye geliştirmeleri, Obscura hasar kesintisi, D-02 ve F-04 Core istisnaları ayrıca kontrol edilir.

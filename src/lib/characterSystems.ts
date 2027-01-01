@@ -38,7 +38,6 @@ export type CharacterSystem = {
   id:string;name:string;dmIds:string[];revision:number;
   startLevel:number;startPoints:number;pointsPerLevel:number;
   talentLibrary?:import('./talents').TalentTemplate[];
-  sessions?:import('./talents').GameSession[];
   spellSchools?:string[];
   equipmentSlots?:{name:string;limit:number|null}[];
   statusRules?:Record<string,StatusPolicy>;

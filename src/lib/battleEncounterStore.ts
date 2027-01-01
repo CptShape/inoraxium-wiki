@@ -1,5 +1,5 @@
 import {sourceDamage,linkedDamage} from './damage';
-import {experimentResult,runTalents,assertClaim} from './talents';
+import {experimentResult,runTalents} from './talents';
 import {runPassives,rememberAnswers} from './spellTriggers';
 import {systemFor} from './characterSystems';
 import {runStatusEvent,type StatusNotice} from './statusEvents';
@@ -213,12 +213,7 @@ export async function openEncounterStore(dbOverride?: Firestore,replayRandom= Ma
       const data=(await tx.get(rowRef(id,row))).data() as BattleCombatant;
       const {character,linked}=await readSheet(tx,id,{...data,id:row},uid);
       if(!character||!linked)throw Error('Sheet unavailable');
-      if(edit.after.talentState?.claims&&character.systemId){
- const system=(await tx.get(doc(db,'characterSystems',character.systemId))).data();
- if(!system)throw Error('Sistem bulunamadı');
- assertClaim(character,edit.before,edit.after,system as import('./characterSystems').CharacterSystem);
-}
-const result=applySheetEdit(character,edit);
+      const result=applySheetEdit(character,edit);
       await observeReaction(tx,id,uid,row,result,character);
       const patch=Object.fromEntries((Object.keys(edit.after) as (keyof CharacterData)[]).map(k=>
         [k,result[k]===undefined?deleteField():stripUndefinedDeep(result[k])]));

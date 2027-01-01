@@ -11,8 +11,8 @@ import {dmChoices,publishSystem,versionList} from '../lib/characterSystemStore';
 import {buildCharacterFormulaContext} from '../lib/characterContext';
 import type {CharacterData} from '../types/character';
 
-const tabs=['Genel','Formüller','Irklar','Sınıflar','Geçiş ve önizleme','Geçmiş','Statüler','Ekipman','Büyüler','Talent Library','Sessions','Hasar'];
-const icons=[Settings2,ScrollText,Dna,Swords,Eye,History,Library,ShieldCheck,ScrollText,Library,History,Swords];
+const tabs=['Genel','Formüller','Irklar','Sınıflar','Geçiş ve önizleme','Geçmiş','Statüler','Ekipman','Büyüler','Talent Library','Hasar'];
+const icons=[Settings2,ScrollText,Dna,Swords,Eye,History,Library,ShieldCheck,ScrollText,Library,Swords];
 const settings={startLevel:'Başlangıç seviyesi',startPoints:'İlk seviye puanı',pointsPerLevel:'Seviye başına puan'};
 const stats=['level','level_mod','hp_base','hp_max','ac','armor_max','ap_combat','ap_movement','ap_reaction','proficiency','initiative_base'];
 const title:Record<string,string>={...ruleNames,level:'Seviye',hp_base:'Base HP',armor_max:'Zırh'};
@@ -121,7 +121,7 @@ export function SystemPanel({admin,systems,characters,close}:Props){
       <div className="cr-body">
       <nav aria-label="Kural bölümleri">
        <span>Yönetim</span>
-       {[0,1,11,2,3,6,7,8,9,10,4,5].map(i=>{
+       {[0,1,10,2,3,6,7,8,9,4,5].map(i=>{
          const Icon=icons[i];
          return <button key={i} aria-pressed={i===tab} onClick={()=>{go(i);newName('')}}><Icon size={16}/>{tabs[i]}{i===6&&!!statusChanges.length&&<i/>}</button>
        })}
@@ -148,7 +148,7 @@ export function SystemPanel({admin,systems,characters,close}:Props){
           </select>{dms.map(uid=><div className="cs-between" key={uid}>{users.find(u=>u.id===uid)?.label??uid}
             <button onClick={()=>update({dmIds:dms.filter(d=>d!==uid)})}>Kaldır</button></div>)}</>:<p>Bu sistemde formülleri, ırkları ve sınıfları yönetebilir, geçiş yayımlayabilir ve eski sürümlere dönebilirsin. DM atamalarını site yöneticisi yapar.</p>}</div>
         </>}
-        {tab===11&&<DamageRulesPanel system={draft} change={rules=>update({rules})}/>}
+        {tab===10&&<DamageRulesPanel system={draft} change={rules=>update({rules})}/>}
         {tab===1&&<>
           <div className="cr-block"><div className="cs-between"><h3>Formüller</h3>
             <select aria-label="Formül" value={choice} onChange={e=>select(e.target.value as RuleKey)}>{(Object.keys(ruleNames) as RuleKey[]).map(k=><option value={k} key={k}>{ruleNames[k]}</option>)}</select>
@@ -214,7 +214,7 @@ export function SystemPanel({admin,systems,characters,close}:Props){
               return <tr key={c.id}><td>{c.name}</td><td>{old[preview]??0}</td><td>{next[preview]}</td><td>{diff>0?'+':''}{diff}</td></tr>
             })}</tbody></table>}
         </>}
-        {(tab===9||tab===10)&&<TalentRules assigned={assigned} update={update} draft={draft} sessions={tab===10}/>}
+        {tab===9&&<TalentRules assigned={assigned} update={update} draft={draft}/>}
         {tab===8&&<><h3>Büyü okulları</h3><p>Her satıra bir okul gir. Mevcut büyüler kendi değerlerini korur.</p>
           <textarea className="w-full p-3" rows={10} aria-label="Büyü okulları" defaultValue={draft.spellSchools?.join('\n')} onChange={e=>update({spellSchools:[...new Set(e.target.value.split('\n').map(x=>x.trim()).filter(Boolean))]})}/></>}
         {tab===7&&<>

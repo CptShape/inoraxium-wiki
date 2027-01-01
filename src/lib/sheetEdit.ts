@@ -1,4 +1,3 @@
-import {assertClaim} from './talents';
 import type { CharacterData } from '../types/character';
 
 type Dict = Record<string,unknown>;
@@ -43,6 +42,5 @@ export function mergeEdit(base:unknown, draft:unknown, current:unknown):unknown 
 
 export type SheetEdit = { before:Partial<CharacterData>; after:Partial<CharacterData> };
 export function applySheetEdit(current:CharacterData, edit:SheetEdit):CharacterData {
-  assertClaim(current,edit.before,edit.after);
   return mergeEdit(edit.before,edit.after,current) as CharacterData;
 }

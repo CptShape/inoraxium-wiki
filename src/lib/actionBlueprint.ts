@@ -57,7 +57,7 @@ export type Source = keyof Book;
 export type Entry = NonNullable<Book[Source]>[number];
 export interface Sheet extends Book {
   restContext?: Pick<import('../types/character').CharacterData, 'mainAttributes'|'secondaryAttributes'|'otherAttributes'|'skills'|'resistances'|'modifierFormula'|'scripts'|'level'>;
-  sessionId?:string;talentState?:import('./talents').TalentState;
+  talentState?:import('./talents').TalentState;
   core?:import('./characterSystems').CoreProfile;
   systemId?:string;
   inventoryFolders?:import('../types/character').CharacterEntryFolder[];
@@ -75,7 +75,7 @@ export type Target = {
   featherfall?:boolean;
   infectionSpell?: CharacterSpell;
   damageValues?:Record<string,number>;
-  discipline?:number;credit?:number;sessionId?:string;claimed?:boolean;
+  discipline?:number;credit?:number;
   systemId?:string; riskThresholds?:[number,string][]; bloodDown?:boolean;
   shapeLocked?:boolean; conModifier?:number;
   collar?:boolean;breaths?:number;opportunity?:boolean; hungry?:boolean; insatiable?:boolean;phasing?:boolean;
@@ -122,7 +122,6 @@ export function targets(sheet: Sheet): Target[] {
         has(sheet.statuses,'Silence')||has(sheet.statuses,'Unconscious')||sheet.statuses.some(s=>s.active!==false&&s.spellLevel===4)?'Susturulma, baygınlık veya 4. seviye büyü ışınlanmayı engelliyor.':''}:{}),
       kind: 'bar' as const, id: bar.id, name: bar.name,
       ...(bar.id==='bar_blood'&&sheet.core?.blood?{riskThresholds:thresholdsFor(sheet.core.blood),bloodDown:collapsed(sheet)}:{}),
-      sessionId:sheet.sessionId,claimed:!!sheet.sessionId&&sheet.talentState?.claims?.includes(sheet.sessionId),
       ...(bar.id==='bar_hp'||!barIndex?{systemId:sheet.systemId,damageValues:sheet.values,infectionSpell:sheet.spells?.find(s=>s.actions?.some(a=>a.damageEffects?.infection))}:{}),
       base: (sheet.values.bar_exhaustion_current>0||blood?.ap||blood?.movement) && 'level_mod' in sheet.values &&
         (['bar_cap','bar_map'].includes(bar.id)||bar.id==='bar_rap'&&sheet.values.bar_exhaustion_current>1)
@@ -584,12 +583,6 @@ export function previewAction(entry: Entry, action: CharacterAction, choices: Ta
   if('locked' in entry&&entry.locked)return {reason:entry.lockReason||'Spell locked',changes:new Map()};
   const changes = new Map<string, number>();
   const blocked = (reason: string) => ({ reason, changes: new Map<string, number>() });
-  if(action.mechanic==='sessionIncome'){
-    if(count!==1)return blocked('Oturum geliri bir kez alınabilir.');
-    const current=choices.find(t=>t.sessionId);
-    if(!current)return blocked('Katıldığın açık bir oturum gerekli.');
-    if(current.claimed)return blocked('Bu oturumun geliri alındı.');
-  }
   if(choices.some(t=>t.bloodDown))return blocked('Blood · Baygınken eylem kullanılamaz.');
   if(inCombat&&choices.some(t=>t.kind==='bar'&&t.id==='bar_exhaustion'&&t.base>=3)&&choices.some(t=>t.id==='level_mod'))
     return blocked('Exhaustion • Baygınken eylem kullanılamaz.');
@@ -884,9 +877,8 @@ export function executeAction(sheet: Sheet, source: Source, entryId: string, act
   }
   if(action.creates)generalItems.push({id:freshId(),name:action.creates,quantity:1,macros:[],status:'unequipped',description:entry.name});
   const paid = {
-    talentState: action.materialCredit||action.mechanic==='sessionIncome'?{
-      ...sheet.talentState,...(action.materialCredit?{credit:{...sheet.talentState?.credit,...action.materialCredit}}:{}),
-      ...(action.mechanic==='sessionIncome'&&sheet.sessionId?{claims:[...sheet.talentState?.claims||[],sheet.sessionId]}:{})
+    talentState: action.materialCredit?{
+      ...sheet.talentState,credit:{...sheet.talentState?.credit,...action.materialCredit}
     }:sheet.talentState,
     resolvedAction:action, resonating,
     bars: (action.mechanic==='absorbLast'?writeHit(sheet.bars):sheet.bars).map(b => ({ ...b, currentValue: String(changes.get('bar:' + b.id) ?? b.currentValue) })),

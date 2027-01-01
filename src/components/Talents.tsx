@@ -20,7 +20,6 @@ import {
   importTalent,
   libraryCopy,
   parts,
-  sessionFor,
   talentIssues,
   talentKind,
 } from '../lib/talents';
@@ -63,8 +62,6 @@ export function Talents(p: Props) {
     [add, show] = useState(''),
     [raw, input] = useState(''),
     [error, notice] = useState('');
-  const latest = p.system?.sessions?.filter((s) => p.data.talentState?.claims?.includes(s.id)).slice(-1)[0];
-  const session = sessionFor(p.system, p.data.id);
   const path = (x: Talent) => parts(x.group).slice(1).join(' / ');
   const inGroup = p.items.filter((x) => !group || category(x) === group);
   const groups = [...new Set(inGroup.map(path).filter(Boolean))];
@@ -298,16 +295,6 @@ export function Talents(p: Props) {
                   {k}
                 </small>
               ))}
-              {(x.rule === 'sessionIncome' || x.actions?.some((a) => a.mechanic === 'sessionIncome')) && (
-                <small>
-                  {session
-                    ? 'Session ' +
-                      session.number +
-                      (p.data.talentState?.claims?.includes(session.id) ? ' · Alındı' : ' · Bekliyor')
-                    : 'Aktif katılımcı oturumu yok'}
-                  {latest && ' · Son tahsilat #' + latest.number + ' · ' + latest.start}
-                </small>
-              )}
               {x.actions?.map((a) => (
                 <div className="tf-action" key={a.id}>
                   <div>
